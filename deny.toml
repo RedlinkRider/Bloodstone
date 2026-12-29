@@ -1,0 +1,35 @@
+# Policy for dependencies, checked with `cargo deny check`.
+# Reference: https://embarkstudios.github.io/cargo-deny/
+
+[advisories]
+# Every known vulnerability fails the check. An exception names its reason.
+ignore = []
+
+[licenses]
+# Licenses compatible with GPL-3.0-or-later. Add one only after checking that.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "GPL-3.0-or-later",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+# The list may name licenses that no dependency uses at the moment.
+unused-allowed-license = "allow"
+confidence-threshold = 0.8
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+# A Git dependency has no version number, but `sources` demands a commit.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# A Git dependency must name an exact commit, not a branch or tag.
+required-git-spec = "rev"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Add the ZScript parser's repository here together with the dependency.
+allow-git = []
