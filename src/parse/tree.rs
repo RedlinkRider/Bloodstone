@@ -46,6 +46,7 @@ const TYPES: &[(&str, TypeName)] = &[
     ("bool", TypeName::Bool),
     ("int", TypeName::Int),
     ("double", TypeName::Double),
+    // QUIRK(float-is-double): seen in UZDoom 5.0.4.
     ("float", TypeName::Double),
 ];
 

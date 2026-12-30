@@ -22,6 +22,7 @@ Read these when the work touches them:
 |---|---|
 | [Verification](dev-docs/verification.md) | Which check proves which claim, and comparing with UZDoom |
 | [Rust API guidelines](dev-docs/rust-api-guidelines.md) | Public interfaces |
+| [Quirks of ZScript](dev-docs/quirks.md) | Where UZDoom behaves unexpectedly, and whether Bloodstone copies it |
 | [Glossary](dev-docs/glossary.md) | Terms of ZScript and of Bloodstone |
 | [Crate upgrade guide](dev-docs/crate-upgrade-guide.md) | Adding or updating a dependency |
 | [Third-party notices](dev-docs/third-party-notices.md) | Code and data that came from other projects |
@@ -51,7 +52,7 @@ The `bloodstone` package at the root of the repository is the product. Work on i
 - Add implementation comments only where the code needs explanation. Keep them brief.
 - Write public rustdoc for callers, including contracts and examples. Follow the [Rust API guidelines](dev-docs/rust-api-guidelines.md).
 - Do not use emoji.
-- Keep UZDoom's oddities, marked with `// QUIRK:`, and never invent restrictions it does not have. See [Reproducing behavior](dev-docs/engineering-standards.md#reproducing-behavior).
+- Keep UZDoom's oddities, marked with `// QUIRK(name):` and described in [Quirks of ZScript](dev-docs/quirks.md), and never invent restrictions it does not have. See [Reproducing behavior](dev-docs/engineering-standards.md#reproducing-behavior).
 - Keep data apart from behavior. Tables of keywords, operators or built-in functions belong in data, not spread through control flow.
 - Use the [glossary](dev-docs/glossary.md) in code, documentation and commit messages. Add a missing shared term before using it. Never name a concept of Bloodstone with a term ZScript already uses.
 

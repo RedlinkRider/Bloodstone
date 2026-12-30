@@ -61,8 +61,8 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
             let length = if rest.starts_with(is_space) {
                 rest.find(|it| !is_space(it))
             } else if let Some(comment) = rest.strip_prefix("/*") {
-                // QUIRK: a comment that is never closed reaches to the end of
-                // the file without an error. Seen in UZDoom 5.0.4.
+                // QUIRK(an-open-comment-reaches-the-end): without an error. Seen
+                // in UZDoom 5.0.4.
                 comment.find("*/").map(|end| end + 4)
             } else if ["//", "#region", "#endregion"]
                 .iter()
@@ -222,7 +222,8 @@ fn text_length(text: &str) -> Option<usize> {
 /// error, so 4294967301 is 5. One too large for 64 bits counts as the largest
 /// that fits them. One that starts with 0 is octal and ends at the first 8 or
 /// 9, so 09 is 0. Seen in UZDoom 5.0.4 and in the source of `b3a66d026a`.
-// QUIRK: all of the above.
+// QUIRK(large-numbers-lose-their-upper-bits)
+// QUIRK(a-leading-zero-makes-a-number-octal)
 fn integer(digits: &str, radix: u32, unsigned: bool) -> i32 {
     let largest = if unsigned {
         u64::MAX

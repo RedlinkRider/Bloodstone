@@ -2,7 +2,7 @@
 //! or could fail.
 
 /// Division by 0 has no result.
-// QUIRK: the lowest number divided by -1 crashes UZDoom 5.0.4 on common
+// QUIRK(dividing-the-lowest-int-by--1): it crashes UZDoom 5.0.4 on common
 // computers. Here it wraps around, as every other result that is too large.
 pub(crate) const fn divide(left: i32, right: i32) -> Option<i32> {
     if right == 0 {
@@ -20,8 +20,8 @@ pub(crate) const fn remainder(left: i32, right: i32) -> Option<i32> {
 }
 
 /// `left ** right`
-// QUIRK: UZDoom calculates it with fractional numbers. A result that is too
-// large, also from 0 with a negative exponent, becomes the lowest number and
+// QUIRK(powers-do-not-wrap-around): UZDoom calculates it with fractional
+// numbers. A result that is too large, also from 0 with a negative exponent, becomes the lowest number and
 // does not wrap around.
 pub(crate) const fn power(left: i32, right: i32) -> i32 {
     if right >= 0 {
@@ -40,7 +40,8 @@ pub(crate) const fn power(left: i32, right: i32) -> i32 {
     }
 }
 
-// Shifts use only the lowest five bits of the distance.
+// QUIRK(shifts-use-five-bits-of-the-distance): so shifting by 33 is shifting by
+// 1. Seen in UZDoom 5.0.4.
 
 pub(crate) const fn shift_left(left: i32, right: i32) -> i32 {
     left.wrapping_shl(right.cast_unsigned())

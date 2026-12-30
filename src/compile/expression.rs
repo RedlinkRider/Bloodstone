@@ -409,8 +409,9 @@ impl Compiler<'_> {
             _ => Instruction::EqualDouble { to, left, right },
         };
         self.add(instruction, span);
-        // QUIRK: the opposite of another comparison, so all three hold for what
-        // is not a number, such as the square root of -1. Seen in UZDoom 5.0.4.
+        // QUIRK(what-is-not-a-number-is-greater-than-everything): these are the
+        // opposites of other comparisons, so all three hold for what is not a
+        // number, such as the square root of -1. Seen in UZDoom 5.0.4.
         if matches!(
             operator,
             BinaryOperator::NotEqual | BinaryOperator::Greater | BinaryOperator::GreaterEqual

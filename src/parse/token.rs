@@ -56,8 +56,9 @@ macro_rules! keywords {
     };
 }
 
-// The names of types, such as `int`, are missing here: UZDoom accepts them as
-// names of other things too, for example of a parameter. So is `property`.
+// QUIRK(names-of-types-are-not-reserved): they are missing here, because UZDoom
+// accepts them as names of other things too, for example of a parameter. So is
+// `property`.
 keywords! {
     Version::UNNAMED =>
         Abstract Action AlignOf Auto Break Case Char Class Const Continue Cross Default Deprecated

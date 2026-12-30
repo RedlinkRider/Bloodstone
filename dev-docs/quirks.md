@@ -1,0 +1,241 @@
+# Quirks of ZScript
+
+Where ZScript, as UZDoom runs it, does something that a script author or a programmer would not expect. Mods may depend on any of it, so Bloodstone copies it, with [a few exceptions](#not-copied).
+
+Unless an entry says otherwise, its behavior was seen by running a script in UZDoom 5.0.4. The examples with a result are checked by [quirks.zs](../tests/scripts/run/quirks.zs), which gives the same results in both. The faulty ones are in [tests/scripts/errors](../tests/scripts/errors).
+
+## How they are recorded
+
+A quirk is recorded in three places, in the same commit:
+
+1. **Here**, under a heading of its own: what happens, with an example, and what one would expect.
+2. **In the code** that causes it, as a comment `// QUIRK(heading-of-the-entry): ...`. The name in brackets is the heading as it appears in links: lower case, with hyphens for spaces.
+3. **In a test**, with the result from UZDoom.
+
+If UZDoom ever corrects one, the entry says since which version, because older mods may still need the old behavior.
+
+## Copied
+
+### Variables are read late
+
+An expression reads a variable when it needs the value, not when it comes to the name. A change further right in the same expression therefore counts. In Java or C#, the first two would be 6 and 105.
+
+```c
+int five = 5;
+int x = 1;  x + (x = five)            // 10
+x = 1;      Pair(x, x = five)         // Pair(5, 5)
+x = 1;      x + 0.0 + (x = five)      // 6: read early, as it is converted to `double`
+x = 1;      (x += 1) + (x = five)     // 7: the result of `+=` is a value, not the variable
+```
+
+### A step before a variable is the variable
+
+`++x` changes `x` and then stands for the variable itself, which is [read late](#variables-are-read-late) and can even be set. `x++` is a plain value.
+
+```c
+int x = 1;  ++x + (x = five)          // 10
+x = 1;      ++x + x++                 // 5
+++x = 5;                              // allowed: x is 5
+x++ = 5;                              // error
+```
+
+### Constants can remove a call
+
+If either side of `||` is a true constant, or either side of `&&` a false one, the whole is a constant. The other side never runs, even if it comes first.
+
+```c
+F() || true                           // true, and F is not called
+F() && false                          // false, and F is not called
+```
+
+### Constant conditions decide while loading
+
+A branch that a constant rules out is dropped before anything asks whether the function returns.
+
+```c
+static int A() { if (true) return 1; }     // fine
+static int B(int a) { if (a) return 1; }   // error: missing `return`
+```
+
+What is dropped still has to be free of errors: `true ? 1 : 1 / 0` is refused.
+
+### Loops never count as returning
+
+A function whose last statement is an endless loop needs a `return` behind it, although it can never be reached.
+
+```c
+static int A() { while (true) { return 1; } }     // error: missing `return`
+```
+
+### A loop with one round is no loop
+
+`do` with a constant condition that ends it after the first round counts as a plain block, unless it contains a `break` or `continue` of its own.
+
+```c
+static int A() { do { return 1; } while (false) }     // fine
+```
+
+### Only the last statement counts as returning
+
+Code behind a `return` makes the function one without a `return`, instead of being ignored.
+
+```c
+static int A() { return 1; F(); }     // error
+```
+
+UZDoom calls it a missing `return`. Bloodstone points at the code that never runs.
+
+### Bits bind more tightly than comparisons
+
+`&`, `^` and `|` come before `==`, `<` and the others. In C and Java it is the other way round.
+
+```c
+6 & 3 == 2                            // true: (6 & 3) == 2
+```
+
+### Powers are read from the left
+
+`2 ** 3 ** 2` is `(2 ** 3) ** 2`, which is 64. In mathematics and most languages it is 512. A sign also comes first, so `-7 ** 2` is 49, not -49.
+
+### Powers do not wrap around
+
+Too large results of `+`, `-` and `*` wrap around, but one of `**` between two `int` becomes the lowest `int`. So does 0 with a negative exponent.
+
+```c
+int ten = 10;
+ten * 1000000000                      // 1410065408
+ten ** 10                             // -2147483648
+```
+
+### Shifts use five bits of the distance
+
+Only the lowest five bits of the right side count, so shifting by 33 is shifting by 1, and by -1 is by 31. Java and C# do the same.
+
+```c
+int one = 1;
+one << 33                             // 2
+one << -1                             // -2147483648
+```
+
+### Remainders of fractions round down
+
+The result of `%` with a `double` has the sign of the right side, but between two constants, or two `int`, that of the left side.
+
+```c
+double x = -7.5;
+x % 2                                 // 0.5
+-7.5 % 2                              // -1.5
+```
+
+### Fractions that do not fit become the lowest int
+
+Converting a `double` to an `int` drops the fraction. What is too large, too small or not a number becomes -2147483648.
+
+```c
+double large = 1e10;
+int(large)                            // -2147483648
+```
+
+### What is not a number is greater than everything
+
+`>` and `>=` are worked out as the opposites of `<=` and `<`. With something that is not a number, such as the square root of -1, all four should be false, but these two are true.
+
+```c
+double none = Root(-1);
+none < 1                              // false
+none > 1                              // true
+```
+
+### Nearly equal has a fixed tolerance
+
+`~==` holds if two numbers differ by less than 1/65536, no matter how large or small they are. It is an error between two `int`.
+
+```c
+double tiny = 0.00001;
+tiny ~== 0                            // true
+```
+
+### A bool changes only by a bool
+
+A `bool` can be set to any number, but `&=`, `|=` and `^=` take only another `bool`. All others, also `++`, are errors.
+
+```c
+bool b = 7;                           // fine: true
+b |= 1;                               // error
+```
+
+### Let makes an int of a bool
+
+```c
+let t = true;                         // t is an `int`
+t = 7;                                // 7, not true
+```
+
+### Float is double
+
+For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Fields are not supported yet, so nothing is known about them here.
+
+### Large numbers lose their upper bits
+
+A written number that does not fit 32 bits is no error. It loses the bits above them: `4294967301` is 5. One too large even for 64 bits counts as the largest that fits them.
+
+### A leading zero makes a number octal
+
+`010` is 8, as in C. A digit that octal numbers do not have ends the number without an error, so `09` is 0 and `019` is 1.
+
+### An open comment reaches the end
+
+A `/*` that is never closed hides the rest of the file without an error.
+
+### Names of types are not reserved
+
+A variable or parameter can be named `int`, and a function or parameter `default`. `int(...)` still converts.
+
+```c
+int int = 4;
+int + int(2.5)                        // 6
+```
+
+### Calls ignore variables
+
+`F()` calls the function `F`, even where a variable of that name exists. Anywhere else the name means the variable.
+
+### Of two equal parameters the first counts
+
+A function may have two parameters of the same name. The second one cannot be reached.
+
+```c
+static int First(int a, int a) { return a; }     // First(1, 2) is 1
+```
+
+### A native function may have a body
+
+The body is ignored. Known only from the source of UZDoom `b3a66d026a`.
+
+## Not copied
+
+Here UZDoom gives random results or crashes, so no mod can rely on it.
+
+### Constants set inside an expression
+
+With `int x`, the value of `(x = 5)` as part of a larger expression is whatever was in memory. `1 + (x = 6)` gave 6 in one script and 7 in another. `x` itself is set correctly, and `(x = five)` with a variable works. Bloodstone uses the value that was set.
+
+### Ordering fractions
+
+`<>=` and `<=>` between `double` variables give random numbers, while those between `int` or constants work. Bloodstone gives -1, 0 or 1 for `<>=`. It does not read `<=>` yet, the newer sign for the same.
+
+### Dividing the lowest int by -1
+
+`/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.
+
+## Limits that UZDoom does not have
+
+Scripts are untrusted, so Bloodstone refuses extremes that would endanger the host. No written script should come near them.
+
+* Expressions may be nested 256 levels deep. UZDoom read 3,000. Long sums have no limit.
+* A script file may have 16 MiB.
+* The host limits [instructions, nested calls and memory](architecture.md#security) while running.
+
+## Differences between versions
+
+UZDoom treats older scripts more leniently, by the version they name. Bloodstone follows the newest rules for all. The known differences are listed in the [roadmap](roadmap.md#then) under "Scopes and versions".

@@ -27,6 +27,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Host.** The program that uses Bloodstone and provides the native functions: a game, a tool or a test. Do not call it the caller. In the API guidelines, a caller is whoever uses a public item.
 * **Package.** The script of one mod or of the game itself, with a name for its errors. Packages load in a fixed order.
 * **Program.** Everything loaded from scripts: classes, functions and bytecode. It never changes while running.
+* **Quirk.** Something ZScript does in UZDoom that one would not expect. Each is listed in [Quirks of ZScript](quirks.md).
 * **Register.** A numbered place for a value within a running function. Do not call it a slot, which ZScript uses for weapons.
 * **Session.** The changing data of one running game's scripts: objects, their fields and the running calls.
 * **Sign.** An operator or punctuation mark, such as `+` or `{`.

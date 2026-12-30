@@ -45,8 +45,8 @@ pub(crate) enum Statement {
 
 impl Block {
     /// Whether the block counts as one that always returns.
-    // QUIRK: only its last statement counts, so `return 1; F();` does not,
-    // although its end is never reached. Seen in UZDoom 5.0.4.
+    // QUIRK(only-the-last-statement-counts-as-returning): so `return 1; F();`
+    // does not, although its end is never reached. Seen in UZDoom 5.0.4.
     pub(crate) fn returns(&self) -> bool {
         self.statements.last().is_some_and(Statement::returns)
     }
@@ -62,7 +62,8 @@ impl Statement {
                     && otherwise.as_ref().is_some_and(Block::returns)
             }
             Self::Return(..) => true,
-            // QUIRK: a loop never does, not even `while (true) { return 1; }`.
+            // QUIRK(loops-never-count-as-returning): not even
+            // `while (true) { return 1; }`.
             // Seen in UZDoom 5.0.4.
             Self::Loop(_)
             | Self::Break(_)

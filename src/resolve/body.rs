@@ -54,8 +54,7 @@ pub(super) fn resolve_body<'text>(
 ) -> Body<'text> {
     let mut locals = BTreeMap::new();
     for (index, &name) in body.parameters.iter().enumerate() {
-        // QUIRK: of two parameters with the same name, the first counts.
-        // Seen in UZDoom 5.0.4.
+        // QUIRK(of-two-equal-parameters-the-first-counts): seen in UZDoom 5.0.4.
         locals.entry(name).or_insert(Local { index, depth: 0 });
     }
     let expressions = body.tree.expressions.len();
@@ -216,8 +215,9 @@ impl<'text> Scope<'_, 'text> {
         Meaning::Unknown
     }
 
-    /// A name that is called. It never means a variable: UZDoom 5.0.4 calls
-    /// the function `F` even where a variable has the same name.
+    /// A name that is called.
+    // QUIRK(calls-ignore-variables): UZDoom 5.0.4 calls the function `F` even
+    // where a variable has the same name.
     fn function(&mut self, text: &str, span: Span) -> Meaning {
         let id = self.names.add(text);
         if let Some(function) = self.index.function(self.class, id) {

@@ -141,7 +141,7 @@ impl Checker<'_, '_> {
                 self.errors.report(span, "a variable cannot be `void`");
                 None
             }
-            // QUIRK: `let truth = true;` makes an `int`. Seen in UZDoom 5.0.4.
+            // QUIRK(let-makes-an-int-of-a-bool): seen in UZDoom 5.0.4.
             (None, Some(value)) => match value.and_then(|it| self.type_of(it.id)) {
                 Some(Type::Bool) => Some(Type::Int),
                 other => other,
@@ -251,7 +251,7 @@ impl Checker<'_, '_> {
             if it.checks_first {
                 return Some(Statement::Block(Block::default()));
             }
-            // QUIRK: a loop with a single round is no loop, so
+            // QUIRK(a-loop-with-one-round-is-no-loop): so
             // `do { return 1; } while (false)` counts as one that always
             // returns, but not with a `break`. Seen in UZDoom 5.0.4.
             if !has_jump {
@@ -268,8 +268,8 @@ impl Checker<'_, '_> {
     }
 
     /// Leaves out what a constant condition rules out.
-    // QUIRK: so `if (true) return 1;` counts as a statement that always
-    // returns. Seen in UZDoom 5.0.4.
+    // QUIRK(constant-conditions-decide-while-loading): so `if (true) return 1;`
+    // counts as a statement that always returns. Seen in UZDoom 5.0.4.
     fn simplified(&self, arms: Vec<(Root, Block)>, mut otherwise: Option<Block>) -> Statement {
         let mut left = Vec::new();
         for (condition, then) in arms {
@@ -609,6 +609,7 @@ impl Checker<'_, '_> {
                     BinaryOperator::BitAnd | BinaryOperator::BitOr | BinaryOperator::BitXor
                 ))
         {
+            // QUIRK(a-bool-changes-only-by-a-bool): seen in UZDoom 5.0.4.
             let message = "a `bool` can only be changed by `&=`, `|=` or `^=` with another `bool`";
             self.errors.report(span, message);
             return None;
@@ -634,8 +635,8 @@ impl Checker<'_, '_> {
     /// The variable that an expression sets, and its type.
     fn target(&mut self, id: parsed::ExpressionId) -> Option<(usize, Type)> {
         let mut variable = id;
-        // QUIRK: `++x` is the variable itself, so `++x = 5` sets it, while
-        // `x++ = 5` is an error. Seen in UZDoom 5.0.4.
+        // QUIRK(a-step-before-a-variable-is-the-variable): so `++x = 5` sets it,
+        // while `x++ = 5` is an error. Seen in UZDoom 5.0.4.
         while let Some(&parsed::ExpressionKind::Step(step, inner)) = self
             .body
             .tree

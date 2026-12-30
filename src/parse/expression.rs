@@ -15,9 +15,8 @@ const MAX_DEPTH: usize = 256;
 
 /// The operators between two values, with how tightly they bind. Those that
 /// bind the same are read from the left.
-///
-/// Mind that `&`, `^` and `|` bind more tightly than comparisons in ZScript, not
-/// less as in C.
+// QUIRK(bits-bind-more-tightly-than-comparisons): `&`, `^` and `|`, which bind
+// less tightly in C. Seen in UZDoom 5.0.4.
 const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Equal, 5, BinaryOperator::Equal),
     (Sign::NotEqual, 5, BinaryOperator::NotEqual),
@@ -42,8 +41,8 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Times, 13, BinaryOperator::Multiply),
     (Sign::Divide, 13, BinaryOperator::Divide),
     (Sign::Modulo, 13, BinaryOperator::Remainder),
-    // QUIRK: also read from the left, so `2 ** 3 ** 2` is 64, and it binds less
-    // tightly than a sign, so `-7 ** 2` is 49. Seen in UZDoom 5.0.4.
+    // QUIRK(powers-are-read-from-the-left): so `2 ** 3 ** 2` is 64. They also
+    // bind less tightly than a sign, so `-7 ** 2` is 49. Seen in UZDoom 5.0.4.
     (Sign::Power, 14, BinaryOperator::Power),
 ];
 

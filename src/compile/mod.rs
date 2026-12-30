@@ -54,8 +54,9 @@ type Compiled<T> = Result<T, TooManyRegisters>;
 /// goes on top, and an expression replaces its parts, which are the topmost.
 ///
 /// A variable is not copied when an expression names it, but read when the
-/// expression around it is evaluated, so `x + (x = 5)` is 10. UZDoom 5.0.4 does
-/// the same, also for the arguments of a call.
+/// expression around it is evaluated.
+// QUIRK(variables-are-read-late): so `x + (x = 5)` is 10, also for the arguments
+// of a call. Seen in UZDoom 5.0.4.
 struct Compiler<'all> {
     /// Tells which functions the host implements.
     bodies: &'all [Option<Body>],

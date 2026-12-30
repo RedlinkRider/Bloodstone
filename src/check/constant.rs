@@ -68,8 +68,8 @@ impl Checker<'_, '_> {
                 let values = [self.constant(left), self.constant(right)];
                 let is_settled =
                     |value: &Option<Constant>| value.is_some_and(|it| it.is_true() == settles);
-                // QUIRK: `F() || true` is a constant too, and so does not even
-                // call the function. Seen in UZDoom 5.0.4.
+                // QUIRK(constants-can-remove-a-call): `F() || true` is a
+                // constant too, and so does not even call the function. Seen in UZDoom 5.0.4.
                 if values.iter().any(is_settled) {
                     Some((Constant::Int(settles.into()), self.start(left)))
                 } else if values.iter().all(Option::is_some) {
@@ -132,8 +132,8 @@ fn binary(operator: BinaryOperator, left: Constant, right: Constant) -> Option<C
         BinaryOperator::Subtract => left - right,
         BinaryOperator::Multiply => left * right,
         BinaryOperator::Divide => return double::divide(left, right).map(Constant::Double),
-        // QUIRK: `-7.5 % 2` is -1.5 for constants, but 0.5 if one of them is a
-        // variable. Seen in UZDoom 5.0.4.
+        // QUIRK(remainders-of-fractions-round-down): `-7.5 % 2` is -1.5 for
+        // constants, but 0.5 if one of them is a variable. Seen in UZDoom 5.0.4.
         BinaryOperator::Remainder if right != 0.0 => left % right,
         BinaryOperator::Power => left.powf(right),
         BinaryOperator::Order => return Some(Constant::Int(double::order(left, right))),

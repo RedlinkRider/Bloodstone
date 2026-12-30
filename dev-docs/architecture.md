@@ -51,7 +51,7 @@ Bloodstone has a parser of its own, which grows with the engine: each piece of s
 * Adapted parts are changed freely to fit Bloodstone: to improve them, and wherever they conflict with these documents. Our rules win.
 * Nobody has to use a part. Write our own where that serves Bloodstone better, and say why in the handover.
 * Every part is made safe when it arrives: no panics, limited nesting and tests with damaged scripts.
-* **Known deviation:** expressions may be nested 256 levels deep, because reading them uses the stack of the host. UZDoom 5.0.4 read 3,000. Long sums have no limit.
+* Expressions may be nested 256 levels deep, because reading them uses the stack of the host. This is one of the [limits that UZDoom does not have](quirks.md#limits-that-uzdoom-does-not-have).
 * Syntax that is not supported yet gives an error that says so. It is never skipped.
 * `zscript_parser` is only read and compared with; see [Sources](engineering-standards.md#sources). Nothing in this repository may need it to build or to pass its checks.
 

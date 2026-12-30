@@ -69,7 +69,7 @@ UZDoom decides what is right. Public documentation can be incomplete or out of d
 
 For tables, such as operators and conversions, compare every combination by script instead of a sample.
 
-If UZDoom's behavior looks like a mistake, reproduce it when mods could depend on it, and mark it as a quirk. Otherwise ask the owner. Copy no code; see [Sources](engineering-standards.md#sources).
+If UZDoom's behavior looks like a mistake, reproduce it when mods could depend on it, and record it as a [quirk](quirks.md). Otherwise ask the owner. Copy no code; see [Sources](engineering-standards.md#sources).
 
 ## Recorded baselines
 

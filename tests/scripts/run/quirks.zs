@@ -1,0 +1,76 @@
+// The examples of dev-docs/quirks.md. Every value was printed by UZDoom 5.0.4.
+class Checks
+{
+	static int Pair(int a, int b) { return a * 100 + b; }
+	static double Root(double a) { return a ** 0.5; }
+	static int Endless() { return Endless(); }
+	static int First(int a, int a) { return a; }
+	static int F() { return 1; }
+	static int IfTrue() { if (true) return 1; }
+	static int OneRound() { do { return 1; } while (false) }
+
+	static void Order()
+	{
+		int five = 5; int x = 1; Test.Equal(x + (x = five), 10);
+		x = 1; Test.Equal(Pair(x, x = five), 505);
+		x = 1; Test.Equal(int(x + 0.0 + (x = five)), 6);
+		x = 1; Test.Equal((x += 1) + (x = five), 7);
+		x = 1; Test.Equal(++x + (x = five), 10);
+		x = 1; Test.Equal(++x + x++, 5);
+		x = 1; ++x = 5; Test.Equal(x, 5);
+		x = 3; x = x++; Test.Equal(x, 3);
+	}
+
+	static void Constants()
+	{
+		Test.Equal(Endless() || true, 1);
+		Test.Equal(Endless() && false, 0);
+		Test.Equal(IfTrue() + OneRound(), 2);
+	}
+
+	static void Operators()
+	{
+		int seven = 7; int one = 1; int ten = 10; double x = -7.5; double tiny = 0.00001;
+		Test.Equal(-seven ** 2, 49);
+		Test.Equal(2 ** 3 ** 2, 64);
+		Test.Equal(6 & 3 == 2, 1);
+		Test.Equal(seven & 3 == 2, 0);
+		Test.Equal(4 | 1 == 5, 1);
+		Test.Equal(one << 33, 2);
+		Test.Equal(one << -1, -2147483648);
+		Test.Equal(ten ** 10, -2147483648);
+		Test.Equal(ten * 1000000000, 1410065408);
+		Test.Equal(x % 2 == 0.5, 1);
+		Test.Equal(-7.5 % 2 == -1.5, 1);
+		Test.Equal(-seven % 2, -1);
+		Test.Equal(tiny ~== 0, 1);
+	}
+
+	static void Numbers()
+	{
+		double large = 1e10; double none = Root(-1);
+		Test.Equal(int(large), -2147483648);
+		Test.Equal(int(none), -2147483648);
+		Test.Equal(none < 1, 0); Test.Equal(none > 1, 1); Test.Equal(none >= 1, 1);
+		Test.Equal(4294967301, 5);
+		Test.Equal(010, 8); Test.Equal(09, 0); Test.Equal(019, 1);
+		float f = 0.1; double d = 0.1;
+		Test.Equal(f == d, 1);
+		bool b = true; let t = true; t = 7;
+		Test.Equal(t, 7);
+		b &= false; Test.Equal(b, 0);
+	}
+
+	static void Names()
+	{
+		Test.Equal(First(1, 2), 1);
+		int f = 7; Test.Equal(F() + f, 8);
+		int int = 4; Test.Equal(int + int(2.5), 6);
+	}
+
+	static void Run()
+	{
+		Order(); Constants(); Operators(); Numbers(); Names();
+	}
+}
+/* never closed

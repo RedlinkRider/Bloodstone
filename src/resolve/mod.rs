@@ -137,8 +137,8 @@ impl<'text> Resolved<'text> {
                 signature: signature(&function, errors),
                 body: None,
             });
-            // QUIRK: a native function may have a body, which is ignored. Seen
-            // in the source of UZDoom b3a66d026a.
+            // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in
+            // the source of UZDoom b3a66d026a.
             let body = function.body.filter(|_| !function.is_native);
             if body.is_none() && !function.is_native {
                 errors.report(name.span, "a function needs a body unless it is `native`");
