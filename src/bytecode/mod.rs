@@ -327,7 +327,6 @@ pub(crate) enum Instruction {
         from: Register,
     },
     /// Ends a function that gives several values, which stand in line.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the compile stage will use it"))]
     ReturnValues {
         first: Register,
         count: u8,

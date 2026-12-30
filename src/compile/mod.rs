@@ -4,9 +4,9 @@ mod expression;
 mod label;
 
 use crate::bytecode::{Bytecode, Cases, Code, Function, Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Block, Body, Loop, Root, Statement, Switch};
+use crate::check::tree::{Block, Body, Loop, Root, Statement, Switch, Target};
 use crate::error::Errors;
-use crate::resolve::Resolved;
+use crate::resolve::{self, Resolved};
 use crate::source::Span;
 use expression::Use;
 use label::{Label, Labels};
@@ -22,7 +22,7 @@ pub(crate) fn compile(
     let functions = functions.map(|(function, body)| {
         let parameters = function.signature.parameters.len();
         let code = body.as_ref().map(|body| {
-            let code = Compiler::new(bodies, body, parameters).body();
+            let code = Compiler::new(&program.functions, body, parameters).body();
             code.unwrap_or_else(|TooManyRegisters| {
                 let message =
                     format!("the function needs more than {MAX_REGISTERS} values at the same time");
@@ -58,8 +58,8 @@ type Compiled<T> = Result<T, TooManyRegisters>;
 // QUIRK(variables-are-read-late): so `x + (x = 5)` is 10, also for the arguments
 // of a call. Seen in UZDoom 5.0.4.
 struct Compiler<'all> {
-    /// Tells which functions the host implements.
-    bodies: &'all [Option<Body>],
+    /// All functions of the program.
+    functions: &'all [resolve::Function<'all>],
     body: &'all Body,
     /// Where each variable is. Those in code that never runs have no place, and
     /// neither have those that are not declared yet.
@@ -85,13 +85,17 @@ struct Compiler<'all> {
 }
 
 impl<'all> Compiler<'all> {
-    fn new(bodies: &'all [Option<Body>], body: &'all Body, parameters: usize) -> Self {
+    fn new(
+        functions: &'all [resolve::Function<'all>],
+        body: &'all Body,
+        parameters: usize,
+    ) -> Self {
         let code = Code {
             registers: parameters,
             ..Code::default()
         };
         Self {
-            bodies,
+            functions,
             body,
             locals: (0..=u8::MAX)
                 .map(|it| Some(Register(it)))
@@ -164,10 +168,63 @@ impl<'all> Compiler<'all> {
             Statement::Evaluate(value) => {
                 self.root(value, Use::Nothing)?;
             }
-            Statement::Return(span, None) => self.add(Instruction::Return, span),
-            Statement::Return(span, Some(value)) => {
+            Statement::SetAll {
+                span,
+                call,
+                ref targets,
+                is_new,
+            } => self.set_all(span, call, targets, is_new)?,
+            Statement::Return(span, ref values) => self.returned(span, values)?,
+        }
+        Ok(())
+    }
+
+    fn returned(&mut self, span: Span, values: &[Root]) -> Compiled<()> {
+        let instruction = match *values {
+            [] => Instruction::Return,
+            [value] => {
                 let from = self.root(value, Use::Value)?;
-                self.add(Instruction::ReturnValue { from }, span);
+                Instruction::ReturnValue { from }
+            }
+            _ => {
+                let first = register(self.free)?;
+                for value in values {
+                    // Also a variable, as a later value can change it.
+                    let from = self.root(*value, Use::Value)?;
+                    self.on_top(from, span)?;
+                }
+                let count = u8::try_from(values.len()).map_err(|_| TooManyRegisters)?;
+                Instruction::ReturnValues { first, count }
+            }
+        };
+        self.add(instruction, span);
+        Ok(())
+    }
+
+    /// Compiles a call whose results go to variables, from the first one on.
+    fn set_all(
+        &mut self,
+        span: Span,
+        call: Root,
+        targets: &[Target],
+        is_new: bool,
+    ) -> Compiled<()> {
+        let first = self.root(call, Use::Value)?;
+        for (index, target) in (usize::from(first.0)..).zip(targets) {
+            let from = register(index)?;
+            // New variables come to stand where the results are already, unless
+            // a `switch` has given them another place.
+            if is_new && self.place_of(target.local).is_none() {
+                let to = self.place_local(target.local)?;
+                if from != to {
+                    self.add(Instruction::Move { to, from }, span);
+                }
+                continue;
+            }
+            let from = self.convert(from, target.from, target.to, span)?;
+            let to = self.variable(target.local);
+            if !self.redirect(from, to) {
+                self.add(Instruction::Move { to, from }, span);
             }
         }
         Ok(())
@@ -175,7 +232,7 @@ impl<'all> Compiler<'all> {
 
     /// Compiles a new variable. Its value is usually made in its register.
     fn local(&mut self, span: Span, index: usize, value: Option<Root>) -> Compiled<()> {
-        let placed = self.locals.get(index).copied().flatten();
+        let placed = self.place_of(index);
         let to = placed.map_or_else(|| register(self.fixed), Ok)?;
         let from = value
             .map(|value| self.root(value, Use::Value))
@@ -209,7 +266,17 @@ impl<'all> Compiler<'all> {
         // A case may jump over the declaration of a variable and use it, so all
         // of them start as 0 before.
         for statement in &it.body.statements {
-            if let Statement::Local(span, index, _) = *statement {
+            let (span, declared) = match *statement {
+                Statement::Local(span, index, _) => (span, vec![index]),
+                Statement::SetAll {
+                    span,
+                    ref targets,
+                    is_new: true,
+                    ..
+                } => (span, targets.iter().map(|it| it.local).collect()),
+                _ => continue,
+            };
+            for index in declared {
                 let to = self.place_local(index)?;
                 self.add(Instruction::LoadInt { to, value: 0 }, span);
             }
@@ -293,8 +360,11 @@ impl<'all> Compiler<'all> {
     }
 
     fn variable(&self, index: usize) -> Register {
-        let place = self.locals.get(index).copied().flatten();
-        place.unwrap_or(Register(0))
+        self.place_of(index).unwrap_or(Register(0))
+    }
+
+    fn place_of(&self, local: usize) -> Option<Register> {
+        self.locals.get(local).copied().flatten()
     }
 
     /// Takes the first free register.

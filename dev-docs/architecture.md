@@ -144,7 +144,7 @@ No standard exists that would fit: each virtual machine has its own, and one fro
 
 * **Instructions are values of a Rust `enum`**, such as `AddInt { to, left, right }`. Nothing has to be decoded, and the compiler insists that every kind is handled. Each takes 8 bytes.
 * **Registers instead of a stack.** Each call has numbered places for its values, which usually takes fewer instructions than moving everything on and off a stack.
-* **Calls share registers.** The caller puts the arguments into its last registers, and the called function sees the same places as its first ones, so nothing is copied. The result is left in the first of them.
+* **Calls share registers.** The caller puts the arguments into its last registers, and the called function sees the same places as its first ones, so nothing is copied. The results are left there too.
 * **Types are settled before running.** Each instruction is made for one type, so the virtual machine never asks what a register holds. This also keeps [a just-in-time compiler](#do-we-need-a-just-in-time-compiler) possible.
 * **Two kinds of register:** 64 plain bits for numbers, names and object IDs, and one for text. A vector takes several registers in a row. Safe Rust can do this.
 * **Every instruction knows its source line**, kept beside the bytecode rather than in it.

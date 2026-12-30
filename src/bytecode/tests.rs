@@ -485,12 +485,16 @@ fn faulty_functions_are_refused() {
     let mut no_arguments = program(1, &[call, end]);
     no_arguments.functions[1].signature.parameters.clear();
     assert!(no_arguments.verify().is_err(), "no room for the result");
-    no_arguments.functions[1].signature.results.push(Type::Int);
-    no_arguments.functions[2].code.as_mut().unwrap().registers = 2;
-    assert!(
-        no_arguments.verify().is_err(),
-        "no room for the second result"
-    );
+
+    let call = Instruction::CallNative {
+        function: id(0),
+        first: R1,
+    };
+    let mut native = program(2, &[call, end]);
+    native.functions[0].signature.results = vec![Type::Int];
+    assert!(native.verify().is_ok());
+    native.functions[0].signature.results.push(Type::Int);
+    assert!(native.verify().is_err(), "no room for the second result");
 }
 
 #[test]

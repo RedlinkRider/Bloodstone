@@ -16,7 +16,9 @@ use crate::types::{FunctionId, Signature, Type};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{BinaryOperator, Step, UnaryOperator};
-use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement, Switch};
+use tree::{
+    Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement, Switch, Target,
+};
 
 /// Checks all functions. The result has one entry for each, which is missing
 /// if the host implements the function. It may be used only if no error was
@@ -62,8 +64,8 @@ struct Checker<'all, 'text> {
     /// The default values of each function. One is missing after an error, and
     /// all are while they are worked out.
     defaults: &'all [Vec<Option<Constant>>],
-    /// The type that `return` needs, if any.
-    result: Option<Type>,
+    /// The types that `return` needs.
+    results: &'all [Type],
     body: &'all resolve::Body<'text>,
     /// The types of the variables so far. One is missing after an error.
     locals: Vec<Option<Type>>,
@@ -90,7 +92,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             program,
             constants,
             defaults: &[],
-            result: None,
+            results: &[],
             body,
             locals: Vec::new(),
             parameters: 0,
@@ -102,13 +104,13 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    fn body(mut self, signature: &Signature) -> Body {
+    fn body(mut self, signature: &'all Signature) -> Body {
         let body = self.body;
-        self.result = signature.results.first().copied();
+        self.results = &signature.results;
         self.parameters = signature.parameters.len();
         self.locals = signature.parameters.iter().copied().map(Some).collect();
         self.checked.block = self.block(&body.tree.block);
-        if self.result.is_some() && !self.checked.block.returns() {
+        if !self.results.is_empty() && !self.checked.block.returns() {
             let (span, message) = self.no_return(&self.checked.block);
             self.errors.report(span, message);
         }
@@ -143,6 +145,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             Statement::Loop(it) => it.start,
             Statement::Switch(it) => it.start,
             Statement::Local(span, ..)
+            | Statement::SetAll { span, .. }
             | Statement::Break(span)
             | Statement::Continue(span)
             | Statement::Return(span, _) => *span,
@@ -211,10 +214,17 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            // The resolve stage refuses several results.
-            parsed::Statement::Locals(_)
-            | parsed::Statement::SetAll { .. }
-            | parsed::Statement::LetAll { .. } => None,
+            parsed::Statement::Locals(_) => None,
+            parsed::Statement::SetAll {
+                span,
+                ref targets,
+                value,
+            } => self.set_all(span, targets, value),
+            parsed::Statement::LetAll {
+                span,
+                ref names,
+                value,
+            } => self.let_all(span, names.len(), value),
             parsed::Statement::If {
                 ref arms,
                 ref otherwise,
@@ -260,28 +270,124 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(Statement::Continue(span))
             }
             parsed::Statement::Evaluate(root) => self.evaluated(root).map(Statement::Evaluate),
+            // Even a faulty value makes it a `return`.
             parsed::Statement::Return(span, ref values) => {
-                let root = match (values.first(), self.result) {
-                    (Some(&root), Some(result)) => {
-                        // Even a faulty value makes it a `return`.
-                        let root = self.root(root);
-                        root.map(|it| self.converted(it, result))
-                    }
-                    (None, None) => None,
-                    (Some(&root), None) => {
-                        self.expressions(root);
-                        let message = "a `void` function cannot return a value";
-                        self.errors.report(self.span(root.id), message);
-                        None
-                    }
-                    (None, Some(_)) => {
-                        self.errors.report(span, "`return` needs a value here");
-                        None
-                    }
-                };
-                Some(Statement::Return(span, root))
+                Some(Statement::Return(span, self.returned(span, values)))
             }
         }
+    }
+
+    /// Checks the values of a `return`. What is missing has been reported.
+    fn returned(&mut self, span: Span, values: &[parsed::Root]) -> Vec<Root> {
+        let needed = self.results;
+        if values.len() == needed.len() {
+            let values = values.iter().zip(needed);
+            let values = values.filter_map(|(value, needed)| {
+                let value = self.root(*value)?;
+                Some(self.converted(value, *needed))
+            });
+            return values.collect();
+        }
+        for value in values {
+            self.expressions(*value);
+        }
+        match (needed.len(), values) {
+            (0, [value, ..]) => {
+                let message = "a `void` function cannot return a value";
+                self.errors.report(self.span(value.id), message);
+            }
+            (1, []) => self.errors.report(span, "`return` needs a value here"),
+            (count, _) => {
+                let plural = if count == 1 { "" } else { "s" };
+                let found = values.len();
+                let message = format!("`return` needs {count} value{plural} here, found {found}");
+                self.errors.report(span, message);
+            }
+        }
+        Vec::new()
+    }
+
+    /// Checks `[a, b] = F();`.
+    fn set_all(
+        &mut self,
+        span: Span,
+        targets: &[parsed::Root],
+        value: parsed::Root,
+    ) -> Option<Statement> {
+        let call = self.several(span, targets.len(), value);
+        let targets = targets.iter().map(|root| {
+            // Only what variable it is matters, as the result replaces what
+            // `++a` leaves there.
+            self.expressions(*root);
+            self.target(root.id)
+        });
+        let targets: Vec<_> = targets.collect();
+        let (call, results) = call?;
+        let targets = targets.into_iter().zip(results).map(|(target, from)| {
+            let (local, to) = target?;
+            Some(Target {
+                local,
+                from: *from,
+                to,
+            })
+        });
+        Some(Statement::SetAll {
+            span,
+            call,
+            targets: targets.collect::<Option<_>>()?,
+            is_new: false,
+        })
+    }
+
+    /// Checks `let [a, b] = F();` with that many names.
+    // QUIRK(let-makes-an-int-of-a-bool): but not here. Seen in UZDoom 5.0.4.
+    fn let_all(&mut self, span: Span, count: usize, value: parsed::Root) -> Option<Statement> {
+        let call = self.several(span, count, value);
+        let first = self.locals.len();
+        let types = call.map_or(&[][..], |(_, results)| results);
+        let types = types.iter().copied().map(Some);
+        let types = types.chain(std::iter::repeat(None)).take(count);
+        self.locals.extend(types);
+        let (call, results) = call?;
+        let targets = (first..).zip(results).take(count);
+        let targets = targets.map(|(local, &from)| Target {
+            local,
+            from,
+            to: from,
+        });
+        Some(Statement::SetAll {
+            span,
+            call,
+            targets: targets.collect(),
+            is_new: true,
+        })
+    }
+
+    /// Checks a call that sets as many variables. Gives also the types of its
+    /// results, of which there are enough.
+    fn several(
+        &mut self,
+        span: Span,
+        count: usize,
+        value: parsed::Root,
+    ) -> Option<(Root, &'all [Type])> {
+        let call = self.evaluated(value)?;
+        let kind = self.checked.expressions.get(call.id.0).map(|it| &it.kind);
+        let Some(&ExpressionKind::Call(function, _)) = kind else {
+            let message = "only a call of a function can set several variables";
+            self.errors.report(self.span(value.id), message);
+            return None;
+        };
+        let function = self.program.functions.get(function.index())?;
+        let results = &function.signature.results;
+        if results.len() < count {
+            let (name, given) = (quoted(function.name.text), results.len());
+            let plural = if given == 1 { "" } else { "s" };
+            let message = format!("{name} gives {given} result{plural}, not {count}");
+            self.errors.report(span, message);
+            return None;
+        }
+        Some((call, results))
     }
 
     /// Checks an expression whose value is not used.
@@ -573,6 +679,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 values.push(value);
             }
         }
+        // QUIRK(of-several-results-a-value-is-the-first): seen in UZDoom 5.0.4.
         let result = function.signature.results.first().copied();
         self.add(ExpressionKind::Call(id, values), result, span)
     }

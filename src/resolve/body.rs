@@ -11,8 +11,6 @@ use crate::parse::tree::{
 use crate::source::Span;
 use crate::types::{ClassId, FunctionId, Type};
 
-const SEVERAL: &str = "several results are not supported yet";
-
 /// What the expression around another one makes of it.
 #[derive(Clone, Copy)]
 enum Role {
@@ -162,17 +160,11 @@ impl<'all, 'text> Scope<'all, 'text> {
                         self.add_type(local);
                     }
                 }
-                Statement::SetAll {
-                    span,
-                    targets,
-                    value,
-                } => {
-                    self.errors.report(*span, SEVERAL);
+                Statement::SetAll { targets, value, .. } => {
                     targets.iter().for_each(|it| self.root(*it));
                     self.root(*value);
                 }
-                Statement::LetAll { span, names, value } => {
-                    self.errors.report(*span, SEVERAL);
+                Statement::LetAll { names, value, .. } => {
                     self.root(*value);
                     for name in names {
                         self.declare(*name);
@@ -197,12 +189,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                     // block around it. Seen in UZDoom 5.0.4.
                     self.statements(body);
                 }
-                Statement::Return(span, values) => {
-                    if values.len() > 1 {
-                        self.errors.report(*span, SEVERAL);
-                    }
-                    values.iter().for_each(|it| self.root(*it));
-                }
+                Statement::Return(_, values) => values.iter().for_each(|it| self.root(*it)),
                 Statement::Case(_, None) | Statement::Break(_) | Statement::Continue(_) => {}
                 Statement::Case(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }

@@ -1,8 +1,8 @@
 //! Expressions, whose code depends on what their value is used for.
 
 use super::label::Label;
-use super::{Compiled, Compiler};
-use crate::bytecode::{Instruction, Register};
+use super::{Compiled, Compiler, TooManyRegisters};
+use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
 use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Root};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
 use crate::source::Span;
@@ -353,7 +353,7 @@ impl Compiler<'_> {
     }
 
     /// Gives a value another type.
-    fn convert(
+    pub(super) fn convert(
         &mut self,
         from: Register,
         old: Type,
@@ -439,9 +439,17 @@ impl Compiler<'_> {
         while let Some((to, from, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
             self.add(Instruction::Move { to, from }, span);
         }
-        let instruction = match self.bodies.get(function.index()) {
-            Some(None) => Instruction::CallNative { function, first },
-            _ => Instruction::Call { function, first },
+        let called = self.functions.get(function.index());
+        let results = called.map_or(0, |it| it.signature.results.len());
+        let end = usize::from(first.0) + results;
+        if end > MAX_REGISTERS {
+            return Err(TooManyRegisters);
+        }
+        self.code.registers = self.code.registers.max(end);
+        let instruction = if called.is_some_and(|it| it.body.is_none()) {
+            Instruction::CallNative { function, first }
+        } else {
+            Instruction::Call { function, first }
         };
         self.add(instruction, span);
         Ok(first)
@@ -466,7 +474,7 @@ impl Compiler<'_> {
     }
 
     /// Brings the last value to the first register behind those still in use.
-    fn on_top(&mut self, from: Register, span: Span) -> Compiled<Register> {
+    pub(super) fn on_top(&mut self, from: Register, span: Span) -> Compiled<Register> {
         self.release(from);
         let to = self.take()?;
         if from != to {

@@ -260,3 +260,76 @@ fn a_switch_is_one_jump_and_its_variables_are_set_before() {
     ];
     assert_eq!(instructions(body), expected);
 }
+
+#[test]
+fn several_results_are_not_copied_more_than_needed() {
+    let compiled = |body: &str| {
+        let text = format!(
+            "class T {{ static int, int Two() {{ return 1, 2; }} static int, int F(int a) {{ {body} }} }}"
+        );
+        let listing = listing(&text).unwrap();
+        let (_, own) = listing.split_once("int, int T.F(int r0)\n").unwrap();
+        let words = own.lines().map(|line| line.split_whitespace().skip(2));
+        words
+            .map(|it| it.collect::<Vec<_>>().join(" "))
+            .collect::<Vec<_>>()
+    };
+    // New variables stand where the results are left.
+    let expected = [
+        "call r1, r2 = T.Two()",
+        "move r3 = r2",
+        "move r4 = r1",
+        "return r3, r4",
+    ];
+    assert_eq!(compiled("let [b, c] = Two(); return c, b;"), expected);
+    let expected = [
+        "load.int r1 = 0",
+        "call r2, r3 = T.Two()",
+        "move r0 = r2",
+        "to.dbl r1 = int r3",
+        "add.int r2 = r0 + 1",
+        "move r3 = r0",
+        "return r2, r3",
+    ];
+    assert_eq!(
+        compiled("double b; [a, b] = Two(); return a + 1, a;"),
+        expected
+    );
+    // A case may use the variables without setting them.
+    let expected = [
+        "load.int r1 = 0",
+        "load.int r2 = 0",
+        "switch r0: 1 to 3, 2 to 6, otherwise 6",
+        "call r3, r4 = T.Two()",
+        "move r1 = r3",
+        "move r2 = r4",
+        "move r3 = r1",
+        "move r4 = r2",
+        "return r3, r4",
+    ];
+    assert_eq!(
+        compiled("switch (a) { case 1: let [b, c] = Two(); case 2: } return b, c;"),
+        expected
+    );
+}
+
+#[test]
+fn too_many_results_are_refused() {
+    let several = |count: usize, body: &str| {
+        let types = vec!["int"; count].join(", ");
+        listing(&format!(
+            "class T {{ native static {types} N(); static int F() {{ {body} }} }}"
+        ))
+    };
+    let refused = "a.zs:1: the function needs more than 256 values at the same time";
+    assert!(several(256, "return N();").is_ok());
+    assert_eq!(several(257, "return N();").unwrap_err(), refused);
+    assert_eq!(several(256, "return 1 + N() + N();").unwrap_err(), refused);
+
+    let values = vec!["1"; 256].join(", ");
+    let types = vec!["int"; 256].join(", ");
+    let whole = listing(&format!(
+        "class T {{ static {types} F() {{ return {values}; }} }}"
+    ));
+    assert_eq!(whole.unwrap_err(), refused);
+}

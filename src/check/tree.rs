@@ -25,8 +25,8 @@ pub(crate) struct Block {
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Statement {
-    /// Has a value exactly if the function gives one.
-    Return(Span, Option<Root>),
+    /// Has as many values as the function gives.
+    Return(Span, Vec<Root>),
     /// An expression whose value is not used.
     Evaluate(Root),
     Block(Block),
@@ -44,6 +44,15 @@ pub(crate) enum Statement {
     Continue(Span),
     /// A new variable with its number. Without a value it starts as 0.
     Local(Span, usize, Option<Root>),
+    /// Sets variables to the first results of a call.
+    SetAll {
+        span: Span,
+        call: Root,
+        targets: Vec<Target>,
+        /// Whether it declares the variables, which then have the types of the
+        /// results.
+        is_new: bool,
+    },
 }
 
 impl Block {
@@ -73,9 +82,20 @@ impl Statement {
             | Self::Break(_)
             | Self::Continue(_)
             | Self::Local(..)
+            | Self::SetAll { .. }
             | Self::Evaluate(_) => false,
         }
     }
+}
+
+/// A variable that takes one of several results.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Target {
+    pub(crate) local: usize,
+    /// The type of the result.
+    pub(crate) from: Type,
+    /// The type of the variable.
+    pub(crate) to: Type,
 }
 
 #[derive(Debug, Eq, PartialEq)]

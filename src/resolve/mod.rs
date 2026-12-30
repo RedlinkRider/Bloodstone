@@ -395,8 +395,9 @@ impl Index {
                 errors,
             ));
         }
-        if function.results.len() > 1 {
-            let message = "a function with several results is not supported yet";
+        let is_void = |it: &TypeName<'_>| matches!(it, TypeName::Void);
+        if function.results.len() > 1 && function.results.iter().any(is_void) {
+            let message = "`void` cannot be one of several results";
             errors.report(function.name.span, message);
         }
         let results = function.results.iter();

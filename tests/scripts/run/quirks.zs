@@ -6,6 +6,8 @@ class Checks
 	static int Endless() { return Endless(); }
 	static int First(int a, int a) { return a; }
 	static int F() { return 1; }
+	static int, int Two() { return 3, 4; }
+	static bool, int Truth() { return true, 1; }
 	static int IfTrue() { if (true) return 1; }
 	static int OneRound() { do { return 1; } while (false) }
 
@@ -61,6 +63,15 @@ class Checks
 		b &= false; Test.Equal(b, 0);
 	}
 
+	static void Results()
+	{
+		int a, b;
+		Test.Equal(Two() + 1, 4);
+		[a, b] = Two(); Test.Equal(Pair(a, b), 304);
+		[a, b] = int(Two()); Test.Equal(Pair(a, b), 304);
+		let [t, c] = Truth(); t = 7; Test.Equal(t, 1);
+	}
+
 	static void Names()
 	{
 		Test.Equal(First(1, 2), 1);
@@ -70,7 +81,7 @@ class Checks
 
 	static void Run()
 	{
-		Order(); Constants(); Operators(); Numbers(); Names();
+		Order(); Constants(); Operators(); Numbers(); Results(); Names();
 	}
 }
 /* never closed

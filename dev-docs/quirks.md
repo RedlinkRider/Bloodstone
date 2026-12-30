@@ -194,6 +194,21 @@ let t = true;                         // t is an `int`
 t = 7;                                // 7, not true
 ```
 
+With several names it stays a `bool`: after `let [a, b] = F();`, each variable has the type of its result.
+
+### Of several results a value is the first
+
+Where one value is needed, a function with several results gives the first one, and nothing says that the others are lost. Fewer variables than results are fine too. `return` is strict: it needs exactly as many values as the function gives.
+
+```c
+static int, int Two() { return 3, 4; }
+Two() + 1                             // 4
+int a, b;
+[a, b] = Two();                       // 3 and 4
+[a, b] = int(Two());                  // the same: a conversion that changes nothing does not count
+[a, b] = double(Two());               // error: this is no call of a function
+```
+
 ### Float is double
 
 For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Fields are not supported yet, so nothing is known about them here.
@@ -298,6 +313,10 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 ### Jumps out of a switch
 
 `continue` in a `switch` that stands in no loop crashes UZDoom while loading, as does a `break` in an `if` if the function then ends without `return`. Bloodstone reports an error.
+
+### Many results
+
+A function with 9 results works, but one with 12 crashes UZDoom while loading. In Bloodstone, their number has no limit of its own.
 
 ### Variables that a case skips
 
