@@ -13,10 +13,6 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 - [ ] Compare with `zscript_parser` on the same scripts, outside this repository. List which of UZDoom's scripts Bloodstone reads.
 - [ ] [Credit](engineering-standards.md#crediting-zscript_parser) every adapted part, in the same commit.
 
-## Separation
-
-- [ ] Make `cargo xtask check` fail when a stage uses a later one, together with the second stage. See [Separation](architecture.md#separation).
-
 ## First running script
 
 The goal is the [vertical slice](roadmap.md#now): [add.zs](../samples/add.zs), then [rules.zs](../samples/rules.zs).

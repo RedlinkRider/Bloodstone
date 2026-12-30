@@ -5,6 +5,7 @@
 
 mod commit_size;
 mod docs;
+mod layers;
 mod snapshot;
 mod stats;
 
@@ -21,6 +22,15 @@ use tracing::{error, info};
 use tracing_subscriber::fmt::Subscriber;
 
 type Check = (&'static str, &'static [&'static str]);
+
+/// Finds problems in the files below the workspace root.
+type ReadingCheck = fn(&Path) -> Result<Vec<String>, String>;
+
+/// The quick checks of our own, which run first.
+const READING_CHECKS: &[(&str, ReadingCheck)] = &[
+    ("documents", docs::check),
+    ("order of the stages", layers::check),
+];
 
 /// The half of the checks that runs what it builds.
 const TEST_CHECKS: &[Check] = &[("tests", &["test", "--workspace"])];
@@ -121,18 +131,20 @@ const fn usage() -> &'static str {
 }
 
 fn run_required_checks(workspace_root: &Path) -> ExitCode {
-    info!(check = "documents", "running workspace check");
-    match docs::check(workspace_root) {
-        Ok(problems) if problems.is_empty() => {}
-        Ok(problems) => {
-            for problem in problems {
-                error!("{problem}");
+    for (name, check) in READING_CHECKS {
+        info!(check = name, "running workspace check");
+        match check(workspace_root) {
+            Ok(problems) if problems.is_empty() => {}
+            Ok(problems) => {
+                for problem in problems {
+                    error!("{problem}");
+                }
+                return ExitCode::FAILURE;
             }
-            return ExitCode::FAILURE;
-        }
-        Err(message) => {
-            error!(%message, "could not check the documents");
-            return ExitCode::FAILURE;
+            Err(message) => {
+                error!(check = name, %message, "could not check");
+                return ExitCode::FAILURE;
+            }
         }
     }
 

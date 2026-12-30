@@ -8,7 +8,6 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Keep the stages apart** (~120). The check that no stage uses a [later one](architecture.md#separation).
 - [ ] **Check** (~200). Whether the types fit.
 - [ ] **Compile** (~280). The first instructions, their verification, and their listing as text.
 - [ ] **Run** (~300). Finding and calling a function, within limits. `Add(2, 3)` gives 5.

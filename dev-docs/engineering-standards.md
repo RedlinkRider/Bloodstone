@@ -94,7 +94,7 @@ cargo xtask check
 
 It checks the working tree. `cargo xtask check --staged` checks exactly what is staged instead, and `cargo xtask check --commit REV` an existing commit. Both export the files to `snapshot-check` in the target folder and build there, so changes that are not part of the commit cannot hide a failure.
 
-It first reads every Markdown document and reports links to missing files or headings, file names in code spans that no file has, and paragraphs or list items broken over several lines. Names that are meant to have no file are listed in `xtask/src/docs.rs`. Then it runs, partly at the same time:
+It first reads every Markdown document and reports links to missing files or headings, file names in code spans that no file has, and paragraphs or list items broken over several lines. Names that are meant to have no file are listed in `xtask/src/docs.rs`. Next it reports every [stage that uses a later one](architecture.md#separation). Then it runs, partly at the same time:
 
 ```sh
 cargo --locked test --workspace
