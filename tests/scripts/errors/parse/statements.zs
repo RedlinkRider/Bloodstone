@@ -15,7 +15,6 @@ class Statements
 	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
 	static int NoMember() { return a.1; } // ERROR: expected `;`, found `.1`
 	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`
-	static int Several() { return 1, 2; } // ERROR: several results are not supported yet
 
 	static void NoName() { int damage = 5, ; } // ERROR: expected the name of the variable, found `;`
 	static void NoComma() { int damage armor; } // ERROR: expected `;`, found `armor`

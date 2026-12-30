@@ -168,9 +168,9 @@ impl<'text> Reader<'text, '_> {
         {
             return self.unsupported();
         }
-        let result = self.type_name("a function")?;
-        if self.is_at(Sign::Comma) {
-            return self.fail("a function with several results is not supported yet");
+        let mut results = vec![self.type_name("a function")?];
+        while self.accept(Sign::Comma) {
+            results.push(self.type_name("the type of another result")?);
         }
         let name = self.name("the name of the function")?;
         if let Some(TokenKind::Sign(
@@ -196,7 +196,7 @@ impl<'text> Reader<'text, '_> {
             name,
             is_static,
             is_native,
-            result,
+            results,
             parameters,
             body,
         })

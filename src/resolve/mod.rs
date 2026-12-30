@@ -395,10 +395,17 @@ impl Index {
                 errors,
             ));
         }
-        let result = self.type_named(function.result, &self.names, Some(class), package, errors);
+        if function.results.len() > 1 {
+            let message = "a function with several results is not supported yet";
+            errors.report(function.name.span, message);
+        }
+        let results = function.results.iter();
+        let results = results
+            .filter_map(|it| self.type_named(*it, &self.names, Some(class), package, errors))
+            .collect();
         Signature {
             parameters,
-            results: result.into_iter().collect(),
+            results,
         }
     }
 }

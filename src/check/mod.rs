@@ -211,7 +211,10 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            parsed::Statement::Locals(_) => None,
+            // The resolve stage refuses several results.
+            parsed::Statement::Locals(_)
+            | parsed::Statement::SetAll { .. }
+            | parsed::Statement::LetAll { .. } => None,
             parsed::Statement::If {
                 ref arms,
                 ref otherwise,
@@ -257,15 +260,15 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(Statement::Continue(span))
             }
             parsed::Statement::Evaluate(root) => self.evaluated(root).map(Statement::Evaluate),
-            parsed::Statement::Return(span, value) => {
-                let root = match (value, self.result) {
-                    (Some(root), Some(result)) => {
+            parsed::Statement::Return(span, ref values) => {
+                let root = match (values.first(), self.result) {
+                    (Some(&root), Some(result)) => {
                         // Even a faulty value makes it a `return`.
                         let root = self.root(root);
                         root.map(|it| self.converted(it, result))
                     }
                     (None, None) => None,
-                    (Some(root), None) => {
+                    (Some(&root), None) => {
                         self.expressions(root);
                         let message = "a `void` function cannot return a value";
                         self.errors.report(self.span(root.id), message);

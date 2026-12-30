@@ -42,7 +42,8 @@ pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) is_static: bool,
     pub(crate) is_native: bool,
-    pub(crate) result: TypeName<'text>,
+    /// There is at least one, which is `void` if the function gives nothing.
+    pub(crate) results: Vec<TypeName<'text>>,
     pub(crate) parameters: Vec<Parameter<'text>>,
     /// Missing if the declaration ends with a semicolon.
     pub(crate) body: Option<Body<'text>>,
@@ -144,6 +145,19 @@ pub(crate) enum Statement<'text> {
     Block(Block<'text>),
     /// Variables declared together. There is at least one.
     Locals(Vec<Local<'text>>),
+    /// `[variable, variable] = function();` with at least two.
+    SetAll {
+        /// From one bracket to the other.
+        span: Span,
+        targets: Vec<Root>,
+        value: Root,
+    },
+    /// `let [name, name] = function();`, which declares them.
+    LetAll {
+        span: Span,
+        names: Vec<Name<'text>>,
+        value: Root,
+    },
     If {
         /// The conditions in their order, each after an `else` but the first.
         /// There is at least one.
@@ -165,7 +179,7 @@ pub(crate) enum Statement<'text> {
     Break(Span),
     /// Goes on with the next round of the innermost loop.
     Continue(Span),
-    Return(Span, Option<Root>),
+    Return(Span, Vec<Root>),
     /// An expression whose value is not used, such as a call.
     Evaluate(Root),
 }

@@ -112,11 +112,13 @@ fn outline(text: &str) -> Vec<String> {
             let parameters: Vec<_> = parameters
                 .map(|it| format!("{:?} {}", it.type_name, it.name.text))
                 .collect();
+            let results = function.results.iter().map(|it| format!("{it:?}"));
+            let results: Vec<_> = results.collect();
             lines.push(format!(
-                "{}{}{:?} {}({})",
+                "{}{}{} {}({})",
                 if function.is_static { "static " } else { "" },
                 if function.is_native { "native " } else { "" },
-                function.result,
+                results.join(", "),
                 function.name.text,
                 parameters.join(", ")
             ));
@@ -188,11 +190,25 @@ fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>
                 format!("{} = {value:?}", at(*span))
             }
             Statement::Break(span) | Statement::Continue(span) => at(*span).to_owned(),
-            Statement::Return(span, value) => {
+            Statement::Return(span, values) => {
                 assert!(at(*span).eq_ignore_ascii_case("return"));
-                value.map_or("return".to_owned(), |value| {
-                    format!("return {}", shown(body, value.id))
-                })
+                let values = values.iter().map(|it| shown(body, it.id));
+                let words: Vec<_> = std::iter::once("return".to_owned()).chain(values).collect();
+                words.join(" ")
+            }
+            Statement::SetAll {
+                span,
+                targets,
+                value,
+            } => {
+                let targets = targets.iter().map(|it| shown(body, it.id));
+                let targets = targets.collect::<Vec<_>>().join(", ");
+                format!("{} [{targets}] = {}", at(*span), shown(body, value.id))
+            }
+            Statement::LetAll { span, names, value } => {
+                let names = names.iter().map(|it| it.text).collect::<Vec<_>>();
+                let names = names.join(", ");
+                format!("{} let {names} = {}", at(*span), shown(body, value.id))
             }
             Statement::Evaluate(value) => shown(body, value.id),
         };
@@ -252,6 +268,16 @@ fn unusual_forms_are_accepted() {
     assert_eq!(
         outline("class B { int Default(int default) { return default; } }"),
         ["class B", "Int Default(Int default)", "return default"]
+    );
+    assert_eq!(
+        outline("class C { int, void F() { [a, ++b] = F(1); let [c, d] = 5; return a, b; } }"),
+        [
+            "class C",
+            "Int, Void F()",
+            "[a, ++b] [a, (++b)] = F[1]",
+            "[c, d] let c, d = 5",
+            "return a b"
+        ]
     );
     assert!(outline(" // nothing").is_empty());
 }

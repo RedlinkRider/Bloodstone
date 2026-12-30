@@ -51,6 +51,23 @@ impl<'text> Reader<'text, '_> {
                 return self.fail("`static` cannot stand in a function yet");
             }
             Some(TokenKind::Keyword(Keyword::If)) => return self.condition(body, depth),
+            Some(TokenKind::Sign(Sign::LeftSquare)) => {
+                let (span, targets) = self.targets(|it| it.expression(body))?;
+                let value = self.expression(body)?;
+                Statement::SetAll {
+                    span,
+                    targets,
+                    value,
+                }
+            }
+            Some(TokenKind::Keyword(Keyword::Let))
+                if self.peek_second() == Some(TokenKind::Sign(Sign::LeftSquare)) =>
+            {
+                self.advance();
+                let (span, names) = self.targets(|it| it.name("the name of the variable"))?;
+                let value = self.expression(body)?;
+                Statement::LetAll { span, names, value }
+            }
             Some(_) if self.is_at_variable() => self.locals(body)?,
             Some(TokenKind::Keyword(Keyword::While | Keyword::Until)) => {
                 return self.while_loop(body, depth);
@@ -248,13 +265,30 @@ impl<'text> Reader<'text, '_> {
     /// Reads what follows `return`, which stands at `span`.
     fn results(&mut self, body: &mut Body<'text>, span: Span) -> Parsed<Statement<'text>> {
         if self.is_at(Sign::Semicolon) {
-            return Ok(Statement::Return(span, None));
+            return Ok(Statement::Return(span, Vec::new()));
         }
-        let value = self.expression(body)?;
-        if self.is_at(Sign::Comma) {
-            return self.fail("several results are not supported yet");
+        Ok(Statement::Return(span, self.expressions(body)?))
+    }
+
+    /// Reads what takes the results of a function: the brackets with something
+    /// read by `next` in them, and `=`.
+    fn targets<T>(
+        &mut self,
+        mut next: impl FnMut(&mut Self) -> Parsed<T>,
+    ) -> Parsed<(Span, Vec<T>)> {
+        let start = self.span();
+        self.advance();
+        let mut targets = vec![next(self)?];
+        while self.accept(Sign::Comma) {
+            targets.push(next(self)?);
         }
-        Ok(Statement::Return(span, Some(value)))
+        if targets.len() == 1 && self.is_at(Sign::RightSquare) {
+            return self.fail("only several variables stand in square brackets");
+        }
+        self.expect(Sign::RightSquare, "`,` or `]`")?;
+        let span = self.span_from(start);
+        self.expect(Sign::Assign, "`=`")?;
+        Ok((span, targets))
     }
 
     /// Whether the declaration of a variable comes next.
