@@ -187,6 +187,36 @@ fn very_many_fields() {
     assert_eq!(lines.collect::<Vec<_>>(), [2]);
 }
 
+/// Every class that changes a table of virtual functions has one of its own.
+#[test]
+fn very_many_virtual_functions() {
+    let virtuals = |count: usize| {
+        let functions = (0..count).map(|it| format!("virtual void F{it}() {{}}"));
+        format!("class A {{ {} }}\n", functions.collect::<String>())
+    };
+    let children = |count: usize, member: &str| {
+        let children = (0..count).map(|it| format!("class C{it} : A {{ {member} }}\n"));
+        children.collect::<String>()
+    };
+    let own = "override void F0() {}";
+    let of = |parent: usize, count: usize, member: &str| {
+        let script = virtuals(parent) + &children(count, member);
+        load(&[("a.zs", &script)])
+            .map(|_| ())
+            .map_err(|it| it.to_string())
+    };
+
+    // Those without virtual functions of their own share the table.
+    assert_eq!(of(10_000, 2_000, "int x;"), Ok(()));
+    assert_eq!(of(10_000, 98, own), Ok(()));
+    let expected = "all classes together can have at most 1000000 virtual functions, \
+                    counting inherited ones";
+    assert_eq!(of(10_000, 99, own), Err(format!("a.zs:100: {expected}")));
+    let expected = "a class can have at most 65536 virtual functions";
+    assert_eq!(of(65_536, 0, ""), Ok(()));
+    assert_eq!(of(65_537, 0, ""), Err(format!("a.zs:1: {expected}")));
+}
+
 /// Each constant needs the next one, down to the last.
 #[test]
 fn a_long_row_of_constants() {

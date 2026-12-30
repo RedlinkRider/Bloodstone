@@ -43,6 +43,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
             parameters: vec![Type::Int; parameters],
             results: vec![Type::Int],
         },
+        is_abstract: false,
         code: Some(code),
     };
     let bytecode = Bytecode {

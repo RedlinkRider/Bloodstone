@@ -491,8 +491,7 @@ impl<'all, 'text> Scope<'all, 'text> {
 
     /// `super.name`, which has to be a function of a parent.
     fn inherited(&mut self, name: Name<'text>, role: Role) -> Meaning {
-        let class = self.class.and_then(|it| self.index.classes.get(it.index()));
-        let parent = class.and_then(|it| it.parent);
+        let parent = self.class.and_then(|it| self.index.parent(it));
         let member = parent.zip(self.names.find(name.text));
         let member = member.and_then(|(class, id)| self.index.member(class, id));
         let message = match (member, role) {

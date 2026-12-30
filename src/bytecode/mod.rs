@@ -37,7 +37,9 @@ pub(crate) struct Function {
     /// Where the script declares it.
     pub(crate) span: Span,
     pub(crate) signature: Signature,
-    /// Missing if the host implements the function.
+    /// Whether only classes below the one of the function have a body for it.
+    pub(crate) is_abstract: bool,
+    /// Missing if the host implements the function, or if it is abstract.
     pub(crate) code: Option<Code>,
 }
 
@@ -518,6 +520,11 @@ impl Bytecode {
 }
 
 impl Function {
+    /// Whether the host implements the function.
+    pub(crate) const fn is_native(&self) -> bool {
+        self.code.is_none() && !self.is_abstract
+    }
+
     /// The name with its class, such as `Rules.Attack`, fit for a message.
     pub(crate) fn full_name(&self) -> String {
         format!("{}.{}", shortened(&self.class), shortened(&self.name))

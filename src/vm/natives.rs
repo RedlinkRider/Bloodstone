@@ -108,7 +108,7 @@ impl<H> Natives<H> {
         }
         let mut errors = Errors::default();
         let linked = functions.iter().zip(offers).map(|(function, offer)| {
-            if function.code.is_some() {
+            if !function.is_native() {
                 return None;
             }
             let name = function.full_name();

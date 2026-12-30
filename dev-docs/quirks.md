@@ -295,6 +295,18 @@ Monster a = is_strong ? new("Imp") : new("Monster");   // error
 
 A constant can be read through an object, as in `imp.SIZE`. Only the class of the object matters: it can be `null`, and a call that gives it does not even run. The same holds for an object before a `static` function, as in `Find().Count()`.
 
+### An override keeps the default values
+
+An `override` cannot have default values. A call that leaves out an argument gets those of the first `virtual` function, whatever class the object has. Names of arguments, on the other hand, are those of the class that the script knows at that place.
+
+### Other types make another function
+
+A function with the name of a virtual one is an error without `override`, but only if its parameters and results are the same too. Otherwise it is a new function that hides the other one. An `override` with other types is always an error. Only its results may be objects of a class below that of the parent's.
+
+### Final does not prevent an override
+
+A `final` function can still be replaced with `override`. A `final` class cannot have children, though.
+
 ### Float is double
 
 For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Only a field that is a `float` really has 32 bits. It rounds what it is set to, while the value of the whole expression stays as it was:
@@ -424,6 +436,10 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 ### Jumps out of a switch
 
 `continue` in a `switch` that stands in no loop crashes UZDoom while loading, as does a `break` in an `if` if the function then ends without `return`. Bloodstone reports an error.
+
+### An override across another name
+
+Between a `virtual` function and its `override`, a class can have a field or constant of the same name. UZDoom then crashes while loading. In Bloodstone the `override` works.
 
 ### Let with null
 

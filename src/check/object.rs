@@ -134,6 +134,9 @@ impl Checker<'_, '_> {
         if !function.is_method {
             return Found::Function(id, None);
         }
+        if function.slot.is_some() {
+            return self.virtual_call(span);
+        }
         let has_class = matches!(kind, parsed::ExpressionKind::Member(class, _)
             if matches!(self.body.meanings.get(class.0), Some(Meaning::Class(_))));
         if has_class || !self.is_method {
@@ -143,6 +146,12 @@ impl Checker<'_, '_> {
             return Found::Neither;
         }
         Found::Function(id, self.own_object(span))
+    }
+
+    fn virtual_call(&mut self, span: Span) -> Found {
+        let message = "a call of a `virtual` function is not supported yet";
+        self.errors.report(span, message);
+        Found::Neither
     }
 
     /// A function that a call names behind an object.
@@ -162,6 +171,9 @@ impl Checker<'_, '_> {
             return Found::Neither;
         };
         let function = self.program.functions.get(id.index());
+        if function.is_some_and(|it| it.slot.is_some()) {
+            return self.virtual_call(name.span);
+        }
         if function.is_some_and(|it| it.is_method) {
             return Found::Function(id, Some(object));
         }

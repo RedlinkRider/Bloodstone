@@ -17,6 +17,7 @@ fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> 
         results: vec![Type::Int; result.into()],
     };
     Function {
+        is_abstract: false,
         class: "T".into(),
         name: name.to_owned(),
         span: Span::default(),

@@ -2,6 +2,7 @@
 
 mod body;
 mod class;
+mod overriding;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +16,7 @@ use crate::types::{ClassId, Field, FunctionId, Signature, Type};
 use body::{resolve_body, resolve_values};
 use class::Class;
 pub(crate) use class::Member;
+use overriding::Kind;
 
 /// All classes, functions and constants, in the order of the packages and their text.
 #[derive(Debug, Default)]
@@ -70,9 +72,19 @@ pub(crate) struct Function<'text> {
     pub(crate) body: Option<Body<'text>>,
     /// Whether it belongs to an object, as it is not `static`.
     pub(crate) is_method: bool,
+    kind: Kind,
+    /// The place in the tables of the classes, if it is virtual.
+    pub(crate) slot: Option<u16>,
+    /// The function whose default values it has, if they are not its own.
+    pub(crate) defaults_from: Option<FunctionId>,
 }
 
 impl Function<'_> {
+    /// Whether it has no body, so that a class below has to override it.
+    pub(crate) fn is_abstract(&self) -> bool {
+        self.kind == Kind::Abstract
+    }
+
     /// The types of the parameters in the brackets.
     pub(crate) fn parameter_types(&self) -> &[Type] {
         let first = usize::from(self.is_method);
@@ -180,6 +192,7 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     for (function, body) in resolved.functions.iter_mut().zip(resolved_bodies) {
         function.body = body;
     }
+    resolved.fill_tables(&class_names, errors);
     resolved
 }
 
@@ -203,7 +216,10 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
     }
     for function in &class.functions {
         for &(modifier, span) in &function.modifiers.0 {
-            if !matches!(modifier, Modifier::Static | Modifier::Native) {
+            if matches!(
+                modifier,
+                Modifier::Const | Modifier::Private | Modifier::Protected
+            ) {
                 errors.report(span, unsupported(modifier));
             }
         }
@@ -238,12 +254,14 @@ impl<'text> Resolved<'text> {
         errors: &mut Errors,
     ) {
         refuse_unsupported(&class, errors);
+        let class_modifiers = class.modifiers;
         for function in class.functions {
             let name = function.name;
             let member = Member::Function(FunctionId::new(self.functions.len()));
             if !self.index.add_member(id, name, member, errors) {
                 continue;
             }
+            let kind = Kind::of(&function, &class_modifiers, errors);
             let is_method = !function.modifiers.has(Modifier::Static);
             let mut signature = self.index.signature(&function, id, package, errors);
             if is_method {
@@ -258,13 +276,17 @@ impl<'text> Resolved<'text> {
                 parameters: function.parameters.iter().map(|it| it.name).collect(),
                 body: None,
                 is_method,
+                kind,
+                slot: None,
+                defaults_from: None,
             });
             // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in
             // the source of UZDoom b3a66d026a.
             let is_native = function.modifiers.has(Modifier::Native);
             let body = function.body.filter(|_| !is_native);
-            if body.is_none() && !is_native {
-                errors.report(name.span, "a function needs a body unless it is `native`");
+            if body.is_none() && !is_native && kind != Kind::Abstract {
+                let message = "a function needs a body unless it is `native` or `abstract`";
+                errors.report(name.span, message);
             }
             let own = is_method.then_some("self").into_iter();
             let parameters = own.chain(function.parameters.iter().map(|it| it.name.text));

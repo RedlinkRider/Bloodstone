@@ -40,6 +40,7 @@ pub(crate) fn compile(
             name: function.name.text.to_owned(),
             span: function.name.span,
             signature: function.signature.clone(),
+            is_abstract: function.is_abstract(),
             code,
         }
     });

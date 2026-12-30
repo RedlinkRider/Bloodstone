@@ -96,7 +96,8 @@ pub(super) fn defaults(
     errors: &mut Errors,
 ) -> Vec<Vec<Option<Constant>>> {
     let functions = program.functions.iter().map(|function| {
-        let Some(body) = program.values.get(function.package) else {
+        let body = program.values.get(function.package);
+        let Some(body) = body.filter(|_| function.defaults_from.is_none()) else {
             return Vec::new();
         };
         let parameters = &function.signature.parameters;
@@ -119,7 +120,15 @@ pub(super) fn defaults(
         });
         values.collect()
     });
-    functions.collect()
+    let mut defaults: Vec<_> = functions.collect();
+    for (index, function) in program.functions.iter().enumerate() {
+        let from = function.defaults_from;
+        let values = from.and_then(|it| defaults.get(it.index()).cloned());
+        if let (Some(values), Some(place)) = (values, defaults.get_mut(index)) {
+            *place = values;
+        }
+    }
+    defaults
 }
 
 impl Checker<'_, '_> {

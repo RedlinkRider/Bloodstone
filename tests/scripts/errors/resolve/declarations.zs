@@ -2,7 +2,7 @@ class First
 {
 	static int Add() { return 1; }
 	static int ADD() { return 2; } // ERROR: the function `ADD` already exists
-	static int NoBody(); // ERROR: a function needs a body unless it is `native`
+	static int NoBody(); // ERROR: a function needs a body unless it is `native` or `abstract`
 	int Method() { return 1; }
 	static int Nothing(void a) { return 1; } // ERROR: a parameter cannot be `void`
 	native static int Fine();
@@ -12,7 +12,7 @@ class Second : First abstract
 {
 	private static int Secret() { return 1; } // ERROR: `private` is not supported yet
 	static int Constant() const { return 1; } // ERROR: `const` is not supported yet
-	virtual int Changed() { return 1; } // ERROR: `virtual` is not supported yet
+	virtual int Changed() { return 1; }
 }
 
 class FIRST // ERROR: the class `FIRST` already exists

@@ -53,7 +53,7 @@ impl Program {
     ) -> Result<FunctionHandle<A, R>, FindError> {
         let (id, function) = self.find(class, name)?;
         let full_name = function.full_name();
-        if function.code.is_none() {
+        if function.is_native() {
             let message = format!("`{full_name}` is `native`, so it is no script function");
             return Err(FindError::new(FindErrorKind::Native, message));
         }

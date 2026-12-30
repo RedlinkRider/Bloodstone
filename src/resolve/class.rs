@@ -27,7 +27,7 @@ pub(super) struct Class {
     pub(super) name: Arc<str>,
     pub(super) package: usize,
     /// Missing only for the class above all others.
-    pub(super) parent: Option<ClassId>,
+    parent: Option<ClassId>,
     /// Whether it cannot be a parent.
     is_final: bool,
     /// Whether it has no objects of its own.
@@ -35,6 +35,10 @@ pub(super) struct Class {
     members: BTreeMap<NameId, Member>,
     /// How many fields it has, without those of its parents.
     fields: usize,
+    /// Its virtual functions with those of its parents, each at its place.
+    pub(super) virtuals: Arc<Vec<FunctionId>>,
+    /// The first of them that has no body.
+    pub(super) without_body: Option<FunctionId>,
 }
 
 /// What a name means in a class.
@@ -78,6 +82,8 @@ impl Index {
             is_abstract: class.modifiers.has(Modifier::Abstract),
             members: BTreeMap::new(),
             fields: 0,
+            virtuals: Arc::default(),
+            without_body: None,
         });
         Some(id)
     }
@@ -233,7 +239,7 @@ impl Index {
     /// Reports a field whose name a parent uses already. Only the name of a
     /// function can be used again, as in UZDoom 5.0.4.
     pub(super) fn check_field(&self, class: ClassId, name: Name<'_>, errors: &mut Errors) {
-        let parent = self.classes.get(class.index()).and_then(|it| it.parent);
+        let parent = self.parent(class);
         let id = self.names.find(name.text);
         let member = parent
             .zip(id)
@@ -251,10 +257,19 @@ impl Index {
         successors(get(class), move |it| get(it.parent?))
     }
 
+    pub(super) fn parent(&self, class: ClassId) -> Option<ClassId> {
+        self.classes.get(class.index())?.parent
+    }
+
+    /// What a name means in a class and in each of its parents that has it.
+    pub(super) fn members(&self, class: ClassId, name: NameId) -> impl Iterator<Item = Member> {
+        let lineage = self.lineage(class);
+        lineage.filter_map(move |it| it.members.get(&name).copied())
+    }
+
     /// Whether a class is another one or has it above it.
     pub(crate) fn is_kind_of(&self, class: ClassId, other: ClassId) -> bool {
-        let parent = |it: &ClassId| self.classes.get(it.index())?.parent;
-        successors(Some(class), parent).any(|it| it == other)
+        successors(Some(class), |it| self.parent(*it)).any(|it| it == other)
     }
 
     /// What a name means in a class. The nearest one that has it counts.
