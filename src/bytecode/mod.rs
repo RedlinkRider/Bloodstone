@@ -41,6 +41,10 @@ pub(crate) struct Function {
     /// Where the script declares it.
     pub(crate) span: Span,
     pub(crate) signature: Signature,
+    /// Whether the first parameter is the object that it belongs to.
+    pub(crate) is_method: bool,
+    /// Its place in the tables of the classes, if it is virtual.
+    pub(crate) slot: Option<u16>,
     /// Whether only classes below the one of the function have a body for it.
     pub(crate) is_abstract: bool,
     /// Missing if the host implements the function, or if it is abstract.

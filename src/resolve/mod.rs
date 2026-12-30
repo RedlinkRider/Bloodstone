@@ -225,11 +225,6 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
                 errors.report(span, unsupported(modifier));
             }
         }
-        let is_native = function.modifiers.has(Modifier::Native);
-        if is_native && !function.modifiers.has(Modifier::Static) {
-            let message = "a `native` function without `static` is not supported yet";
-            errors.report(function.name.span, message);
-        }
     }
 }
 

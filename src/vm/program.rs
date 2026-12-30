@@ -53,7 +53,8 @@ impl Program {
     ) -> Result<FunctionHandle<A, R>, FindError> {
         let (id, function) = self.find(class, name)?;
         let full_name = function.full_name();
-        if function.is_native() {
+        // The object can have an override by a script.
+        if function.is_native() && function.slot.is_none() {
             let message = format!("`{full_name}` is `native`, so it is no script function");
             return Err(FindError::new(FindErrorKind::Native, message));
         }

@@ -42,6 +42,9 @@ impl<H> Session<H> {
     /// Calls a script function and returns its result. Functions of the host
     /// that it calls get access to `host`.
     ///
+    /// The first argument of a method is the object that it belongs to. If the
+    /// method is `virtual`, the class of the object decides which one runs.
+    ///
     /// # Errors
     ///
     /// Fails if the call exceeds the [limits](Limits), if a function of the

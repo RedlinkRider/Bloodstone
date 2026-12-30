@@ -135,9 +135,10 @@ impl Machine {
         Ok(())
     }
 
-    /// Runs a script function until it returns, and gives its results in the
-    /// first places. The arguments have to fit its parameters. Its registers
-    /// start at `base`; what stands there and behind is lost.
+    /// Runs a function until it returns, and gives its results in the first
+    /// places. If it is virtual, the first argument decides which one runs. The
+    /// arguments have to fit its parameters. Its registers start at `base`; what
+    /// stands there and behind is lost.
     ///
     /// Afterwards only the calls from before are running, even if it failed.
     pub(super) fn call<H>(
@@ -149,7 +150,14 @@ impl Machine {
         host: &mut H,
     ) -> Result<[u64; MAX_VALUES], Failure> {
         let before = self.frames.len();
-        let result = self.enter(function, base).and_then(|()| {
+        let bytecode = &linked.program.loaded().bytecode;
+        let slot = bytecode.function(function).and_then(|it| it.slot);
+        let function = match (slot, arguments.first()) {
+            (Some(slot), Some(object)) => self.virtual_function(bytecode, slot, *object),
+            _ => Ok(function),
+        };
+        let entered = function.and_then(|it| self.enter(it, base));
+        let result = entered.and_then(|()| {
             let places = self.registers.iter_mut().skip(base);
             places.zip(arguments).for_each(|(to, from)| *to = *from);
             self.run(linked, before, host)
@@ -205,7 +213,13 @@ impl Machine {
         while self.frames.len() > before {
             let frame = self.frames.last_mut().ok_or(Stop::Broken)?;
             let function = bytecode.function(frame.function).ok_or(Stop::Broken)?;
-            let code = function.code.as_ref().ok_or(Stop::Broken)?;
+            let Some(code) = &function.code else {
+                // Only the host or a virtual call comes here.
+                let (id, base) = (frame.function, frame.base);
+                self.frames.pop();
+                self.call_native(linked, id, base, host)?;
+                continue;
+            };
             let registers = self.registers.get_mut(frame.base..);
             let window = registers.and_then(<[u64]>::first_chunk_mut);
             let window = window.ok_or(Stop::Broken)?;
@@ -236,7 +250,8 @@ impl Machine {
                 }
                 Step::CallVirtual(slot, first) => {
                     let base = frame.base + usize::from(first.0);
-                    let function = self.virtual_function(bytecode, slot, base)?;
+                    let object = self.registers.get(base).ok_or(Stop::Broken)?;
+                    let function = self.virtual_function(bytecode, slot, *object)?;
                     self.enter(function, base)?;
                 }
                 Step::CallNative(function, first) => {
@@ -263,15 +278,14 @@ impl Machine {
         Ok(bytecode.is_kind_of(found, class))
     }
 
-    /// The function that the object at `base` has at a place of its class.
+    /// The function that an object has at a place of its class.
     fn virtual_function(
         &self,
         bytecode: &Bytecode,
         slot: u16,
-        base: usize,
+        object: u64,
     ) -> Result<FunctionId, Stop> {
-        let object = self.registers.get(base).ok_or(Stop::Broken)?;
-        let object = int_from_bits(*object).cast_unsigned();
+        let object = int_from_bits(object).cast_unsigned();
         let class = self.shared.objects.class(object)?;
         let class = bytecode.classes.get(class.index()).ok_or(Stop::Broken)?;
         let function = class.virtuals.get(usize::from(slot));
@@ -296,6 +310,8 @@ impl Machine {
         base: usize,
         host: &mut H,
     ) -> Result<(), Stop> {
+        let bytecode = &linked.program.loaded().bytecode;
+        let declared = bytecode.function(function).ok_or(Stop::Broken)?;
         let native = linked.natives.get(function.index());
         let native = native.and_then(Option::as_ref).ok_or(Stop::Broken)?;
         // A copy, because the registers may change while the host runs.
@@ -303,6 +319,10 @@ impl Machine {
         let registers = self.registers.iter().skip(base);
         let places = values.iter_mut();
         places.zip(registers).for_each(|(to, from)| *to = *from);
+        // Seen in UZDoom 5.0.4: only a function of a script starts without its object.
+        if declared.is_method && values.first() == Some(&0) {
+            return Err(Stop::NullObject);
+        }
         if self.host_depth >= self.max_host_depth {
             return Err(Stop::HostDepth);
         }
@@ -320,9 +340,7 @@ impl Machine {
         self.host_depth = host_depth;
         let of_host = |error| Stop::Host(Box::new(error));
         let count = result.map_err(of_host)?;
-        let bytecode = &linked.program.loaded().bytecode;
-        let function = bytecode.function(function).ok_or(Stop::Broken)?;
-        self.expect(bytecode, &function.signature.results, &values)
+        self.expect(bytecode, &declared.signature.results, &values)
             .map_err(|kind| of_host(CallError::of(kind)))?;
         let places = self.registers.iter_mut().skip(base).take(count);
         places.zip(values).for_each(|(to, from)| *to = from);

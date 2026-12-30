@@ -1,7 +1,8 @@
 //! Objects of scripts in the hands of a host.
 
 use bloodstone::{
-    Arguments, Call, CallError, CallErrorKind, Limits, Natives, Object, Program, Returned, Session,
+    Arguments, Call, CallError, CallErrorKind, FindErrorKind, Limits, Natives, Object, Program,
+    Returned, Session,
 };
 
 use crate::interface::load;
@@ -230,4 +231,151 @@ fn native_functions_with_other_types_are_reported() {
         error.to_string(),
         "test.zs:1: `T.Give` is declared as `T (T)`, but the host offers `Object (int)`"
     );
+}
+
+const METHODS: &str = "\
+class Shape abstract
+{
+	int Size;
+	abstract int Area();
+	virtual int Twice(int more) { return Area() * 2 + more; }
+	int Plain() { return Size; }
+	bool IsMissing() { return self == null; }
+}
+class Square : Shape
+{
+	static Square Make(int size) { Square it = new(); it.Size = size; return it; }
+	override int Area() { return Size * Size; }
+}
+class Cube : Square
+{
+	static Cube Build(int size) { Cube it = new(); it.Size = size; return it; }
+	override int Area() { return Super.Area() * 6; }
+	override int Twice(int more) { return -more; }
+}
+";
+
+#[test]
+fn the_host_calls_methods_and_the_object_decides() {
+    let mut game = Game::new(METHODS, &Natives::new());
+    let square = game.object("Square.Make", (3,));
+    let cube = game.object("Cube.Build", (2,));
+
+    // The class before the dot has no body for it, or another one.
+    for name in ["Shape.Area", "Square.Area"] {
+        assert_eq!(game.call(name, (square,)), Ok(9));
+        assert_eq!(game.call(name, (cube,)), Ok(24));
+    }
+    assert_eq!(game.call("Shape.Twice", (square, 1)), Ok(19));
+    assert_eq!(game.call("Shape.Twice", (cube, 1)), Ok(-1));
+    assert_eq!(game.call("Cube.Plain", (cube,)), Ok(2));
+
+    let error = game.call::<_, i32>("Cube.Area", (square,)).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::OtherClass);
+}
+
+/// As in a script: only what uses the object fails.
+#[test]
+fn the_host_calls_methods_of_null() {
+    let mut game = Game::new(METHODS, &Natives::new());
+    let none = None::<Object>;
+
+    assert_eq!(game.call("Shape.IsMissing", (none,)), Ok(true));
+    let error = game.call::<_, i32>("Shape.Area", (none,)).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::NullObject);
+    assert!(error.trace().is_empty());
+    let error = game.call::<_, i32>("Shape.Plain", (none,)).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "test.zs:6: a script uses an object that is `null`, in Shape.Plain"
+    );
+}
+
+const NATIVE_METHODS: &str = "\
+class Actor
+{
+	native int Hurt(int amount);
+	native virtual int Speed();
+	virtual int Weight() { return 1; }
+	static Actor Make(bool is_player) { return is_player ? Actor(new(\"Player\")) : new(\"Actor\"); }
+	static int Attack(Actor it) { return it.Hurt(5); }
+	static int Run(Actor it) { return it.Speed(); }
+	static int Lift(Actor it) { return it.Weight(); }
+}
+class Player : Actor
+{
+	override int Speed() { return Super.Speed() + 1; }
+	native override int Weight();
+	int Bleed() { return Hurt(1); }
+}
+";
+
+/// Natives that remember the object that they belong to.
+fn of_actors() -> Natives<Seen> {
+    let mut natives = Natives::new();
+    natives
+        .add(
+            "Actor",
+            "Hurt",
+            |call: &mut Call<Seen>, it: Option<Object>, amount: i32| {
+                call.host().push(it);
+                Ok(amount * 10)
+            },
+        )
+        .add(
+            "Actor",
+            "Speed",
+            |call: &mut Call<Seen>, it: Option<Object>| {
+                call.host().push(it);
+                Ok(30)
+            },
+        )
+        .add(
+            "Player",
+            "Weight",
+            |_: &mut Call<Seen>, it: Option<Object>| {
+                assert!(it.is_some());
+                Ok(80)
+            },
+        );
+    natives
+}
+
+#[test]
+fn native_methods_get_their_object() {
+    let mut game = Game::new(NATIVE_METHODS, &of_actors());
+    let actor = game.object("Actor.Make", (false,));
+    let player = game.object("Actor.Make", (true,));
+
+    assert_eq!(game.call("Actor.Attack", (actor,)), Ok(50));
+    assert_eq!(game.call("Player.Bleed", (player,)), Ok(10));
+    assert_eq!(game.seen, [actor, player]);
+
+    // Either of the two can belong to the host.
+    for run in ["Actor.Run", "Actor.Speed"] {
+        assert_eq!(game.call(run, (actor,)), Ok(30));
+        assert_eq!(game.call(run, (player,)), Ok(31));
+    }
+    for lift in ["Actor.Lift", "Actor.Weight"] {
+        assert_eq!(game.call(lift, (actor,)), Ok(1));
+        assert_eq!(game.call(lift, (player,)), Ok(80));
+    }
+}
+
+/// Seen in UZDoom 5.0.4.
+#[test]
+fn a_native_method_of_null_is_an_error() {
+    let mut game = Game::new(NATIVE_METHODS, &of_actors());
+    let error = game.call::<_, i32>("Actor.Attack", (None::<Object>,));
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "test.zs:7: a script uses an object that is `null`, in Actor.Attack"
+    );
+    assert!(game.seen.is_empty());
+
+    // Only a virtual one can be found from the host.
+    let error = game
+        .program
+        .function::<(Option<Object>, i32), i32>("Actor", "Hurt");
+    assert_eq!(error.unwrap_err().kind(), FindErrorKind::Native);
 }

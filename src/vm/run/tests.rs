@@ -45,6 +45,8 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
             parameters: vec![Type::Int; parameters],
             results: vec![Type::Int],
         },
+        is_method: false,
+        slot: None,
         is_abstract: false,
         code: Some(code),
     };
