@@ -1,10 +1,14 @@
-//! Classes, functions and constants.
+//! Classes, functions, constants and enumerations.
 
 use super::reader::{Parsed, Reader};
 use super::statement::starts_statement;
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{Body, Class, Constant, Function, Parameter, Tree, TypeName};
+use super::tree::{
+    BinaryOperator, Body, Class, Constant, Expression, ExpressionId, ExpressionKind, Function,
+    Name, Parameter, Root, Tree, TypeName, is_unsupported_type,
+};
 use crate::error::quoted;
+use crate::source::Span;
 
 impl<'text> Reader<'text, '_> {
     /// Reads the whole script.
@@ -17,9 +21,13 @@ impl<'text> Reader<'text, '_> {
                     let constant = self.constant(&mut tree.values);
                     constant.map(|it| tree.constants.push(it))
                 }
-                TokenKind::Keyword(
-                    Keyword::Enum | Keyword::Extend | Keyword::Mixin | Keyword::Struct,
-                ) => self.unsupported(),
+                TokenKind::Keyword(Keyword::Enum) => {
+                    let name = self.enumeration(&mut tree.constants, &mut tree.values);
+                    name.map(|it| tree.enumerations.push(it))
+                }
+                TokenKind::Keyword(Keyword::Extend | Keyword::Mixin | Keyword::Struct) => {
+                    self.unsupported()
+                }
                 TokenKind::Unreadable => {
                     self.advance();
                     continue;
@@ -57,6 +65,7 @@ impl<'text> Reader<'text, '_> {
         let mut class = Class {
             name,
             constants: Vec::new(),
+            enumerations: Vec::new(),
             functions: Vec::new(),
         };
         while !(has_brackets && self.is_at(Sign::RightCurly)) {
@@ -66,11 +75,16 @@ impl<'text> Reader<'text, '_> {
                 }
                 break;
             }
-            let result = if self.peek() == Some(TokenKind::Keyword(Keyword::Const)) {
-                let constant = self.constant(&mut tree.values);
-                constant.map(|it| class.constants.push(it))
-            } else {
-                self.function().map(|it| class.functions.push(it))
+            let result = match self.peek() {
+                Some(TokenKind::Keyword(Keyword::Const)) => {
+                    let constant = self.constant(&mut tree.values);
+                    constant.map(|it| class.constants.push(it))
+                }
+                Some(TokenKind::Keyword(Keyword::Enum)) => {
+                    let name = self.enumeration(&mut class.constants, &mut tree.values);
+                    name.map(|it| class.enumerations.push(it))
+                }
+                _ => self.function().map(|it| class.functions.push(it)),
             };
             if result.is_err() {
                 self.skip_declaration(braces);
@@ -90,7 +104,49 @@ impl<'text> Reader<'text, '_> {
         self.expect(Sign::Assign, "`=`")?;
         let value = self.expression(values)?;
         self.expect(Sign::Semicolon, "`;`")?;
-        Ok(Constant { name, value })
+        Ok(Constant {
+            name,
+            value,
+            is_enumerator: false,
+        })
+    }
+
+    /// Reads an enumeration, whose names become constants.
+    fn enumeration(
+        &mut self,
+        constants: &mut Vec<Constant<'text>>,
+        values: &mut Body<'text>,
+    ) -> Parsed<Name<'text>> {
+        self.advance();
+        let enumeration = self.name("the name of the enumeration")?;
+        if self.accept(Sign::Colon) {
+            // It only limits what a field can hold.
+            match self.peek() {
+                Some(TokenKind::Identifier(word)) if is_integer_type(word) => self.advance(),
+                _ => return self.unexpected("a type of whole numbers"),
+            }
+        }
+        self.expect(Sign::LeftCurly, "`{`")?;
+        let mut previous: Option<Name<'text>> = None;
+        while !self.accept(Sign::RightCurly) {
+            let name = self.name("a name")?;
+            let value = if self.accept(Sign::Assign) {
+                self.expression(values)?
+            } else {
+                following(previous, name.span, values)
+            };
+            constants.push(Constant {
+                name,
+                value,
+                is_enumerator: true,
+            });
+            previous = Some(name);
+            if !self.accept(Sign::Comma) && !self.is_at(Sign::RightCurly) {
+                return self.unexpected("`,` or `}`");
+            }
+        }
+        self.accept(Sign::Semicolon);
+        Ok(enumeration)
     }
 
     fn function(&mut self) -> Parsed<Function<'text>> {
@@ -158,7 +214,9 @@ impl<'text> Reader<'text, '_> {
                 return self.unsupported();
             }
             let type_name = self.type_name("the type of a parameter")?;
-            if parameters.is_empty() && type_name == TypeName::Void && self.accept(Sign::RightRound)
+            if parameters.is_empty()
+                && matches!(type_name, TypeName::Void)
+                && self.accept(Sign::RightRound)
             {
                 return Ok(parameters);
             }
@@ -177,17 +235,50 @@ impl<'text> Reader<'text, '_> {
         }
     }
 
-    pub(super) fn type_name(&mut self, expected: &str) -> Parsed<TypeName> {
+    pub(super) fn type_name(&mut self, expected: &str) -> Parsed<TypeName<'text>> {
         let Some(TokenKind::Identifier(word)) = self.peek() else {
             return self.unexpected(expected);
         };
-        let Some(found) = TypeName::find(word) else {
+        if is_unsupported_type(word) {
             return self.fail(&format!("the type {} is not supported yet", quoted(word)));
-        };
+        }
+        let span = self.span();
+        let found = TypeName::find(word).unwrap_or(TypeName::Named(Name { text: word, span }));
         self.advance();
         if self.is_at(Sign::LeftSquare) {
             return self.unsupported();
         }
         Ok(found)
     }
+}
+
+/// The types that may stand behind an enumeration.
+fn is_integer_type(word: &str) -> bool {
+    let types = [
+        "sbyte", "byte", "short", "ushort", "int8", "uint8", "int16", "uint16", "int", "uint",
+    ];
+    types.iter().any(|it| it.eq_ignore_ascii_case(word))
+}
+
+/// The value of a name in an enumeration that has none of its own: 1 more than
+/// that of the one before, or 0 for the first.
+fn following<'text>(previous: Option<Name<'text>>, span: Span, values: &mut Body<'text>) -> Root {
+    let integer = |value| ExpressionKind::Integer {
+        value,
+        unsigned: false,
+    };
+    let first = ExpressionId(values.expressions.len());
+    let mut add = |kind| {
+        values.expressions.push(Expression { kind, span });
+        ExpressionId(values.expressions.len() - 1)
+    };
+    let id = match previous {
+        None => add(integer(0)),
+        Some(previous) => {
+            let before = add(ExpressionKind::Name(previous.text));
+            let one = add(integer(1));
+            add(ExpressionKind::Binary(BinaryOperator::Add, before, one))
+        }
+    };
+    Root { id, first }
 }

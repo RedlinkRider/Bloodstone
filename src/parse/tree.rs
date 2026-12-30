@@ -8,16 +8,18 @@ pub(crate) struct Tree<'text> {
     pub(crate) classes: Vec<Class<'text>>,
     /// Those outside of the classes.
     pub(crate) constants: Vec<Constant<'text>>,
+    pub(crate) enumerations: Vec<Name<'text>>,
     /// The values of all constants. The block is empty.
     pub(crate) values: Body<'text>,
 }
 
-/// `const name = value;`
+/// `const name = value;`, or one of the names in an enumeration.
 #[derive(Debug)]
 pub(crate) struct Constant<'text> {
     pub(crate) name: Name<'text>,
     /// Among the values of the package.
     pub(crate) value: Root,
+    pub(crate) is_enumerator: bool,
 }
 
 /// A name as the script spells it. Names are the same in any case.
@@ -31,6 +33,7 @@ pub(crate) struct Name<'text> {
 pub(crate) struct Class<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) constants: Vec<Constant<'text>>,
+    pub(crate) enumerations: Vec<Name<'text>>,
     pub(crate) functions: Vec<Function<'text>>,
 }
 
@@ -39,22 +42,24 @@ pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) is_static: bool,
     pub(crate) is_native: bool,
-    pub(crate) result: TypeName,
+    pub(crate) result: TypeName<'text>,
     pub(crate) parameters: Vec<Parameter<'text>>,
     /// Missing if the declaration ends with a semicolon.
     pub(crate) body: Option<Body<'text>>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum TypeName {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum TypeName<'text> {
     Void,
     Bool,
     Int,
     /// `double` or `float`
     Double,
+    /// What a script declares
+    Named(Name<'text>),
 }
 
-const TYPES: &[(&str, TypeName)] = &[
+const TYPES: &[(&str, TypeName<'_>)] = &[
     ("void", TypeName::Void),
     ("bool", TypeName::Bool),
     ("int", TypeName::Int),
@@ -63,7 +68,41 @@ const TYPES: &[(&str, TypeName)] = &[
     ("float", TypeName::Double),
 ];
 
-impl TypeName {
+/// The other types that ZScript has by itself.
+const UNSUPPORTED_TYPES: &[&str] = &[
+    "array",
+    "byte",
+    "color",
+    "int16",
+    "int8",
+    "map",
+    "mapiterator",
+    "name",
+    "sbyte",
+    "short",
+    "sound",
+    "spriteid",
+    "state",
+    "statelabel",
+    "string",
+    "textureid",
+    "uint",
+    "uint16",
+    "uint8",
+    "ushort",
+    "vector2",
+    "vector3",
+    "vector4",
+];
+
+/// Whether ZScript has the type, but Bloodstone does not yet.
+pub(super) fn is_unsupported_type(word: &str) -> bool {
+    let mut types = UNSUPPORTED_TYPES.iter();
+    types.any(|it| it.eq_ignore_ascii_case(word))
+}
+
+impl TypeName<'_> {
+    /// Finds a type that ZScript has by itself.
     pub(crate) fn find(word: &str) -> Option<Self> {
         let found = TYPES.iter().find(|it| it.0.eq_ignore_ascii_case(word));
         found.map(|it| it.1)
@@ -72,7 +111,7 @@ impl TypeName {
 
 #[derive(Debug)]
 pub(crate) struct Parameter<'text> {
-    pub(crate) type_name: TypeName,
+    pub(crate) type_name: TypeName<'text>,
     pub(crate) name: Name<'text>,
 }
 
@@ -149,7 +188,7 @@ pub(crate) struct Loop<'text> {
 #[derive(Debug)]
 pub(crate) struct Local<'text> {
     /// Missing for `let`, which takes the type of the value.
-    pub(crate) type_name: Option<TypeName>,
+    pub(crate) type_name: Option<TypeName<'text>>,
     pub(crate) name: Name<'text>,
     pub(crate) value: Option<Root>,
 }

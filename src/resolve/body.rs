@@ -9,7 +9,7 @@ use crate::parse::tree::{
     self, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
 };
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId};
+use crate::types::{ClassId, FunctionId, Type};
 
 /// What the expression around another one makes of it.
 #[derive(Clone, Copy)]
@@ -47,6 +47,7 @@ struct Scope<'all, 'text> {
     tree: &'all tree::Body<'text>,
     roles: Vec<Role>,
     meanings: Vec<Meaning>,
+    types: Vec<Option<Type>>,
     errors: &'all mut Errors,
 }
 
@@ -66,10 +67,11 @@ pub(super) fn resolve_body<'text>(
     scope.locals = locals;
     scope.count = body.parameters.len();
     scope.block(&body.tree.block);
-    let meanings = scope.meanings;
+    let (meanings, types) = (scope.meanings, scope.types);
     Body {
         tree: body.tree,
         meanings,
+        types,
     }
 }
 
@@ -88,8 +90,12 @@ pub(super) fn resolve_values<'text>(
             scope.class = constant.class;
             scope.root(constant.value);
         }
-        let meanings = scope.meanings;
-        Body { tree, meanings }
+        let (meanings, types) = (scope.meanings, scope.types);
+        Body {
+            tree,
+            meanings,
+            types,
+        }
     });
     values.collect()
 }
@@ -116,6 +122,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             tree,
             roles: vec![Role::Value; expressions],
             meanings: vec![Meaning::Unknown; expressions],
+            types: Vec::new(),
             errors,
         }
     }
@@ -132,6 +139,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                         // another `x`.
                         local.value.into_iter().for_each(|it| self.root(it));
                         self.declare(local.name);
+                        self.add_type(local);
                     }
                 }
                 Statement::If { arms, otherwise } => {
@@ -173,6 +181,23 @@ impl<'all, 'text> Scope<'all, 'text> {
             already_exists("variable", name, self.errors);
         }
         self.hidden.push((id, before));
+    }
+
+    /// Notes the type of a variable.
+    fn add_type(&mut self, local: &tree::Local<'_>) {
+        let declared = match local.type_name {
+            None => None,
+            Some(TypeName::Void) => {
+                let message = "a variable cannot be `void`";
+                self.errors.report(local.name.span, message);
+                None
+            }
+            Some(it) => {
+                self.index
+                    .type_named(it, self.names, self.class, self.package, self.errors)
+            }
+        };
+        self.types.push(declared);
     }
 
     fn root(&mut self, root: Root) {
@@ -256,6 +281,8 @@ impl<'all, 'text> Scope<'all, 'text> {
             return Meaning::Constant(constant);
         } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
+        } else if self.index.is_type(self.class, self.package, id) {
+            format!("{name} is a type, not a value")
         } else {
             format!("unknown name {name}")
         };

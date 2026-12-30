@@ -99,6 +99,11 @@ impl Checker<'_, '_> {
             self.errors.report(self.span(constant.value.id), message);
             return None;
         }
+        if constant.is_enumerator && matches!(value, Constant::Double(_)) {
+            let message = "a name in an enumeration needs a whole number";
+            self.errors.report(self.span(constant.value.id), message);
+            return None;
+        }
         Some(value)
     }
 }

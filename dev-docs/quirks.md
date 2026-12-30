@@ -205,6 +205,15 @@ const Speed = 1;
 class A { const Speed = Speed + 1; }  // 2 inside of the class
 ```
 
+### An enumeration is an int
+
+A variable with the type of an enumeration takes any whole number, also those that have no name. A type behind the name, as in `enum E : uint8`, changes neither the constants nor the variables.
+
+```c
+enum Size : uint8 { Small, Large = 300 }
+Size a = 99;                          // allowed, and Large is 300
+```
+
 ### A constant cannot be a bool
 
 `const A = true;` is an error, as are `!5`, `3 && 4` and `bool(5)`. But `1 < 2` is accepted, as 1. Bloodstone also accepts `int(true)`, which UZDoom refuses.

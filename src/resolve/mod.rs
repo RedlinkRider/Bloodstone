@@ -2,8 +2,8 @@
 
 mod body;
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::error::{Errors, quoted};
@@ -30,6 +30,7 @@ pub(crate) struct Constant<'text> {
     /// Missing for one outside of the classes.
     class: Option<ClassId>,
     pub(crate) value: Root,
+    pub(crate) is_enumerator: bool,
 }
 
 /// The place of a constant among all constants of the program.
@@ -45,6 +46,8 @@ pub(crate) struct Index {
     /// Those outside of the classes, with their package. A package sees its own
     /// and those of earlier ones, of which the last counts.
     constants: BTreeMap<(NameId, usize), ConstantId>,
+    /// The same for enumerations.
+    enumerations: BTreeSet<(NameId, usize)>,
 }
 
 #[derive(Debug)]
@@ -52,6 +55,7 @@ struct Class {
     name: Arc<str>,
     functions: BTreeMap<NameId, FunctionId>,
     constants: BTreeMap<NameId, ConstantId>,
+    enumerations: BTreeSet<NameId>,
     package: usize,
 }
 
@@ -69,6 +73,9 @@ pub(crate) struct Function<'text> {
 pub(crate) struct Body<'text> {
     pub(crate) tree: tree::Body<'text>,
     pub(crate) meanings: Vec<Meaning>,
+    /// The types of the variables that are no parameters. One is missing if it
+    /// is that of the value.
+    pub(crate) types: Vec<Option<Type>>,
 }
 
 /// What an expression refers to.
@@ -98,6 +105,13 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     let mut bodies = Vec::new();
     let mut values = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
+        // Functions need the enumerations for their types.
+        for name in &tree.enumerations {
+            let id = resolved.index.names.add(name.text);
+            if !resolved.index.enumerations.insert((id, package)) {
+                already_exists("name", *name, errors);
+            }
+        }
         for class in tree.classes {
             resolved.declare_class(class, package, &mut bodies, errors);
         }
@@ -146,6 +160,27 @@ impl<'text> Resolved<'text> {
             }
             Entry::Occupied(_) => return already_exists("class", name, errors),
         }
+        if self
+            .index
+            .enumerations
+            .contains(&(self.index.names.add(name.text), package))
+        {
+            already_exists("name", name, errors);
+        }
+        self.index.classes.push(Class {
+            name: name.text.into(),
+            functions: BTreeMap::new(),
+            constants: BTreeMap::new(),
+            enumerations: BTreeSet::new(),
+            package,
+        });
+        for name in class.enumerations {
+            let id = self.index.names.add(name.text);
+            let class = self.index.classes.last_mut();
+            if class.is_some_and(|it| !it.enumerations.insert(id)) {
+                already_exists("name", name, errors);
+            }
+        }
         let mut functions = BTreeMap::new();
         for function in class.functions {
             let name = function.name;
@@ -158,6 +193,11 @@ impl<'text> Resolved<'text> {
                     continue;
                 }
             }
+            let class = Some(id);
+            let name_id = self.index.names.add(name.text);
+            if self.index.is_enumeration(class, name_id) {
+                already_exists("name", name, errors);
+            }
             if !function.is_static {
                 errors.report(
                     name.span,
@@ -167,7 +207,7 @@ impl<'text> Resolved<'text> {
             self.functions.push(Function {
                 name,
                 class: id,
-                signature: signature(&function, errors),
+                signature: self.index.signature(&function, id, package, errors),
                 body: None,
             });
             // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in
@@ -192,7 +232,10 @@ impl<'text> Resolved<'text> {
             let name = self.index.names.add(constant.name.text);
             let place = constants.entry(name);
             match place {
-                Entry::Vacant(entry) if !functions.contains_key(&name) => {
+                Entry::Vacant(entry)
+                    if !functions.contains_key(&name)
+                        && !self.index.is_enumeration(Some(id), name) =>
+                {
                     entry.insert(ConstantId(self.constants.len()));
                 }
                 _ => {
@@ -205,14 +248,12 @@ impl<'text> Resolved<'text> {
                 package,
                 class: Some(id),
                 value: constant.value,
+                is_enumerator: constant.is_enumerator,
             });
         }
-        self.index.classes.push(Class {
-            name: name.text.into(),
-            functions,
-            constants,
-            package,
-        });
+        if let Some(class) = self.index.classes.last_mut() {
+            (class.functions, class.constants) = (functions, constants);
+        }
     }
 
     /// Adds a constant that stands outside of the classes.
@@ -227,7 +268,9 @@ impl<'text> Resolved<'text> {
         let class = class.and_then(|it| self.index.classes.get(it.0));
         let is_class = class.is_some_and(|it| it.package == package);
         match self.index.constants.entry((name, package)) {
-            Entry::Vacant(entry) if !is_class => {
+            Entry::Vacant(entry)
+                if !is_class && !self.index.enumerations.contains(&(name, package)) =>
+            {
                 entry.insert(ConstantId(self.constants.len()));
             }
             _ => return already_exists("name", constant.name, errors),
@@ -237,6 +280,7 @@ impl<'text> Resolved<'text> {
             package,
             class: None,
             value: constant.value,
+            is_enumerator: constant.is_enumerator,
         });
     }
 }
@@ -283,34 +327,89 @@ impl Index {
     }
 }
 
+impl Index {
+    /// Whether a class has an enumeration of that name.
+    fn is_enumeration(&self, class: Option<ClassId>, name: NameId) -> bool {
+        let class = class.and_then(|it| self.classes.get(it.0));
+        class.is_some_and(|it| it.enumerations.contains(&name))
+    }
+
+    /// Whether a name means an enumeration in a class, or outside of all.
+    fn is_type(&self, class: Option<ClassId>, package: usize, name: NameId) -> bool {
+        let mut visible = self.enumerations.range((name, 0)..=(name, package));
+        self.is_enumeration(class, name) || visible.next().is_some()
+    }
+
+    /// The type that a name means in a class. `void` has none, and neither has
+    /// an unknown one, which is reported.
+    fn type_named(
+        &self,
+        type_name: TypeName<'_>,
+        names: &Names,
+        class: Option<ClassId>,
+        package: usize,
+        errors: &mut Errors,
+    ) -> Option<Type> {
+        let TypeName::Named(name) = type_name else {
+            return type_name.value();
+        };
+        let id = names.find(name.text);
+        if id.is_some_and(|it| self.is_type(class, package, it)) {
+            // QUIRK(an-enumeration-is-an-int): even `enum E : uint`. Seen in
+            // UZDoom 5.0.4.
+            return Some(Type::Int);
+        }
+        let text = quoted(name.text);
+        let message = if id.and_then(|it| self.class(it)).is_some() {
+            format!("the class {text} is not supported as a type yet")
+        } else {
+            format!("unknown type {text}")
+        };
+        errors.report(name.span, message);
+        None
+    }
+
+    fn signature(
+        &self,
+        function: &tree::Function<'_>,
+        class: ClassId,
+        package: usize,
+        errors: &mut Errors,
+    ) -> Signature {
+        let mut parameters = Vec::new();
+        for parameter in &function.parameters {
+            if matches!(parameter.type_name, TypeName::Void) {
+                errors.report(parameter.name.span, "a parameter cannot be `void`");
+            }
+            parameters.extend(self.type_named(
+                parameter.type_name,
+                &self.names,
+                Some(class),
+                package,
+                errors,
+            ));
+        }
+        Signature {
+            parameters,
+            result: self.type_named(function.result, &self.names, Some(class), package, errors),
+        }
+    }
+}
+
 fn already_exists(what: &str, name: Name<'_>, errors: &mut Errors) {
     let name_text = quoted(name.text);
     errors.report(name.span, format!("the {what} {name_text} already exists"));
 }
 
-impl TypeName {
-    /// The type of a value, which `void` is not.
-    pub(crate) const fn value(self) -> Option<Type> {
+impl TypeName<'_> {
+    /// The type of a value if ZScript has it by itself. `void` has none.
+    const fn value(self) -> Option<Type> {
         match self {
-            Self::Void => None,
+            Self::Void | Self::Named(_) => None,
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
             Self::Double => Some(Type::Double),
         }
-    }
-}
-
-fn signature(function: &tree::Function<'_>, errors: &mut Errors) -> Signature {
-    let mut parameters = Vec::new();
-    for parameter in &function.parameters {
-        match parameter.type_name.value() {
-            Some(value) => parameters.push(value),
-            None => errors.report(parameter.name.span, "a parameter cannot be `void`"),
-        }
-    }
-    Signature {
-        parameters,
-        result: function.result.value(),
     }
 }
 

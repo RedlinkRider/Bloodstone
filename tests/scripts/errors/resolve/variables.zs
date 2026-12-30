@@ -17,5 +17,6 @@ class Variables
 	static void Inner() { do { int x; } while (x) } // ERROR: unknown name `x`
 	static void BehindFor() { for (int i; i < 2; i = i + 1) ; i = 1; } // ERROR: unknown name `i`
 	static void Step() { for (;; x) { int x; } } // ERROR: unknown name `x`
+	static void Void() { void v; } // ERROR: a variable cannot be `void`
 	static void Fine(int x) { int x = x; { int x; } { int x = x; } x; }
 }

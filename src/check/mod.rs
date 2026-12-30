@@ -12,7 +12,7 @@ use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 use constant::Constant;
 use named::constants;
-use parsed::{BinaryOperator, Step, TypeName, UnaryOperator};
+use parsed::{BinaryOperator, Step, UnaryOperator};
 use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
@@ -49,6 +49,8 @@ struct Checker<'all, 'text> {
     body: &'all resolve::Body<'text>,
     /// The types of the variables so far. One is missing after an error.
     locals: Vec<Option<Type>>,
+    /// How many of them are parameters.
+    parameters: usize,
     /// What became of the parts of the expression that is checked now.
     found: Vec<Found>,
     /// The first of those parts.
@@ -72,6 +74,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             result: None,
             body,
             locals: Vec::new(),
+            parameters: 0,
             found: Vec::new(),
             first: parsed::ExpressionId(0),
             loops: Vec::new(),
@@ -83,6 +86,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn body(mut self, signature: &Signature) -> Body {
         let body = self.body;
         self.result = signature.result;
+        self.parameters = signature.parameters.len();
         self.locals = signature.parameters.iter().copied().map(Some).collect();
         self.checked.block = self.block(&body.tree.block);
         if self.result.is_some() && !self.checked.block.returns() {
@@ -150,12 +154,11 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn local(&mut self, local: &parsed::Local<'_>) -> Option<Statement> {
         let span = local.name.span;
         let value = local.value.map(|root| self.root(root));
-        let declared = match (local.type_name.map(TypeName::value), value) {
-            (Some(Some(declared)), _) => Some(declared),
-            (Some(None), _) => {
-                self.errors.report(span, "a variable cannot be `void`");
-                None
-            }
+        let index = self.locals.len();
+        let declared = index.checked_sub(self.parameters);
+        let declared = declared.and_then(|it| *self.body.types.get(it)?);
+        let declared = match (declared, value) {
+            (Some(declared), _) => Some(declared),
             // QUIRK(let-makes-an-int-of-a-bool): seen in UZDoom 5.0.4.
             (None, Some(value)) => match value.and_then(|it| self.type_of(it.id)) {
                 Some(Type::Bool) => Some(Type::Int),
@@ -167,7 +170,6 @@ impl<'all, 'text> Checker<'all, 'text> {
                 None
             }
         };
-        let index = self.locals.len();
         self.locals.push(declared);
         let declared = declared?;
         let value = match value {

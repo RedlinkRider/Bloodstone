@@ -20,7 +20,7 @@ class Declarations
 	void Changes(out int a) {} // ERROR: `out` is not supported yet
 	void Constant() const {} // ERROR: `const` is not supported yet
 	static int (int a) { return 1; } // ERROR: expected the name of the function, found `(`
-	static int NoType(a) { return 1; } // ERROR: the type `a` is not supported yet
+	static int NoType(a) { return 1; } // ERROR: expected the name of the parameter, found `)`
 	static int NoName(int) { return 1; } // ERROR: expected the name of the parameter, found `)`
 	static int NoBody() return 1; // ERROR: expected `{` or `;`, found `return`
 	return 1; // ERROR: expected a function, found `return`

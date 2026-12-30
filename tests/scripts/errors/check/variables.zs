@@ -10,6 +10,5 @@ class Variables
 	static void NothingInside() { int a = Nothing(); a = 1; } // ERROR: a call of a `void` function has no value
 	static void Deduced() { let a = Nothing(); a = a + 1; } // ERROR: a call of a `void` function has no value
 	static void LetNothing() { let a, b = 1; b = a; } // ERROR: `let` needs a value, which tells the type of the variable
-	static void Void() { void v; } // ERROR: a variable cannot be `void`
 	static int NotLast() { return 1; int x; } // ERROR: this never runs; `return` has to be the last statement here
 }
