@@ -99,3 +99,15 @@ fn the_body_of_a_native_function_is_ignored() {
 
     assert!(resolved.functions[0].body.is_none());
 }
+
+#[test]
+fn a_class_knows_which_of_its_own_fields_hold_objects() {
+    let resolved = resolved(&["class B : A { C z; int b; A a; bool c; C d, e; } \
+         class A { int x; A y; } class C : B { int only; } class D : C { D it; }"]);
+
+    let references = |class| resolved.index.references(ClassId::new(class));
+    assert_eq!(references(0), [2, 4, 6, 7]);
+    assert_eq!(references(1), [1]);
+    assert!(references(2).is_empty());
+    assert_eq!(references(3), [9]);
+}

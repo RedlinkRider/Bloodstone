@@ -228,6 +228,22 @@ impl Index {
         self.lineage(class).map(|it| it.fields).sum()
     }
 
+    /// Which of the fields that a class declares itself hold objects.
+    pub(crate) fn references(&self, class: ClassId) -> Vec<u16> {
+        let above: usize = self.lineage(class).skip(1).map(|it| it.fields).sum();
+        let members = self.classes.get(class.index()).map(|it| &it.members);
+        let fields = members.into_iter().flat_map(BTreeMap::values);
+        let references = fields.filter_map(|it| match it {
+            Member::Field(field) if field.result.is_some_and(Type::is_object) => {
+                u16::try_from(above + usize::from(field.index)).ok()
+            }
+            _ => None,
+        });
+        let mut references: Vec<_> = references.collect();
+        references.sort_unstable();
+        references
+    }
+
     /// Reports classes with too many fields. Only the first in a row of parents
     /// is reported.
     pub(super) fn check_field_counts<'a>(

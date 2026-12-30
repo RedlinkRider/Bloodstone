@@ -63,6 +63,7 @@ fn class(name: &str, fields: usize) -> Class {
         name,
         parent: None,
         fields,
+        references: Vec::new(),
         virtuals: Arc::default(),
     }
 }

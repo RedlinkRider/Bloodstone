@@ -28,6 +28,9 @@ pub(crate) struct Class {
     pub(crate) parent: Option<ClassId>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
+    /// Which of the fields that it declares itself hold objects. Those of its
+    /// parents are only there, or a short script could fill the memory.
+    pub(crate) references: Vec<u16>,
     /// The virtual functions of its objects, each at its place.
     pub(crate) virtuals: Arc<Vec<FunctionId>>,
 }

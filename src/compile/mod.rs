@@ -51,6 +51,7 @@ pub(crate) fn compile(
         name: index.class_name(id),
         parent: index.parent(id),
         fields: index.field_count(id),
+        references: index.references(id),
         virtuals: index.virtuals(id),
     });
     Bytecode {

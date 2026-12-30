@@ -55,6 +55,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         name: "Monster".into(),
         parent: None,
         fields: 2,
+        references: vec![1],
         virtuals: Arc::default(),
     };
     Bytecode {
@@ -659,6 +660,14 @@ fn faulty_instructions_for_objects_are_refused() {
 }
 
 #[test]
+fn faulty_fields_are_refused() {
+    let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
+    assert!(bytecode.verify().is_ok());
+    bytecode.classes[0].references.push(2);
+    assert!(bytecode.verify().is_err(), "no such field");
+}
+
+#[test]
 fn faulty_parents_are_refused() {
     let verified = |parents: [Option<usize>; 2]| {
         let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
@@ -666,6 +675,7 @@ fn faulty_parents_are_refused() {
             name: "Imp".into(),
             parent: it.map(ClassId::new),
             fields: 0,
+            references: Vec::new(),
             virtuals: Arc::default(),
         });
         bytecode.classes = classes.into();

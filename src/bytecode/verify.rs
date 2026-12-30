@@ -16,6 +16,12 @@ impl Bytecode {
                 return Err((*id, "a class has a function that does not exist"));
             }
         }
+        for class in &self.classes {
+            let mut references = class.references.iter();
+            if references.any(|it| usize::from(*it) >= class.fields) {
+                return Err((FunctionId::new(0), "a class has a wrong field"));
+            }
+        }
         let count = self.classes.len();
         for id in (0..count).map(ClassId::new) {
             // With one more than there are, a row that leads back to its start
