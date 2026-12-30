@@ -60,18 +60,32 @@ impl Checker<'_, '_> {
         for statement in &body.tree.statements {
             self.statement(statement);
         }
-        // QUIRK: only the last statement counts, so `return 1; F();` is an
-        // error although its end is never reached. Seen in UZDoom 5.0.4.
-        let returns = matches!(
-            body.tree.statements.last(),
-            Some(parsed::Statement::Return(..))
-        );
-        if self.signature.result.is_some() && !returns {
-            let message = "the function has to end with `return` and a value";
-            self.errors.report(body.tree.end, message);
+        if self.signature.result.is_some() {
+            self.ending(&body.tree);
         }
         self.checked.end = body.tree.end;
         self.checked
+    }
+
+    /// Whether a function that gives a value ends with `return`.
+    fn ending(&mut self, tree: &parsed::Body<'_>) {
+        let is_return = |it: &parsed::Statement| matches!(it, parsed::Statement::Return(..));
+        let after = tree.statements.iter().rev().take_while(|it| !is_return(it));
+        // QUIRK: only the last statement counts, so `return 1; F();` is an
+        // error although its end is never reached. Seen in UZDoom 5.0.4.
+        let (span, message) = match after.last() {
+            Some(&parsed::Statement::Evaluate(first)) if tree.statements.iter().any(is_return) => {
+                let first = tree.expressions.get(first.0).map(|it| it.span);
+                let message = "this never runs; `return` has to be the last statement here";
+                (first.unwrap_or(tree.end), message)
+            }
+            None if !tree.statements.is_empty() => return,
+            _ => (
+                tree.end,
+                "the function has to end with `return` and a value",
+            ),
+        };
+        self.errors.report(span, message);
     }
 
     fn statement(&mut self, statement: &parsed::Statement) {

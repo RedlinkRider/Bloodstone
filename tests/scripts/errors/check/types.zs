@@ -25,6 +25,9 @@ class Types
 	static int NotLast()
 	{
 		return 1;
+		One(1);
+		return 2;
+		Nothing(); // ERROR: this never runs; `return` has to be the last statement here
 		Nothing();
-	} // ERROR: the function has to end with `return` and a value
+	}
 }

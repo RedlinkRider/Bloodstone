@@ -43,6 +43,9 @@ None recorded.
 
 Ideas outside the current work. An entry here is not a promise.
 
+- [ ] Running each package under the rules of its own ZScript version. Bloodstone would read the `version` line, or let the host choose, and then behave as UZDoom does for that version. Until then all scripts follow the newest rules. The known differences are listed under "Scopes and versions" above.
+- [ ] Warnings beside the errors, with an option in the command-line tool to show them all: code that never runs, or what UZDoom only warns about.
+- [ ] A lenient mode, chosen by the host, that accepts harmless code which UZDoom refuses, such as `return 1; F();`. It stays off unless asked for, because a script written with it would not load in UZDoom.
 - [ ] A timing program to carry to a weak machine: one executable that loads and runs scripts and prints the times. The owner has such a machine, but nothing can be built or measured there directly. It becomes useful once scripts run.
 - [ ] `rayon`, to load the files of large mods on several processor cores. Decide when all loading stages exist and can be timed. It helps least where there are few cores, adds several crates and starts threads inside the host's game. Scripts themselves have to run one after another.
 - [ ] Fuzzing: feeding the library random scripts for hours, once the language is larger.
