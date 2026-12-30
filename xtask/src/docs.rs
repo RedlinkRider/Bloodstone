@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 /// Folders whose documents are checked and whose files a document may name,
 /// besides the workspace root's own files.
 const ROOTS: &[&str] = &[
-    ".codex", "dev-docs", "examples", "public", "samples", "src", "tests", "xtask",
+    "dev-docs", "examples", "public", "samples", "src", "tests", "xtask",
 ];
 
 /// Extensions of the files a code span may name.

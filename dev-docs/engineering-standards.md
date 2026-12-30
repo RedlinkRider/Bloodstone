@@ -113,6 +113,8 @@ A handover MUST distinguish checks that passed, checks that failed, checks that 
 
 `cargo xtask stats` counts the Rust lines of the library, its tests and `xtask`.
 
+[version_loc_diff.sh](../xtask/scripts/version_loc_diff.sh) counts the lines changed between two versions, for the [version history](versioning/versions.md). Shell scripts for the repository belong beside it in `xtask/scripts`, not in the settings folder of an AI tool.
+
 ### Mutation testing
 
 Mutation testing changes the code in small ways and reports which changes no test notices. Use it when reviewing work on the later stages, after the checks pass. Install it with `cargo install --locked cargo-mutants`, then:
