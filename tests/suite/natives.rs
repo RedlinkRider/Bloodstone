@@ -120,6 +120,52 @@ fn a_double_is_an_f64_for_the_host() {
     assert_eq!(result, Ok(f64::INFINITY));
 }
 
+#[test]
+fn several_results_are_a_tuple_for_the_host() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static int, double, bool Split(double a); \
+         static bool, int, double F(double a) \
+         { int i; double d; bool b; [i, d, b] = Split(a); return b, i, d; } \
+         static int First(double a) { return Split(a) + Split(a + 1); } }",
+    )])
+    .unwrap();
+    let function = program
+        .function::<(f64,), (bool, i32, f64)>("T", "F")
+        .unwrap();
+    let first = program.function::<(f64,), i32>("T", "First").unwrap();
+    let error = program.function::<(f64,), bool>("T", "F").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "`T.F` is declared as `bool, int, double (double)`, not `bool (double)`"
+    );
+    let mut natives = Natives::new();
+    natives.add("T", "Split", |_: &mut Call<Game>, a: f64| {
+        Ok((7, a / 2.0, a > 1.0))
+    });
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game::default();
+
+    let result = session.call(&function, (3.0,), &mut game);
+    assert_eq!(result, Ok((true, 7, 1.5)));
+    assert_eq!(session.call(&first, (3.0,), &mut game), Ok(14));
+}
+
+#[test]
+fn up_to_eight_results_arrive_in_order() {
+    let program = load(&[(
+        "test.zs",
+        "class T { static int, int, int, int, int, int, int, int F() \
+         { return 1, 2, 3, 4, 5, 6, 7, 8; } }",
+    )])
+    .unwrap();
+    type Eight = (i32, i32, i32, i32, i32, i32, i32, i32);
+    let function = program.function::<(), Eight>("T", "F").unwrap();
+    let mut session = Session::start(&program, &Natives::<()>::new(), Limits::default()).unwrap();
+    let result = session.call(&function, (), &mut ());
+    assert_eq!(result, Ok((1, 2, 3, 4, 5, 6, 7, 8)));
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the most that a native function can have"
