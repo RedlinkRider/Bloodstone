@@ -41,7 +41,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         span: Span::default(),
         signature: Signature {
             parameters: vec![Type::Int; parameters],
-            result: Some(Type::Int),
+            results: vec![Type::Int],
         },
         code: Some(code),
     };
@@ -62,6 +62,15 @@ fn machine() -> Machine {
 
 /// Calls the first function, without any functions of a host.
 fn run(machine: &mut Machine, program: &Program, arguments: &[u64]) -> Result<u64, Failure> {
+    run_all(machine, program, arguments).map(|[first, ..]| first)
+}
+
+/// The same with all results.
+fn run_all(
+    machine: &mut Machine,
+    program: &Program,
+    arguments: &[u64],
+) -> Result<[u64; 8], Failure> {
     let linked = Linked {
         program,
         natives: &[],
@@ -436,4 +445,25 @@ fn a_switch_goes_on_at_the_case_of_the_value() {
     ] {
         assert_eq!(call(&mut machine(), &program, &[value]), Ok(expected));
     }
+}
+
+#[test]
+fn several_values_are_returned_in_line() {
+    let program = assembled(
+        2,
+        4,
+        vec![
+            Instruction::AddInt {
+                to: Register(2),
+                left: Register(0),
+                right: Register(1),
+            },
+            Instruction::ReturnValues {
+                first: Register(1),
+                count: 3,
+            },
+        ],
+    );
+    let results = run_all(&mut machine(), &program, &[4, 5]).unwrap();
+    assert_eq!(results[..3], [5, 9, 0]);
 }

@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::convert::{Arguments, Returned, signature};
-use crate::bytecode::{Bytecode, Function, type_name};
+use crate::bytecode::{Bytecode, Function, result_names, type_names};
 use crate::error::quoted;
 use crate::resolve::Index;
 use crate::source::Sources;
@@ -138,12 +138,8 @@ impl Debug for Program {
 
 /// The types of a function, such as `int (int, int)`.
 pub(super) fn described(signature: &Signature) -> String {
-    let parameters = signature.parameters.iter().take(16);
-    let mut types: Vec<_> = parameters.map(|it| type_name(Some(*it))).collect();
-    if signature.parameters.len() > types.len() {
-        types.push("...");
-    }
-    format!("{} ({})", type_name(signature.result), types.join(", "))
+    let parameters = type_names(&signature.parameters);
+    format!("{} ({parameters})", result_names(signature))
 }
 
 /// Bytecode as text for people, made by [`Program::listing`]. Displaying it

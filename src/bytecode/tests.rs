@@ -14,7 +14,7 @@ fn id(index: usize) -> FunctionId {
 fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> Function {
     let signature = Signature {
         parameters: vec![Type::Int; parameters],
-        result: result.then_some(Type::Int),
+        results: vec![Type::Int; result.into()],
     };
     Function {
         class: "T".into(),
@@ -463,8 +463,20 @@ fn faulty_functions_are_refused() {
     assert!(narrow.verify().is_err(), "no room for the second parameter");
 
     let mut void = program(1, &[end]);
-    void.functions[2].signature.result = None;
+    void.functions[2].signature.results.clear();
     assert!(void.verify().is_err(), "a `void` function gives a value");
+
+    let several = |first, count| Instruction::ReturnValues { first, count };
+    for (instruction, fits) in [
+        (several(R1, 2), true),
+        (several(R0, 3), false),
+        (several(R2, 2), false),
+        (end, false),
+    ] {
+        let mut program = program(3, &[instruction]);
+        program.functions[2].signature.results.push(Type::Double);
+        assert_eq!(program.verify().is_ok(), fits, "{instruction:?}");
+    }
 
     let call = Instruction::Call {
         function: id(1),
@@ -473,4 +485,34 @@ fn faulty_functions_are_refused() {
     let mut no_arguments = program(1, &[call, end]);
     no_arguments.functions[1].signature.parameters.clear();
     assert!(no_arguments.verify().is_err(), "no room for the result");
+    no_arguments.functions[1].signature.results.push(Type::Int);
+    no_arguments.functions[2].code.as_mut().unwrap().registers = 2;
+    assert!(
+        no_arguments.verify().is_err(),
+        "no room for the second result"
+    );
+}
+
+#[test]
+fn the_listing_shows_several_results() {
+    let call = Instruction::Call {
+        function: id(2),
+        first: R1,
+    };
+    let end = Instruction::ReturnValues {
+        first: R1,
+        count: 2,
+    };
+    let mut bytecode = program(3, &[call, end]);
+    bytecode.functions[2].signature.results = vec![Type::Double, Type::Bool];
+    bytecode.verify().unwrap();
+
+    let mut sources = Sources::default();
+    sources.add("a.zs", "").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    assert!(text.starts_with("double, bool T.One(int r0)\n"), "{text}");
+    assert!(text.contains("r1, r2 = T.One(r1)\n"), "{text}");
+    assert!(text.contains("return    r1, r2\n"), "{text}");
 }

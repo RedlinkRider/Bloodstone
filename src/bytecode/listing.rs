@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write};
 
-use super::{Bytecode, Code, Function, Instruction, type_name};
+use super::{Bytecode, Code, Function, Instruction, result_names, type_name};
 use crate::error::shown_place;
 use crate::source::Sources;
 use crate::types::FunctionId;
@@ -21,7 +21,7 @@ impl Bytecode {
         } else {
             ""
         };
-        let result = type_name(function.signature.result);
+        let result = result_names(&function.signature);
         write!(
             out,
             "{native}{result} {}.{}(",
@@ -29,7 +29,7 @@ impl Bytecode {
         )?;
         for (index, parameter) in function.signature.parameters.iter().enumerate() {
             let separator = if index == 0 { "" } else { ", " };
-            write!(out, "{separator}{} r{index}", type_name(Some(*parameter)))?;
+            write!(out, "{separator}{} r{index}", type_name(*parameter))?;
         }
         writeln!(out, ")")?;
         let Some(code) = &function.code else {
@@ -229,6 +229,11 @@ impl Bytecode {
             }
             Instruction::Return => writeln!(out, "return"),
             Instruction::ReturnValue { from } => writeln!(out, "return    r{}", from.0),
+            Instruction::ReturnValues { first, count } => {
+                write!(out, "return    ")?;
+                registers(first.0, count.into(), out)?;
+                writeln!(out)
+            }
         }
     }
 
@@ -236,14 +241,22 @@ impl Bytecode {
         let Some(function) = self.function(function) else {
             return writeln!(out, "a missing function");
         };
-        if function.signature.result.is_some() {
-            write!(out, "r{first} = ")?;
+        let signature = &function.signature;
+        if !signature.results.is_empty() {
+            registers(first, signature.results.len(), out)?;
+            write!(out, " = ")?;
         }
         write!(out, "{}.{}(", function.class, function.name)?;
-        for index in 0..function.signature.parameters.len() {
-            let separator = if index == 0 { "" } else { ", " };
-            write!(out, "{separator}r{}", usize::from(first) + index)?;
-        }
+        registers(first, signature.parameters.len(), out)?;
         writeln!(out, ")")
     }
+}
+
+/// Writes registers that stand in line.
+fn registers(first: u8, count: usize, out: &mut impl Write) -> fmt::Result {
+    for index in 0..count {
+        let separator = if index == 0 { "" } else { ", " };
+        write!(out, "{separator}r{}", usize::from(first) + index)?;
+    }
+    Ok(())
 }

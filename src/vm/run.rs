@@ -1,6 +1,6 @@
 //! The loop that carries out instructions.
 
-use super::convert::MAX_ARGUMENTS;
+use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
 use super::program::Program;
 use super::session::CallError;
@@ -98,8 +98,8 @@ impl Machine {
         self.host_depth = 0;
     }
 
-    /// Runs a script function until it returns, and gives its result, or 0 if
-    /// it is `void`. The arguments have to fit its parameters. Its registers
+    /// Runs a script function until it returns, and gives its results in the
+    /// first places. The arguments have to fit its parameters. Its registers
     /// start at `base`; what stands there and behind is lost.
     ///
     /// Afterwards only the calls from before are running, even if it failed.
@@ -110,14 +110,18 @@ impl Machine {
         base: usize,
         arguments: &[u64],
         host: &mut H,
-    ) -> Result<u64, Failure> {
+    ) -> Result<[u64; MAX_VALUES], Failure> {
         let before = self.frames.len();
         let result = self.enter(function, base).and_then(|()| {
             let places = self.registers.iter_mut().skip(base);
             places.zip(arguments).for_each(|(to, from)| *to = *from);
             self.run(linked, before, host)
         });
-        let result = result.and_then(|()| self.registers.get(base).copied().ok_or(Stop::Broken));
+        let result = result.and_then(|()| {
+            let results = self.registers.get(base..);
+            let results = results.and_then(<[u64]>::first_chunk);
+            results.copied().ok_or(Stop::Broken)
+        });
         result.map_err(|stop| self.abandon(stop, before))
     }
 
@@ -156,8 +160,8 @@ impl Machine {
         Ok(())
     }
 
-    /// Runs until only the first `before` calls are left. The result of the
-    /// last function to return is left in its first register.
+    /// Runs until only the first `before` calls are left. The results of the
+    /// last function to return are left in its first registers.
     fn run<H>(&mut self, linked: Linked<'_, H>, before: usize, host: &mut H) -> Result<(), Stop> {
         let bytecode = &linked.program.loaded().bytecode;
         while self.frames.len() > before {
@@ -185,7 +189,7 @@ impl Machine {
     }
 
     /// Calls a function of the host, whose arguments stand at `base` and whose
-    /// result is left there.
+    /// results are left there.
     fn call_native<H>(
         &mut self,
         linked: Linked<'_, H>,
@@ -196,9 +200,9 @@ impl Machine {
         let native = linked.natives.get(function.index());
         let native = native.and_then(Option::as_ref).ok_or(Stop::Broken)?;
         // A copy, because the registers may change while the host runs.
-        let mut arguments = [0; MAX_ARGUMENTS];
+        let mut values = [0; MAX_VALUES];
         let registers = self.registers.iter().skip(base);
-        let places = arguments.iter_mut();
+        let places = values.iter_mut();
         places.zip(registers).for_each(|(to, from)| *to = *from);
         if self.host_depth >= self.max_host_depth {
             return Err(Stop::HostDepth);
@@ -211,14 +215,13 @@ impl Machine {
             base,
             host,
         };
-        let result = native(&mut call, &arguments);
+        let result = native(&mut call, &mut values);
         // More are left if the host caught its own panic.
         self.frames.truncate(running);
         self.host_depth = host_depth;
-        let result = result.map_err(|error| Stop::Host(Box::new(error)))?;
-        if let Some(register) = self.registers.get_mut(base) {
-            *register = result;
-        }
+        let count = result.map_err(|error| Stop::Host(Box::new(error)))?;
+        let places = self.registers.iter_mut().skip(base).take(count);
+        places.zip(values).for_each(|(to, from)| *to = from);
         Ok(())
     }
 }
@@ -455,6 +458,13 @@ fn run_function(
             Instruction::Return => return Ok(Step::Return),
             Instruction::ReturnValue { from } => {
                 set(registers, Register(0), get(registers, from));
+                return Ok(Step::Return);
+            }
+            Instruction::ReturnValues { first, count } => {
+                for to in 0..count {
+                    let value = get(registers, Register(first.0.saturating_add(to)));
+                    set(registers, Register(to), value);
+                }
                 return Ok(Step::Return);
             }
         }

@@ -3,8 +3,9 @@
 use super::run::{int_from_bits, int_to_bits};
 use crate::types::{Signature, Type};
 
-/// How many arguments a call between scripts and the host can have.
-pub(super) const MAX_ARGUMENTS: usize = 8;
+/// How many arguments and how many results a call between scripts and the host
+/// can have.
+pub(super) const MAX_VALUES: usize = 8;
 
 /// The arguments of a function, as a tuple of up to eight values.
 ///
@@ -14,14 +15,14 @@ pub(super) const MAX_ARGUMENTS: usize = 8;
 pub trait Arguments: private::Arguments {}
 
 /// What a function returns: `()` for `void`, [`i32`] for `int`, [`f64`] for
-/// `double`, and [`bool`] for `bool`.
+/// `double`, and [`bool`] for `bool`. Two to eight results are a tuple.
 ///
 /// Only Bloodstone can implement this trait.
 pub trait Returned: private::Returned {}
 
 /// What the traits do, hidden so that it can change.
 pub(super) mod private {
-    use super::MAX_ARGUMENTS;
+    use super::MAX_VALUES;
     use crate::types::Type;
 
     pub trait Value {
@@ -34,13 +35,14 @@ pub(super) mod private {
         const TYPES: &'static [Type];
         type Bits: AsRef<[u64]>;
         fn to_bits(self) -> Self::Bits;
-        fn from_bits(bits: &[u64; MAX_ARGUMENTS]) -> Self;
+        fn from_bits(bits: &[u64; MAX_VALUES]) -> Self;
     }
 
     pub trait Returned {
-        const TYPE: Option<Type>;
-        fn from_bits(bits: u64) -> Self;
-        fn to_bits(self) -> u64;
+        const TYPES: &'static [Type];
+        fn from_bits(bits: &[u64; MAX_VALUES]) -> Self;
+        /// Leaves the values in the first places.
+        fn put_bits(self, bits: &mut [u64; MAX_VALUES]);
     }
 }
 
@@ -48,7 +50,7 @@ pub(super) mod private {
 pub(super) fn signature<A: Arguments, R: Returned>() -> Signature {
     Signature {
         parameters: A::TYPES.to_vec(),
-        result: R::TYPE,
+        results: R::TYPES.to_vec(),
     }
 }
 
@@ -61,6 +63,18 @@ impl private::Value for i32 {
 
     fn from_bits(bits: u64) -> Self {
         int_from_bits(bits)
+    }
+}
+
+impl private::Value for f64 {
+    const TYPE: Type = Type::Double;
+
+    fn to_bits(self) -> u64 {
+        Self::to_bits(self)
+    }
+
+    fn from_bits(bits: u64) -> Self {
+        Self::from_bits(bits)
     }
 }
 
@@ -77,69 +91,29 @@ impl private::Value for bool {
 }
 
 impl Returned for i32 {}
-
-impl private::Returned for i32 {
-    const TYPE: Option<Type> = Some(Type::Int);
-
-    fn from_bits(bits: u64) -> Self {
-        int_from_bits(bits)
-    }
-
-    fn to_bits(self) -> u64 {
-        int_to_bits(self)
-    }
-}
-
-impl private::Value for f64 {
-    const TYPE: Type = Type::Double;
-
-    fn to_bits(self) -> u64 {
-        Self::to_bits(self)
-    }
-
-    fn from_bits(bits: u64) -> Self {
-        Self::from_bits(bits)
-    }
-}
-
 impl Returned for f64 {}
-
-impl private::Returned for f64 {
-    const TYPE: Option<Type> = Some(Type::Double);
-
-    fn from_bits(bits: u64) -> Self {
-        Self::from_bits(bits)
-    }
-
-    fn to_bits(self) -> u64 {
-        Self::to_bits(self)
-    }
-}
-
 impl Returned for bool {}
 
-impl private::Returned for bool {
-    const TYPE: Option<Type> = Some(Type::Bool);
+impl<T: private::Value> private::Returned for T {
+    const TYPES: &'static [Type] = &[T::TYPE];
 
-    fn from_bits(bits: u64) -> Self {
-        bits != 0
+    fn from_bits([bits, ..]: &[u64; MAX_VALUES]) -> Self {
+        T::from_bits(*bits)
     }
 
-    fn to_bits(self) -> u64 {
-        self.into()
+    fn put_bits(self, [bits, ..]: &mut [u64; MAX_VALUES]) {
+        *bits = self.to_bits();
     }
 }
 
 impl Returned for () {}
 
 impl private::Returned for () {
-    const TYPE: Option<Type> = None;
+    const TYPES: &'static [Type] = &[];
 
-    fn from_bits(_: u64) -> Self {}
+    fn from_bits(_: &[u64; MAX_VALUES]) -> Self {}
 
-    fn to_bits(self) -> u64 {
-        0
-    }
+    fn put_bits(self, _: &mut [u64; MAX_VALUES]) {}
 }
 
 impl Arguments for () {}
@@ -152,7 +126,7 @@ impl private::Arguments for () {
         []
     }
 
-    fn from_bits(_: &[u64; MAX_ARGUMENTS]) -> Self {}
+    fn from_bits(_: &[u64; MAX_VALUES]) -> Self {}
 }
 
 macro_rules! arguments {
@@ -168,7 +142,7 @@ macro_rules! arguments {
                 [$($value.to_bits()),*]
             }
 
-            fn from_bits(bits: &[u64; MAX_ARGUMENTS]) -> Self {
+            fn from_bits(bits: &[u64; MAX_VALUES]) -> Self {
                 let [$($value,)* ..] = *bits;
                 ($($name::from_bits($value),)*)
             }
@@ -184,3 +158,32 @@ arguments!(5: A a, B b, C c, D d, E e);
 arguments!(6: A a, B b, C c, D d, E e, F f);
 arguments!(7: A a, B b, C c, D d, E e, F f, G g);
 arguments!(8: A a, B b, C c, D d, E e, F f, G g, H h);
+
+macro_rules! returned {
+    ($($name:ident $value:ident $place:ident),*) => {
+        impl<$($name: private::Value),*> Returned for ($($name,)*) {}
+
+        impl<$($name: private::Value),*> private::Returned for ($($name,)*) {
+            const TYPES: &'static [Type] = &[$($name::TYPE),*];
+
+            fn from_bits(bits: &[u64; MAX_VALUES]) -> Self {
+                let [$($value,)* ..] = *bits;
+                ($($name::from_bits($value),)*)
+            }
+
+            fn put_bits(self, bits: &mut [u64; MAX_VALUES]) {
+                let ($($value,)*) = self;
+                let [$($place,)* ..] = bits;
+                $(*$place = $value.to_bits();)*
+            }
+        }
+    };
+}
+
+returned!(A a to_a, B b to_b);
+returned!(A a to_a, B b to_b, C c to_c);
+returned!(A a to_a, B b to_b, C c to_c, D d to_d);
+returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e);
+returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f);
+returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f, G g to_g);
+returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f, G g to_g, H h to_h);

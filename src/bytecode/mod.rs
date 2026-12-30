@@ -310,7 +310,7 @@ pub(crate) enum Instruction {
     },
     /// Calls a script function. The arguments stand in the registers from
     /// `first` on, which become the first registers of the called function.
-    /// Its result is left in `first`, and what stood behind is lost.
+    /// Its results are left there too, and what stood behind is lost.
     Call {
         function: FunctionId,
         first: Register,
@@ -325,6 +325,12 @@ pub(crate) enum Instruction {
     /// Ends a function that gives a value.
     ReturnValue {
         from: Register,
+    },
+    /// Ends a function that gives several values, which stand in line.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the compile stage will use it"))]
+    ReturnValues {
+        first: Register,
+        count: u8,
     },
 }
 
@@ -405,19 +411,41 @@ impl Function {
     }
 }
 
-/// How many registers a call uses, for its arguments or its result.
+/// How many registers a call uses, for its arguments or its results.
 fn call_width(signature: &Signature) -> usize {
-    let results = signature.result.iter().count();
-    signature.parameters.len().max(results)
+    signature.parameters.len().max(signature.results.len())
 }
 
 /// The type as scripts write it.
-pub(crate) const fn type_name(result: Option<Type>) -> &'static str {
-    match result {
-        Some(Type::Bool) => "bool",
-        Some(Type::Int) => "int",
-        Some(Type::Double) => "double",
-        None => "void",
+pub(crate) const fn type_name(it: Type) -> &'static str {
+    match it {
+        Type::Bool => "bool",
+        Type::Int => "int",
+        Type::Double => "double",
+    }
+}
+
+/// The types with commas between them. A long row is cut, as a script can
+/// repeat it in many messages.
+pub(crate) fn type_names(types: &[Type]) -> String {
+    const MAX_SHOWN: usize = 16;
+    let mut names: Vec<_> = types
+        .iter()
+        .take(MAX_SHOWN)
+        .map(|it| type_name(*it))
+        .collect();
+    if types.len() > MAX_SHOWN {
+        names.push("...");
+    }
+    names.join(", ")
+}
+
+/// What a function gives, as scripts write it.
+pub(crate) fn result_names(signature: &Signature) -> String {
+    if signature.results.is_empty() {
+        "void".to_owned()
+    } else {
+        type_names(&signature.results)
     }
 }
 

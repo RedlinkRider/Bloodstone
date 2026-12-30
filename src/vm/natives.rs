@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
-use super::convert::{Arguments, MAX_ARGUMENTS, Returned, signature};
+use super::convert::{Arguments, MAX_VALUES, Returned, signature};
 use super::program::{FunctionHandle, Loaded, described};
 use super::run::{Linked, Machine};
 use super::session::{CallError, CallErrorKind};
@@ -55,9 +55,10 @@ struct Offer<H> {
     run: Run<H>,
 }
 
-/// A native function without its Rust types. Its result is 0 if it is `void`.
+/// A native function without its Rust types. It leaves its results in the place
+/// of its arguments and gives their number.
 pub(super) type Run<H> =
-    Arc<dyn Fn(&mut Call<'_, H>, &[u64; MAX_ARGUMENTS]) -> Result<u64, CallError> + Send + Sync>;
+    Arc<dyn Fn(&mut Call<'_, H>, &mut [u64; MAX_VALUES]) -> Result<usize, CallError> + Send + Sync>;
 
 impl<H> Natives<H> {
     /// Creates an empty list, for scripts that declare nothing `native`.
@@ -85,8 +86,9 @@ impl<H> Natives<H> {
             name: name.to_owned(),
             signature: signature::<A, R>(),
             run: Arc::new(move |call, bits| {
-                let result = function.run(call, A::from_bits(bits))?;
-                Ok(result.to_bits())
+                let results = function.run(call, A::from_bits(bits))?;
+                results.put_bits(bits);
+                Ok(R::TYPES.len())
             }),
         });
         self
@@ -203,7 +205,7 @@ impl<H> Call<'_, H> {
         let machine = &mut self.machine;
         let result = machine.call(self.linked, id, base, bits.as_ref(), self.host);
         result
-            .map(R::from_bits)
+            .map(|bits| R::from_bits(&bits))
             .map_err(|failure| CallError::located(program.loaded(), failure))
     }
 }

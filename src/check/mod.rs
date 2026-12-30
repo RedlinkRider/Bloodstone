@@ -104,7 +104,7 @@ impl<'all, 'text> Checker<'all, 'text> {
 
     fn body(mut self, signature: &Signature) -> Body {
         let body = self.body;
-        self.result = signature.result;
+        self.result = signature.results.first().copied();
         self.parameters = signature.parameters.len();
         self.locals = signature.parameters.iter().copied().map(Some).collect();
         self.checked.block = self.block(&body.tree.block);
@@ -570,7 +570,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 values.push(value);
             }
         }
-        let result = function.signature.result;
+        let result = function.signature.results.first().copied();
         self.add(ExpressionKind::Call(id, values), result, span)
     }
 
@@ -600,7 +600,7 @@ impl<'all, 'text> Checker<'all, 'text> {
 
     /// Checks a type that is called like a function, such as `int(1.5)`.
     fn cast(&mut self, needed: Type, arguments: &[parsed::ExpressionId], span: Span) -> Found {
-        let is_one = self.count(type_name(Some(needed)), 1..=1, arguments.len(), span);
+        let is_one = self.count(type_name(needed), 1..=1, arguments.len(), span);
         let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
         let (true, [Some(value)]) = (is_one, &values[..]) else {
             return Found::Neither;

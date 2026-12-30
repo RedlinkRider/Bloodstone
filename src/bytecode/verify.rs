@@ -116,8 +116,12 @@ impl Bytecode {
                     let called = self.function(function).filter(|it| it.code.is_none());
                     fits(called, first, code.registers)
                 }
-                Instruction::Return => signature.result.is_none(),
-                Instruction::ReturnValue { from } => signature.result.is_some() && exists(from),
+                Instruction::Return => signature.results.is_empty(),
+                Instruction::ReturnValue { from } => signature.results.len() == 1 && exists(from),
+                Instruction::ReturnValues { first, count } => {
+                    let (first, count) = (usize::from(first.0), usize::from(count));
+                    signature.results.len() == count && first + count <= code.registers
+                }
             };
             if !is_valid {
                 return Err("an instruction names what does not exist or fit");
@@ -127,6 +131,7 @@ impl Bytecode {
             Some(
                 Instruction::Return
                 | Instruction::ReturnValue { .. }
+                | Instruction::ReturnValues { .. }
                 | Instruction::Jump { .. }
                 | Instruction::Switch { .. },
             ) => Ok(()),
@@ -135,7 +140,7 @@ impl Bytecode {
     }
 }
 
-/// Whether the arguments and the result of a call lie within the registers of
+/// Whether the arguments and the results of a call lie within the registers of
 /// the caller. `called` is missing if the function is, or is of another kind.
 fn fits(called: Option<&Function>, first: Register, registers: usize) -> bool {
     let first = usize::from(first.0);

@@ -14,8 +14,8 @@ pub enum Type {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Signature {
     pub(crate) parameters: Vec<Type>,
-    /// Missing if the function is `void`.
-    pub(crate) result: Option<Type>,
+    /// Empty if the function is `void`.
+    pub(crate) results: Vec<Type>,
 }
 
 /// The place of a class among all classes of the program.

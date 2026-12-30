@@ -395,9 +395,10 @@ impl Index {
                 errors,
             ));
         }
+        let result = self.type_named(function.result, &self.names, Some(class), package, errors);
         Signature {
             parameters,
-            result: self.type_named(function.result, &self.names, Some(class), package, errors),
+            results: result.into_iter().collect(),
         }
     }
 }

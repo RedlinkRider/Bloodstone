@@ -38,7 +38,7 @@ fn the_names_in_rules_are_found() {
         resolved.functions[1].signature,
         Signature {
             parameters: vec![Type::Int, Type::Int],
-            result: None
+            results: vec![]
         }
     );
     assert_eq!(
