@@ -1,5 +1,7 @@
 //! Where something stands in the scripts being loaded.
 
+use std::ops::Range;
+
 /// The largest script that is read. UZDoom has no such limit, but a position
 /// has to fit in 32 bits, and a script must not use up the memory. All of
 /// UZDoom's own scripts together are far smaller.
@@ -59,6 +61,17 @@ impl Sources {
             let line = file.lines.partition_point(|&start| start <= span.start);
             (&file.name, line)
         })
+    }
+
+    /// The bytes that `span` covers, counted from the start of its file.
+    pub(crate) fn range(&self, span: Span) -> Range<usize> {
+        let index = self.files.partition_point(|file| file.end < span.start);
+        let first = self.files.get(index).and_then(|file| file.lines.first());
+        let within = |position: u32| {
+            let offset = position.saturating_sub(first.copied().unwrap_or(0));
+            usize::try_from(offset).unwrap_or(0)
+        };
+        within(span.start)..within(span.end)
     }
 }
 

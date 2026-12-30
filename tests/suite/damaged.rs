@@ -7,10 +7,19 @@ use bloodstone::{Package, Program};
 
 use crate::scripts::scripts_in;
 
-/// Loads a script for the sake of surviving it.
+/// Loads a script for the sake of surviving it. Its errors have to point at
+/// whole characters of its text, on the line that they name.
 fn survive(text: &str) {
-    let result = Program::load(&[Package::new("damaged.zs", text)]);
-    let _shown = result.map_err(|error| error.to_string());
+    let Err(error) = Program::load(&[Package::new("damaged.zs", text)]) else {
+        return;
+    };
+    assert!(!error.to_string().is_empty());
+    for error in error.errors() {
+        assert!(text.get(error.range()).is_some(), "{error}");
+        let before = &text.as_bytes()[..error.range().start];
+        let line = 1 + before.iter().filter(|&&byte| byte == b'\n').count();
+        assert_eq!(line, error.line(), "{error}");
+    }
 }
 
 #[test]

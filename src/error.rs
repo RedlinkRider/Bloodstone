@@ -2,6 +2,7 @@
 
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
+use std::ops::Range;
 
 use crate::source::{Sources, Span};
 
@@ -19,6 +20,7 @@ const MAX_QUOTED_CHARACTERS: usize = 40;
 pub struct ScriptError {
     file: String,
     line: usize,
+    range: Range<usize>,
     message: String,
 }
 
@@ -33,6 +35,22 @@ impl ScriptError {
     #[must_use]
     pub const fn line(&self) -> usize {
         self.line
+    }
+
+    /// The bytes of the script that are at fault, as a range within the text
+    /// that the host gave. It can be empty, as at the end of a script.
+    ///
+    /// ```
+    /// use bloodstone::{Package, Program};
+    ///
+    /// let script = "class Rules { static int Bonus() { return luck; } }";
+    /// let error = Program::load(&[Package::new("rules.zs", script)]).unwrap_err();
+    ///
+    /// assert_eq!(&script[error.errors()[0].range()], "luck");
+    /// ```
+    #[must_use]
+    pub fn range(&self) -> Range<usize> {
+        self.range.clone()
     }
 
     /// What is wrong, without file and line.
@@ -114,10 +132,10 @@ impl Errors {
         self.found.sort_by_key(|(span, _)| *span);
         let located = self.found.into_iter().map(|(span, message)| {
             let (file, line) = sources.locate(span);
-            let file = file.to_owned();
             ScriptError {
-                file,
+                file: file.to_owned(),
                 line,
+                range: sources.range(span),
                 message,
             }
         });

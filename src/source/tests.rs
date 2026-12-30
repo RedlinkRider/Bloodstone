@@ -21,6 +21,23 @@ fn a_position_names_its_file_and_line() {
 }
 
 #[test]
+fn a_range_counts_from_the_start_of_its_file() {
+    let mut sources = Sources::default();
+    let first = sources.add("first.zs", "a\nb").unwrap();
+    let second = sources.add("second.zs", "\ncde").unwrap();
+    let within = Span {
+        start: second.start + 2,
+        end: second.end,
+    };
+
+    assert_eq!(sources.range(first), 0..3);
+    assert_eq!(sources.range(at(first.end)), 3..3);
+    assert_eq!(sources.range(second), 0..4);
+    assert_eq!(sources.range(within), 2..4);
+    assert_eq!(Sources::default().range(at(7)), 7..7);
+}
+
+#[test]
 fn a_script_above_the_limit_is_refused() {
     let text = " ".repeat(MAX_SCRIPT_BYTES + 1);
 
