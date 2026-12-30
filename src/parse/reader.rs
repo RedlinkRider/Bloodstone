@@ -19,6 +19,8 @@ pub(super) struct Reader<'text, 'errors> {
     position: u32,
     tokens: Tokenizer<'text, 'errors>,
     next: Option<Token<'text>>,
+    /// Where the last token taken ends.
+    taken: u32,
     /// How many curly brackets are open.
     pub(super) braces: usize,
     has_failed: bool,
@@ -33,6 +35,7 @@ impl<'text, 'errors> Reader<'text, 'errors> {
             position,
             tokens,
             next,
+            taken: position,
             braces: 0,
             has_failed: false,
         }
@@ -57,7 +60,18 @@ impl<'text, 'errors> Reader<'text, 'errors> {
         } else if self.is_at(Sign::RightCurly) {
             self.braces = self.braces.saturating_sub(1);
         }
+        if let Some(token) = self.next {
+            self.taken = token.span.end;
+        }
         self.next = self.tokens.next();
+    }
+
+    /// From the start of `first` to the last token taken.
+    pub(super) const fn span_from(&self, first: Span) -> Span {
+        Span {
+            start: first.start,
+            end: self.taken,
+        }
     }
 
     fn accept_kind(&mut self, kind: TokenKind<'_>) -> bool {

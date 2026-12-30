@@ -64,6 +64,31 @@ fn the_first_errors_are_kept() {
 }
 
 #[test]
+fn an_error_covers_the_whole_part_at_fault() {
+    for (body, expected) in [
+        ("return F(1, F(2)) - 1;", "F(1, F(2))"),
+        ("return 1 + (F(1) - V());", "V()"),
+        ("return T . F( 1 , 2 ) ;", "T . F( 1 , 2 )"),
+        ("V(); return 1 + missing;", "missing"),
+        ("return V;", "V"),
+        ("return;", "return"),
+    ] {
+        let script =
+            format!("class T {{ static void V() {{}}\nstatic int F(int a) {{ {body} }} }}");
+        let error = load(&[("test.zs", &script)]).unwrap_err();
+        let marked: Vec<_> = error
+            .errors()
+            .iter()
+            .map(|it| &script[it.range()])
+            .collect();
+        assert_eq!(marked, [expected]);
+    }
+    let script = "class T { static void V(int a) { return a - 1; } }";
+    let error = load(&[("test.zs", script)]).unwrap_err();
+    assert_eq!(&script[error.errors()[0].range()], "a - 1");
+}
+
+#[test]
 fn names_and_scripts_cannot_control_the_terminal() {
     let error = load(&[("\u{1b}[2J.zs", "\u{1b}[31m")]).unwrap_err();
 

@@ -94,9 +94,9 @@ impl Checker<'_, '_> {
                 let value = match (value, self.signature.result) {
                     (Some(value), Some(_)) => self.value(value),
                     (None, None) => None,
-                    (Some(_), None) => {
+                    (Some(value), None) => {
                         let message = "a `void` function cannot return a value";
-                        self.errors.report(span, message);
+                        self.errors.report(self.span(value), message);
                         None
                     }
                     (None, Some(_)) => {
@@ -185,14 +185,17 @@ impl Checker<'_, '_> {
         match self.found(id) {
             Found::Value(id) => Some(id),
             Found::Nothing(_) => {
-                let expression = self.body.tree.expressions.get(id.0);
-                let span = expression.map(|it| it.span).unwrap_or_default();
                 let message = "a call of a `void` function has no value";
-                self.errors.report(span, message);
+                self.errors.report(self.span(id), message);
                 None
             }
             Found::Neither => None,
         }
+    }
+
+    fn span(&self, id: parsed::ExpressionId) -> Span {
+        let expression = self.body.tree.expressions.get(id.0);
+        expression.map(|it| it.span).unwrap_or_default()
     }
 
     fn found(&self, id: parsed::ExpressionId) -> Found {

@@ -38,7 +38,7 @@ impl<'text> Reader<'text, '_> {
             self.advance();
             let right = self.operand(body, depth)?;
             let kind = ExpressionKind::Binary(operator, left, right);
-            left = add(body, kind, start);
+            left = add(body, kind, self.span_from(start));
         }
     }
 
@@ -89,7 +89,7 @@ impl<'text> Reader<'text, '_> {
             } else {
                 return Ok(value);
             };
-            value = add(body, kind, start);
+            value = add(body, kind, self.span_from(start));
         }
     }
 
@@ -112,7 +112,6 @@ impl<'text> Reader<'text, '_> {
     }
 }
 
-/// Adds an expression that starts at `start`.
 fn add<'text>(body: &mut Body<'text>, kind: ExpressionKind<'text>, span: Span) -> ExpressionId {
     let id = ExpressionId(body.expressions.len());
     body.expressions.push(Expression { kind, span });
