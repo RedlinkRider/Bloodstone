@@ -31,7 +31,7 @@ Each step widens the path and brings the syntax it needs to the parser.
 
 Known faults, each with the script that shows it.
 
-None recorded.
+- [ ] **A hostile script can take gigabytes of memory while loading.** Each call adds the default values it leaves out, up to 256. A script of 200 KB with 50,000 calls `F()` of a function with 250 default values took 1.2 GB (2026-12-30). Memory while running is limited, but that while loading is not.
 
 ## Documentation maintenance
 

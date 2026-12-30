@@ -70,6 +70,23 @@ fn long_and_deep_scripts() {
 }
 
 /// Each constant needs the next one, down to the last.
+// Each call adds the default values that it leaves out. These would be 400
+// million, more than fit into the memory of many computers.
+#[test]
+fn many_calls_of_many_parameters() {
+    let parameters = vec!["int a = 1"; 20_000].join(", ");
+    let calls = vec!["F()"; 20_000].join(" + ");
+    let text = format!(
+        "class A {{ static int F({parameters}) {{ return a; }} static int G() {{ return {calls}; }} }}"
+    );
+    let error = Program::load(&[Package::new("many.zs", &text)]).unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "many.zs:1: a function can have at most 256 parameters"
+    );
+}
+
 #[test]
 fn a_long_row_of_constants() {
     let row = |last: &str| {

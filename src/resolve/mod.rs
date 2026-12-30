@@ -6,6 +6,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Name, Root, Tree, TypeName};
@@ -382,6 +383,12 @@ impl Index {
         package: usize,
         errors: &mut Errors,
     ) -> Signature {
+        // Every call adds the default values it leaves out, so without a limit
+        // a short script could fill the memory while loading.
+        if let Some(parameter) = function.parameters.get(MAX_REGISTERS) {
+            let message = format!("a function can have at most {MAX_REGISTERS} parameters");
+            errors.report(parameter.name.span, message);
+        }
         let mut parameters = Vec::new();
         for parameter in &function.parameters {
             if matches!(parameter.type_name, TypeName::Void) {

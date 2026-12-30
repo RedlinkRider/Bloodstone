@@ -244,7 +244,9 @@ fn a_function_has_at_most_256_registers() {
     assert!(nested(253).is_ok());
     assert_eq!(nested(254).unwrap_err(), refused);
     assert!(parameters(256).is_ok());
-    assert_eq!(parameters(257).unwrap_err(), refused);
+    let refused = "a.zs:1: a function can have at most 256 parameters";
+    // Loading stops at the first of these errors.
+    assert!(parameters(257).unwrap_err().ends_with(refused));
 }
 
 #[test]
