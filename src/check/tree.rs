@@ -1,0 +1,45 @@
+//! Functions whose types are known to fit.
+
+use crate::parse::tree::BinaryOperator;
+use crate::source::Span;
+use crate::types::{FunctionId, Type};
+
+/// The statements of a function, and all expressions in them that are values
+/// or calls. The parts of an expression always come before it.
+#[derive(Debug, Default)]
+pub(crate) struct Body {
+    pub(crate) statements: Vec<Statement>,
+    pub(crate) expressions: Vec<Expression>,
+    /// The closing brace.
+    pub(crate) end: Span,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Statement {
+    /// Has a value exactly if the function gives one.
+    Return(Span, Option<ExpressionId>),
+    /// An expression whose value is not used.
+    Evaluate(ExpressionId),
+}
+
+/// The place of an expression in its [`Body`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ExpressionId(pub(crate) usize);
+
+#[derive(Debug)]
+pub(crate) struct Expression {
+    pub(crate) kind: ExpressionKind,
+    /// Missing for a call of a `void` function.
+    pub(crate) result: Option<Type>,
+    pub(crate) span: Span,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum ExpressionKind {
+    Integer(i32),
+    /// A parameter of the function, counted from 0.
+    Parameter(usize),
+    /// Has as many arguments as the function has parameters.
+    Call(FunctionId, Vec<ExpressionId>),
+    Binary(BinaryOperator, ExpressionId, ExpressionId),
+}

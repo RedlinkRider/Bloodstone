@@ -78,6 +78,10 @@ pub(crate) struct Expression<'text> {
 pub(crate) enum ExpressionKind<'text> {
     Integer {
         value: i32,
+        #[cfg_attr(
+            not(test),
+            expect(dead_code, reason = "it matters once there is `uint`")
+        )]
         unsigned: bool,
     },
     Name(&'text str),

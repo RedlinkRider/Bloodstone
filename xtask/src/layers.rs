@@ -8,7 +8,7 @@ use std::path::Path;
 const SHARED: &[&str] = &["error", "names", "source", "types"];
 
 /// The stages in their order. Each may use those before it.
-const STAGES: &[&str] = &["parse", "resolve"];
+const STAGES: &[&str] = &["parse", "resolve", "check"];
 
 /// Files that join the stages, and so may use anything.
 const JOINING: &[&str] = &["lib", "load", "main"];

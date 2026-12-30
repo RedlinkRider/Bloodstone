@@ -8,7 +8,6 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Check** (~200). Whether the types fit.
 - [ ] **Compile** (~280). The first instructions, their verification, and their listing as text.
 - [ ] **Run** (~300). Finding and calling a function, within limits. `Add(2, 3)` gives 5.
 - [ ] **Call the host** (~300). `Attack` in `rules.zs` calls the host's `Hurt`, and a native function calls a script again.
@@ -24,7 +23,7 @@ Each step widens the slice and brings the syntax it needs to the parser.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
-- [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions.
+- [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.
 - [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
 

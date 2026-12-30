@@ -47,7 +47,7 @@ fn a_huge_script_is_refused_with_its_name() {
 fn nesting_has_a_limit() {
     let load_nested = |open: &str, levels| {
         let (open, close) = (open.repeat(levels), ")".repeat(levels));
-        let text = format!("class A {{ static int F() {{ return {open}1{close}; }} }}");
+        let text = format!("class A {{ static int F(int a) {{ return {open}1{close}; }} }}");
         load(&[("deep.zs", &text)]).unwrap_err().to_string()
     };
 

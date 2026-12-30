@@ -5,10 +5,6 @@ mod expression;
 mod reader;
 mod token;
 mod tokenize;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the check stage will read the rest of the tree")
-)]
 pub(crate) mod tree;
 
 use crate::error::Errors;

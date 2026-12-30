@@ -27,6 +27,10 @@ struct Class {
 #[derive(Debug)]
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the listing of the bytecode will name it")
+    )]
     pub(crate) class: ClassId,
     pub(crate) signature: Signature,
     /// Missing if the host implements the function.

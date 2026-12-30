@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, and `resolve` finds what their names refer to. Loading ends there. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, and `check` compares the types. Loading ends there. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 

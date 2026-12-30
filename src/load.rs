@@ -1,5 +1,6 @@
 //! Loading: the only place where all stages meet.
 
+use crate::check::check;
 use crate::error::{Errors, LoadError};
 use crate::parse::parse;
 use crate::resolve::resolve;
@@ -28,9 +29,10 @@ pub struct Program(());
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now.** Only the first two stages are built:
-    /// they read classes, functions, sums and calls, find what each name refers
-    /// to, and report what is wrong or not supported yet.
+    /// **This always fails for now.** Only the first three stages are
+    /// built: they read classes, functions, sums and calls, find what each name
+    /// refers to, check the types, and report what is wrong or not supported
+    /// yet.
     ///
     /// # Errors
     ///
@@ -59,7 +61,11 @@ impl Program {
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
-        let _resolved = resolve(trees, &mut errors);
+        let resolved = resolve(trees, &mut errors);
+        errors.finish(&sources)?;
+
+        let mut errors = Errors::default();
+        let _bodies = check(&resolved, &mut errors);
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
