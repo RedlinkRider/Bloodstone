@@ -8,7 +8,6 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Compile** (~280). The first instructions, their verification, and their listing as text.
 - [ ] **Run** (~300). Finding and calling a function, within limits. `Add(2, 3)` gives 5.
 - [ ] **Call the host** (~300). `Attack` in `rules.zs` calls the host's `Hurt`, and a native function calls a script again.
 - [ ] **Show the bytecode** (~100). The [command](architecture.md#showing-it) that prints the listing or writes it to a file.

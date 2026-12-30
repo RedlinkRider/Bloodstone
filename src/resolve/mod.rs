@@ -4,6 +4,7 @@ mod body;
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::sync::Arc;
 
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
@@ -21,16 +22,13 @@ pub(crate) struct Resolved<'text> {
 
 #[derive(Debug)]
 struct Class {
+    name: Arc<str>,
     functions: BTreeMap<NameId, FunctionId>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the listing of the bytecode will name it")
-    )]
     pub(crate) class: ClassId,
     pub(crate) signature: Signature,
     /// Missing if the host implements the function.
@@ -141,7 +139,16 @@ impl<'text> Resolved<'text> {
                 tree,
             }));
         }
-        self.classes.push(Class { functions });
+        self.classes.push(Class {
+            name: name.text.into(),
+            functions,
+        });
+    }
+
+    /// The name of a class as its declaration spells it.
+    pub(crate) fn class_name(&self, class: ClassId) -> Arc<str> {
+        let class = self.classes.get(class.0);
+        class.map(|it| it.name.clone()).unwrap_or_default()
     }
 
     fn find_class(&self, name: &str) -> Option<ClassId> {

@@ -1,6 +1,7 @@
 //! Loading: the only place where all stages meet.
 
 use crate::check::check;
+use crate::compile::compile;
 use crate::error::{Errors, LoadError};
 use crate::parse::parse;
 use crate::resolve::resolve;
@@ -29,10 +30,9 @@ pub struct Program(());
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now.** Only the first three stages are
-    /// built: they read classes, functions, sums and calls, find what each name
-    /// refers to, check the types, and report what is wrong or not supported
-    /// yet.
+    /// **This always fails for now.** Classes, functions, sums and calls
+    /// are read, checked and compiled, and mistakes in them reported, but
+    /// nothing can run the result yet.
     ///
     /// # Errors
     ///
@@ -65,10 +65,19 @@ impl Program {
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
-        let _bodies = check(&resolved, &mut errors);
+        let bodies = check(&resolved, &mut errors);
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
+        let bytecode = compile(&resolved, &bodies, &mut errors);
+        errors.finish(&sources)?;
+
+        let mut errors = Errors::default();
+        if let Err((function, problem)) = bytecode.verify() {
+            let function = resolved.functions.get(function.index());
+            let span = function.map(|it| it.name.span).unwrap_or_default();
+            errors.report(span, format!("a fault in Bloodstone: {problem}"));
+        }
         errors.report(Default::default(), "running scripts is not supported yet");
         errors.finish(&sources)?;
         Ok(Self(()))

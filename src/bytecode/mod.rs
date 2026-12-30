@@ -3,6 +3,8 @@
 mod listing;
 mod verify;
 
+use std::sync::Arc;
+
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 
@@ -17,7 +19,9 @@ pub(crate) struct Bytecode {
 
 #[derive(Debug)]
 pub(crate) struct Function {
-    /// The name with its class, such as `Rules.Attack`.
+    /// Shared by all functions of the class, as a script can have one with a
+    /// very long name and very many functions.
+    pub(crate) class: Arc<str>,
     pub(crate) name: String,
     pub(crate) signature: Signature,
     /// Missing if the host implements the function.

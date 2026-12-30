@@ -17,6 +17,7 @@ fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> 
         result: result.then_some(Type::Int),
     };
     Function {
+        class: "T".into(),
         name: name.to_owned(),
         signature,
         code,
@@ -44,9 +45,9 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
     ];
     Bytecode {
         functions: vec![
-            function("T.Hurt", 1, false, None),
-            function("T.Two", 2, true, code(2, &two)),
-            function("T.One", 1, true, code(registers, instructions)),
+            function("Hurt", 1, false, None),
+            function("Two", 2, true, code(2, &two)),
+            function("One", 1, true, code(registers, instructions)),
         ],
     }
 }

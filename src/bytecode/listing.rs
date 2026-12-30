@@ -22,7 +22,11 @@ impl Bytecode {
             ""
         };
         let result = type_name(function.signature.result);
-        write!(out, "{native}{result} {}(", function.name)?;
+        write!(
+            out,
+            "{native}{result} {}.{}(",
+            function.class, function.name
+        )?;
         for (index, parameter) in function.signature.parameters.iter().enumerate() {
             let separator = if index == 0 { "" } else { ", " };
             write!(out, "{separator}{} r{index}", type_name(Some(*parameter)))?;
@@ -72,7 +76,7 @@ impl Bytecode {
         if function.signature.result.is_some() {
             write!(out, "r{first} = ")?;
         }
-        write!(out, "{}(", function.name)?;
+        write!(out, "{}.{}(", function.class, function.name)?;
         for index in 0..function.signature.parameters.len() {
             let separator = if index == 0 { "" } else { ", " };
             write!(out, "{separator}r{}", usize::from(first) + index)?;

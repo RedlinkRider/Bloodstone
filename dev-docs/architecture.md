@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, and `check` compares the types. Loading ends there. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, and `compile` produces bytecode. Nothing runs it yet. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -122,7 +122,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, only the instructions of the [bytecode](#bytecode), their verification and their listing are built. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
+Of this, only the first instructions of the [bytecode](#bytecode), their verification and their listing are built. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
 
 ### Three parts
 

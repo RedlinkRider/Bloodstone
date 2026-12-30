@@ -1,0 +1,121 @@
+use super::compile;
+use crate::check::check;
+use crate::error::Errors;
+use crate::parse::parse;
+use crate::resolve::resolve;
+use crate::source::Sources;
+
+/// The listing of all functions, or the errors, after checking that the
+/// bytecode is valid.
+fn listing(text: &str) -> Result<String, String> {
+    let mut sources = Sources::default();
+    let whole = sources.add("a.zs", text).unwrap();
+    let mut errors = Errors::default();
+    let trees = vec![parse(text, whole.start, &mut errors)];
+    let resolved = resolve(trees, &mut errors);
+    let bodies = check(&resolved, &mut errors);
+    let bytecode = compile(&resolved, &bodies, &mut errors);
+    errors.finish(&sources).map_err(|error| error.to_string())?;
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut listing = String::new();
+    for function in &bytecode.functions {
+        bytecode.list(function, &sources, &mut listing).unwrap();
+    }
+    Ok(listing)
+}
+
+/// The instructions of a function with the parameters `a` and `b`, without
+/// their places.
+fn instructions(body: &str) -> Vec<String> {
+    let text = format!(
+        "class T {{ static int Zero() {{ return 0; }} \
+         static int G(int a, int b) {{ return a; }} \
+         static int F(int a, int b) {{ {body} }} }}"
+    );
+    let listing = listing(&text).unwrap();
+    let (_, own) = listing.split_once("int T.F(int r0, int r1)\n").unwrap();
+    let words = own.lines().map(|line| line.split_whitespace().skip(2));
+    words.map(|it| it.collect::<Vec<_>>().join(" ")).collect()
+}
+
+#[test]
+fn the_samples_are_compiled() {
+    let add = "int Numbers.Add(int r0, int r1)
+   0  a.zs:5  add.int   r2 = r0 + r1
+   1  a.zs:5  return    r2
+";
+    let rules = "native void Rules.Hurt(int r0)
+void Rules.Attack(int r0, int r1)
+   0  a.zs:8  sub.int   r2 = r0 - r1
+   1  a.zs:8  native    Rules.Hurt(r2)
+   2  a.zs:9  return
+";
+    assert_eq!(listing(include_str!("../../samples/add.zs")).unwrap(), add);
+    assert_eq!(
+        listing(include_str!("../../samples/rules.zs")).unwrap(),
+        rules
+    );
+}
+
+#[test]
+fn arguments_stand_in_a_row() {
+    let expected = [
+        "move r2 = r0",
+        "load.int r3 = 1",
+        "call r2 = T.G(r2, r3)",
+        "return r2",
+    ];
+    assert_eq!(instructions("return G(a, 1);"), expected);
+}
+
+#[test]
+fn values_wait_behind_the_parameters_and_make_room() {
+    let expected = [
+        "load.int r2 = 1",
+        "sub.int r2 = r1 - r2",
+        "sub.int r2 = r0 - r2",
+        "load.int r3 = 1",
+        "add.int r3 = r3 + r0",
+        "move r4 = r1",
+        "load.int r5 = 2",
+        "call r4 = T.G(r4, r5)",
+        "call r3 = T.G(r3, r4)",
+        "add.int r2 = r2 + r3",
+        "return r2",
+    ];
+    let body = "return a - (b - 1) + G(1 + a, G(b, 2));";
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
+fn each_statement_starts_with_free_registers() {
+    let expected = [
+        "load.int r2 = 1",
+        "call r2 = T.Zero()",
+        "load.int r3 = 7",
+        "sub.int r2 = r2 - r3",
+        "return r2",
+    ];
+    assert_eq!(instructions("1; b; return Zero() - 7;"), expected);
+}
+
+#[test]
+fn a_function_has_at_most_256_registers() {
+    let nested = |levels| {
+        let (open, close) = ("1 + (".repeat(levels), ")".repeat(levels));
+        listing(&format!(
+            "class T {{ static int F(int a, int b) {{ return {open}1{close}; }} }}"
+        ))
+    };
+    let parameters = |count| {
+        let list: Vec<_> = (0..count).map(|index| format!("int p{index}")).collect();
+        let list = list.join(", ");
+        listing(&format!("class T {{ static void F({list}) {{}} }}"))
+    };
+    let refused = "a.zs:1: the function needs more than 256 values at the same time";
+
+    assert!(nested(253).is_ok());
+    assert_eq!(nested(254).unwrap_err(), refused);
+    assert!(parameters(256).is_ok());
+    assert_eq!(parameters(257).unwrap_err(), refused);
+}

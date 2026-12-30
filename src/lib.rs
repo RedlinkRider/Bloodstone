@@ -7,14 +7,11 @@
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the compile stage will produce it")
+    expect(dead_code, reason = "the `bytecode` command will show the listing")
 )]
 mod bytecode;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the compile stage will read the result")
-)]
 mod check;
+mod compile;
 mod error;
 mod load;
 mod names;

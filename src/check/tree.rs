@@ -30,6 +30,13 @@ pub(crate) struct ExpressionId(pub(crate) usize);
 pub(crate) struct Expression {
     pub(crate) kind: ExpressionKind,
     /// Missing for a call of a `void` function.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "it chooses the instruction once there are more types"
+        )
+    )]
     pub(crate) result: Option<Type>,
     pub(crate) span: Span,
 }

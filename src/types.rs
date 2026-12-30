@@ -7,7 +7,7 @@ pub(crate) enum Type {
 }
 
 /// What a function takes and gives.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Signature {
     pub(crate) parameters: Vec<Type>,
     /// Missing if the function is `void`.
