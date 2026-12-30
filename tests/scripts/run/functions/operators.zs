@@ -13,6 +13,7 @@ class Checks
 	static int Or(int a, int b) { return a | b; }
 	static int Xor(int a, int b) { return a ^ b; }
 	static int Order(int a, int b) { return a <>= b; }
+	static int NewOrder(int a, int b) { return a <=> b; }
 	static int Negative(int a) { return -a; }
 	static int Turned(int a) { return ~a; }
 	static int Same(int a) { return +a; }
@@ -75,6 +76,9 @@ class Checks
 		Test.Equal(Order(1, 2), -1); Test.Equal(1 <>= 2, -1);
 		Test.Equal(Order(2, 2), 0); Test.Equal(2 <>= 2, 0);
 		Test.Equal(Order(3, -2), 1); Test.Equal(3 <>= -2, 1);
+		Test.Equal(NewOrder(1, 2), -1); Test.Equal(1 <=> 2, -1);
+		Test.Equal(NewOrder(2, 2), 0); Test.Equal(2.5 <=> 2.5, 0);
+		Test.Equal(NewOrder(3, -2), 1); Test.Equal(3 <=> -2.5, 1);
 
 		Test.Equal(Negative(5), -5); Test.Equal(- -5, 5);
 		Test.Equal(Negative(-2147483648), -2147483648); Test.Equal(-(-2147483648), -2147483648);
@@ -93,6 +97,7 @@ class Checks
 		Test.Equal(a & 3 == 3, 1);
 		Test.Equal(a > 5 | 1, 1);
 		Test.Equal(a <>= 3 <>= 1, 0);
+		Test.Equal(a <=> 3 <=> 1, 0);
 		Test.Equal(100 >> 2 >> 1, 12);
 
 		// A `bool` counts as 0 or 1.

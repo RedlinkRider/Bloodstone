@@ -292,7 +292,7 @@ pub(crate) enum BinaryOperator {
     BitAnd,
     BitOr,
     BitXor,
-    /// `<>=`
+    /// `<=>`, or `<>=` in older scripts
     Order,
     Equal,
     NotEqual,

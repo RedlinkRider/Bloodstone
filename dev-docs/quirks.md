@@ -291,7 +291,7 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 
 ### Ordering fractions
 
-`<>=` and `<=>` between `double` variables give random numbers, while those between `int` or constants work. Bloodstone gives -1, 0 or 1 for `<>=`. It does not read `<=>` yet, the newer sign for the same.
+`<>=` and `<=>` between `double` variables give random numbers, while those between `int` or constants work. Bloodstone gives -1, 0 or 1 for both. They mean the same; newer versions of UZDoom warn about `<>=`.
 
 ### Dividing the lowest int by -1
 

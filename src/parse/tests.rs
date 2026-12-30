@@ -357,6 +357,7 @@ fn comparisons_and_conditions_bind_less_than_sums() {
         ("a >>> 1 << 2 >> 3", "(((a >>> 1) << 2) >> 3)"),
         ("a ~== 1.5 == b < .5", "((a ~== 1.5) == (b < 0.5))"),
         ("a <>= b < c", "((a <>= b) < c)"),
+        ("a <=> b < c | d", "((a <>= b) < (c | d))"),
         ("a += b = c -= 1", "(a Add= (b = (c Subtract= 1)))"),
         (
             "a <<= b ? c : d >>>= e",

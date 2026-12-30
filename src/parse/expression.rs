@@ -26,6 +26,7 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Greater, 6, BinaryOperator::Greater),
     (Sign::GreaterEqual, 6, BinaryOperator::GreaterEqual),
     (Sign::LessGreaterEqual, 6, BinaryOperator::Order),
+    (Sign::LessEqualGreater, 6, BinaryOperator::Order),
     (Sign::Or, 8, BinaryOperator::BitOr),
     (Sign::Xor, 9, BinaryOperator::BitXor),
     (Sign::And, 10, BinaryOperator::BitAnd),
