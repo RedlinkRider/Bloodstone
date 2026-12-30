@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers and for classes with fields, methods and virtual functions. Scripts and the host can call each other and pass objects. Structs, vectors, text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers and for classes with fields, methods and virtual functions. Structs work as fields and variables, but cannot be passed to functions yet. Scripts and the host can call each other and pass objects. Vectors, text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -139,7 +139,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, the [bytecode](#bytecode) for numbers and objects is built, and a program and a session with objects that only scripts know. Structs, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
+Of this, the [bytecode](#bytecode) for numbers and objects is built, and a program and a session with objects that only scripts know. The [places](#three-parts) of structs and `out` parameters, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
 
 ### Three parts
 

@@ -12,6 +12,43 @@ use crate::types::{ClassId, Field, FunctionId, Type};
 pub(crate) struct Body {
     pub(crate) block: Block,
     pub(crate) expressions: Vec<Expression>,
+    /// The variables that are structs, and how many fields each has.
+    pub(crate) structs: Vec<(usize, usize)>,
+}
+
+impl Body {
+    /// The first of the parts of an expression, which stand in a row before it.
+    pub(crate) fn start(&self, mut id: ExpressionId) -> ExpressionId {
+        while let Some(expression) = self.expressions.get(id.0) {
+            id = match &expression.kind {
+                ExpressionKind::Assign(Place::Field { object, .. }, _)
+                | ExpressionKind::Change(Place::Field { object, .. }, ..)
+                | ExpressionKind::Step(Place::Field { object, .. }, _) => *object,
+                ExpressionKind::Assign(Place::Part { named, .. }, _)
+                | ExpressionKind::Change(Place::Part { named, .. }, ..)
+                | ExpressionKind::Step(Place::Part { named, .. }, _) => *named,
+                ExpressionKind::Convert(first)
+                | ExpressionKind::Is(first, _)
+                | ExpressionKind::Cast(first, _)
+                | ExpressionKind::Field(first, _)
+                | ExpressionKind::Owner(first)
+                | ExpressionKind::Unary(_, first)
+                | ExpressionKind::Binary(_, first, _)
+                | ExpressionKind::Logical(_, first, _)
+                | ExpressionKind::Conditional(first, ..)
+                | ExpressionKind::Assign(_, first)
+                | ExpressionKind::Change(_, _, first) => *first,
+                ExpressionKind::Call(_, arguments) | ExpressionKind::CallVirtual(_, arguments) => {
+                    match arguments.first() {
+                        Some(first) => *first,
+                        None => break,
+                    }
+                }
+                _ => break,
+            };
+        }
+        id
+    }
 }
 
 /// Statements with variables of their own.
@@ -183,6 +220,9 @@ pub(crate) enum ExpressionKind {
     Local(usize),
     /// A field of an object, which is read at once.
     Field(ExpressionId, Field),
+    /// A field of a struct in the variable with that number. Like the field of an
+    /// object, and unlike a variable, it is read at once.
+    Part(usize, Field),
     /// The object of a field that the expression around it sets. It has no
     /// value itself.
     Owner(ExpressionId),
@@ -221,6 +261,13 @@ pub(crate) enum Place {
         /// The expression that names the field. It comes before the new value.
         /// If the old one is needed, it has that, and otherwise it is an
         /// [`ExpressionKind::Owner`].
+        named: ExpressionId,
+    },
+    /// A field of a struct in a variable.
+    Part {
+        local: usize,
+        field: Field,
+        /// The expression that names the field and has its old value.
         named: ExpressionId,
     },
 }

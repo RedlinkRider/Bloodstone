@@ -237,6 +237,20 @@ impl<'all, 'text> Checker<'all, 'text> {
         };
         self.locals.push(declared);
         let declared = declared?;
+        if let Type::Struct(id) = declared {
+            if local.value.is_some() {
+                let message = "a struct cannot be set as a whole, only its fields";
+                self.errors.report(span, message);
+            }
+            // All of them are there from the start of the function.
+            let size = self.program.index.field_count(id);
+            self.checked.structs.push((index, size));
+            return Some(Statement::Block(Block {
+                start: span,
+                end: span,
+                ..Block::default()
+            }));
+        }
         let value = match value {
             None => None,
             Some(value) => Some(self.converted(value?, declared)),

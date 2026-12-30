@@ -2,7 +2,7 @@
 //! time. A condition needs that to know what it rules out.
 
 use super::Checker;
-use super::tree::{ExpressionId, ExpressionKind, Place};
+use super::tree::{ExpressionId, ExpressionKind};
 use crate::double;
 use crate::integer;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
@@ -115,7 +115,7 @@ impl Checker<'_, '_> {
                 // QUIRK(constants-can-remove-a-call): `F() || true` is a
                 // constant too, and so does not even call the function. Seen in UZDoom 5.0.4.
                 if values.iter().any(is_settled) {
-                    Some((Constant::Int(settles.into()), self.start(left)))
+                    Some((Constant::Int(settles.into()), self.checked.start(left)))
                 } else if values.iter().all(Option::is_some) {
                     Some((Constant::Int((!settles).into()), left))
                 } else {
@@ -129,36 +129,6 @@ impl Checker<'_, '_> {
             }
             _ => None,
         }
-    }
-
-    /// The first of the parts of an expression, which stand in a row before it.
-    pub(super) fn start(&self, mut id: ExpressionId) -> ExpressionId {
-        while let Some(expression) = self.checked.expressions.get(id.0) {
-            id = match &expression.kind {
-                ExpressionKind::Assign(Place::Field { object, .. }, _)
-                | ExpressionKind::Change(Place::Field { object, .. }, ..)
-                | ExpressionKind::Step(Place::Field { object, .. }, _) => *object,
-                ExpressionKind::Convert(first)
-                | ExpressionKind::Is(first, _)
-                | ExpressionKind::Cast(first, _)
-                | ExpressionKind::Field(first, _)
-                | ExpressionKind::Owner(first)
-                | ExpressionKind::Unary(_, first)
-                | ExpressionKind::Binary(_, first, _)
-                | ExpressionKind::Logical(_, first, _)
-                | ExpressionKind::Conditional(first, ..)
-                | ExpressionKind::Assign(_, first)
-                | ExpressionKind::Change(_, _, first) => *first,
-                ExpressionKind::Call(_, arguments) | ExpressionKind::CallVirtual(_, arguments) => {
-                    match arguments.first() {
-                        Some(first) => *first,
-                        None => break,
-                    }
-                }
-                _ => break,
-            };
-        }
-        id
     }
 }
 

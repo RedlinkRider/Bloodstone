@@ -370,6 +370,18 @@ class Imp
 
 A `protected` field of a struct cannot be used at all, not even by the functions of the struct itself. With `private`, they can.
 
+### A struct in a loop keeps its values
+
+Other variables start from 0 in each round of a loop. A struct does so only once in each call of the function.
+
+```c
+for (int i = 0; i < 3; i++)
+{
+    Tally tally;
+    tally.Count += 2;       // 2, 4, 6
+}
+```
+
 ### Only fields forget a destroyed object
 
 A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.
@@ -554,6 +566,8 @@ Scripts are untrusted, so Bloodstone refuses extremes that would endanger the ho
 * A class can have at most 128 classes above it, `Object` included. UZDoom accepted 2,000.
 * All uses of mixins together may add 4 MiB of text to the classes. The largest of UZDoom's own scripts has 0.05 MB.
 * Calls may leave out a million arguments with a default value, in all scripts together. UZDoom ran a script with 1,050,000. Its own scripts have fewer than 19,000 calls.
+* A function has 256 places for its variables, their structs with all fields, and values in between.
+* A class or struct can have at most 65,536 fields, and all of them together a million that hold objects. Those of the structs within them count.
 * The host limits [instructions, nested calls and memory](architecture.md#security) while running.
 
 ## Differences between versions

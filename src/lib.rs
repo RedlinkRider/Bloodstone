@@ -2,9 +2,9 @@
 //! Doom source ports, for Rust programs.
 //!
 //! Bloodstone understands only a part of the language so far: functions that
-//! calculate with `int`, `uint`, `double` and `bool`, and classes with fields,
-//! methods, inheritance and virtual functions. There are no structs, vectors,
-//! text or actors yet.
+//! calculate with `int`, `uint`, `double` and `bool`, classes with fields,
+//! methods, inheritance and virtual functions, and structs as fields and
+//! variables. There are no vectors, text or actors yet.
 //!
 //! Scripts can call functions that the game offers as [`Natives`], and an
 //! [`Object`] stands for an object of a script in the game.

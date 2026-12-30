@@ -1,4 +1,4 @@
-//! Setting the fields of objects.
+//! Setting the fields of objects and structs.
 //!
 //! The object is found before the new value, so its register lies below that of
 //! the value until the field is set.
@@ -15,7 +15,7 @@ impl Compiler<'_> {
     /// the same expression changes it, as in `o.x = F(o = other);`.
     pub(super) fn owner(&mut self, object: ExpressionId, span: Span) -> Compiled<Register> {
         let from = self.place(object);
-        if !self.is_local(from) || !self.changed.contains(&from.0) {
+        if !self.is_local(from) || !self.changed.contains_key(&from.0) {
             return Ok(from);
         }
         let to = self.take()?;
@@ -65,6 +65,49 @@ impl Compiler<'_> {
             span,
         );
         Ok(())
+    }
+
+    /// Reads a field of a struct in a variable. That needs a copy only if the same
+    /// expression sets the field before the value is used, as in
+    /// `s.x + (s.x = 5)`.
+    pub(super) fn part(
+        &mut self,
+        id: ExpressionId,
+        from: Register,
+        span: Span,
+    ) -> Compiled<Register> {
+        // An expression that `id` is a part of starts no later than it.
+        if self.changed.get(&from.0).is_none_or(|last| last.0 <= id.0) {
+            return Ok(from);
+        }
+        let to = self.take()?;
+        self.add(Instruction::Move { to, from }, span);
+        Ok(to)
+    }
+
+    /// Sets the register of such a field, which is also the value of expression
+    /// `id`.
+    // QUIRK(float-is-double): here too, the value keeps all of its bits.
+    pub(super) fn set_part(
+        &mut self,
+        id: ExpressionId,
+        to: Register,
+        field: Field,
+        from: Register,
+        span: Span,
+    ) -> Compiled<Register> {
+        if !field.is_float {
+            return self.set(id, to, from, span);
+        }
+        self.add(Instruction::DoubleToFloat { to, from }, span);
+        Ok(from)
+    }
+
+    /// The register of a field of a struct in a variable.
+    pub(super) fn part_place(&self, local: usize, field: Field) -> Register {
+        // Those that do not fit have been refused.
+        let index = u8::try_from(field.index).unwrap_or(u8::MAX);
+        Register(self.variable(local).0.saturating_add(index))
     }
 
     /// Lets the value of expression `id` take the place of the object before it.

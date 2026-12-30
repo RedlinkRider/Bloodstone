@@ -244,10 +244,6 @@ impl<'all, 'text> Scope<'all, 'text> {
                     .type_named(it, self.names, self.class, self.package, self.errors)
             }
         };
-        if matches!(declared, Some(Type::Struct(_))) {
-            let message = "a variable of a function cannot be a struct yet";
-            self.errors.report(local.name.span, message);
-        }
         self.types.push(declared);
     }
 

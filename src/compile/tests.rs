@@ -57,6 +57,48 @@ void Rules.Attack(int r0, int r1)
     );
 }
 
+/// The registers behind the parameters belong to `s`.
+#[test]
+fn a_struct_is_as_fast_as_variables() {
+    let of_struct = |body: &str| {
+        let text = format!(
+            "struct S {{ int x, y; float f; }} class T {{ static int F(int a) {{ S s; {body} }} }}"
+        );
+        let listing = listing(&text).unwrap();
+        let words = listing.lines().skip(4);
+        let words = words.map(|line| {
+            line.split_whitespace()
+                .skip(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        });
+        words.collect::<Vec<_>>()
+    };
+    let expected = [
+        "add.int r1 = r0 + 1",
+        "add.int r2 = r1 + 2",
+        "add.int r1 = r1 + 1",
+        "return r1",
+    ];
+    let body = "s.x = a + 1; s.y = s.x + 2; s.x++; return s.x;";
+    assert_eq!(of_struct(body), expected);
+    // Only here is the old value needed after the change.
+    let expected = [
+        "move r4 = r1",
+        "move r1 = r0",
+        "add.int r4 = r4 + r0",
+        "return r4",
+    ];
+    assert_eq!(of_struct("return s.x + (s.x = a);"), expected);
+    let expected = [
+        "load.dbl r4 = 1.0",
+        "add.dbl r4 = r3 + r4",
+        "to.float r3 = r4",
+        "return r0",
+    ];
+    assert_eq!(of_struct("s.f += 1; return a;"), expected);
+}
+
 #[test]
 fn arguments_stand_in_a_row() {
     let expected = [

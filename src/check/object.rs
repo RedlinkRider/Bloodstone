@@ -151,20 +151,24 @@ impl Checker<'_, '_> {
         self.add_found(kind, span)
     }
 
-    /// A field of the struct that an expression names. As the struct lies within
-    /// an object, that is a field of the object further on.
+    /// A field of the struct that an expression names. If the struct lies within
+    /// an object or another struct, that is a field of those further on.
     fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
         let expression = self.checked.expressions.get_mut(holder.0);
         let expression = expression.zip(inner.result);
         let Some((expression, result)) = expression else {
             return Found::Neither;
         };
-        if let ExpressionKind::Field(_, field) = &mut expression.kind {
-            *field = Field {
-                // Objects with too many fields have been reported.
-                index: field.index.saturating_add(inner.index),
-                ..inner
-            };
+        match &mut expression.kind {
+            ExpressionKind::Field(_, field) | ExpressionKind::Part(_, field) => {
+                *field = Field {
+                    // Objects with too many fields have been reported.
+                    index: field.index.saturating_add(inner.index),
+                    ..inner
+                };
+            }
+            ExpressionKind::Local(local) => expression.kind = ExpressionKind::Part(*local, inner),
+            _ => {}
         }
         expression.result = Some(result);
         expression.span = span;
@@ -257,7 +261,7 @@ impl Checker<'_, '_> {
         }
         // QUIRK(an-object-before-a-constant-is-ignored): also before a `static`
         // function. Seen in UZDoom 5.0.4.
-        let first = self.start(object);
+        let first = self.checked.start(object);
         self.checked.expressions.truncate(first.0);
         called.object = None;
         Found::Function(called)
@@ -295,7 +299,7 @@ impl Checker<'_, '_> {
             Some(Member::Constant(constant)) => {
                 // QUIRK(an-object-before-a-constant-is-ignored): not even a call
                 // that gives it runs. Seen in UZDoom 5.0.4.
-                let first = self.start(object);
+                let first = self.checked.start(object);
                 self.checked.expressions.truncate(first.0);
                 return self.named_constant(constant, span);
             }
@@ -345,19 +349,24 @@ impl Checker<'_, '_> {
             && let Some(expression) = self.checked.expressions.get(named.0)
         {
             let place = match expression.kind {
-                ExpressionKind::Field(object, field) => Some((object, field)),
-                ExpressionKind::Step(Place::Field { object, field, .. }, _) => {
-                    Some((object, field))
+                ExpressionKind::Field(object, field)
+                | ExpressionKind::Step(Place::Field { object, field, .. }, _) => {
+                    Some(Place::Field {
+                        object,
+                        field,
+                        named,
+                    })
                 }
+                ExpressionKind::Part(local, field)
+                | ExpressionKind::Step(Place::Part { local, field, .. }, _) => Some(Place::Part {
+                    local,
+                    field,
+                    named,
+                }),
                 // A constant.
                 _ => None,
             };
-            if let Some((object, field)) = place {
-                let place = Place::Field {
-                    object,
-                    field,
-                    named,
-                };
+            if let Some(place) = place {
                 return expression.result.map(|result| (place, result));
             }
         }

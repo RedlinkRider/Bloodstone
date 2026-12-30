@@ -74,7 +74,13 @@ impl Compiler<'_> {
             | ExpressionKind::Change(place, ..)
             | ExpressionKind::Step(place, _) => match place {
                 Place::Local(index) => {
-                    self.changed.insert(self.variable(index).0);
+                    self.changed.insert(self.variable(index).0, ExpressionId(0));
+                }
+                Place::Part { local, field, .. } => {
+                    let start = self.body.start(id);
+                    let last = self.changed.entry(self.part_place(local, field).0);
+                    let last = last.or_insert(start);
+                    last.0 = last.0.max(start.0);
                 }
                 Place::Field { named, .. } => self.set_use(named, Use::Old),
             },
@@ -274,6 +280,9 @@ impl Compiler<'_> {
                 (to, Instruction::Cast { to, object, class })
             }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
+            ExpressionKind::Part(local, field) => {
+                return self.part(id, self.part_place(local, field), span);
+            }
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
                 return match (from, expression.result) {
@@ -345,6 +354,56 @@ impl Compiler<'_> {
             }
             ExpressionKind::Assign(Place::Local(index), value) => {
                 return self.set(id, self.variable(index), self.place(value), span);
+            }
+            ExpressionKind::Assign(Place::Part { local, field, .. }, value) => {
+                let value = self.place(value);
+                return self.set_part(id, self.part_place(local, field), field, value, span);
+            }
+            ExpressionKind::Change(
+                Place::Part {
+                    local,
+                    field,
+                    named,
+                },
+                operator,
+                value,
+            ) => {
+                let (to, old) = (self.part_place(local, field), self.place(named));
+                let right = self.right(value);
+                self.release(old);
+                let result = self.take()?;
+                match right {
+                    Right::Place(right) if expression.result == Some(Type::Double) => {
+                        self.add_double(operator, result, old, right, span);
+                    }
+                    _ => {
+                        let is_unsigned = expression.result == Some(Type::Uint);
+                        let sum = calculate(operator, result, old, right, is_unsigned);
+                        self.add(sum, span);
+                    }
+                }
+                return self.set_part(id, to, field, result, span);
+            }
+            ExpressionKind::Step(
+                Place::Part {
+                    local,
+                    field,
+                    named,
+                },
+                step,
+            ) => {
+                let (to, old) = (self.part_place(local, field), self.place(named));
+                let is_old_needed = !step.is_before && !matches!(self.use_of(id), Use::Nothing);
+                let kept = if is_old_needed {
+                    self.on_top(old, span)?
+                } else {
+                    self.release(old);
+                    old
+                };
+                let result = self.take()?;
+                self.add_step(result, old, step, expression.result, span)?;
+                let value = self.set_part(id, to, field, result, span)?;
+                return Ok(if is_old_needed { kept } else { value });
             }
             ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),
             ExpressionKind::Unary(operator, value) => {
@@ -476,7 +535,7 @@ impl Compiler<'_> {
     }
 
     /// Sets a variable to a value, which is also the value of expression `id`.
-    fn set(
+    pub(super) fn set(
         &mut self,
         id: ExpressionId,
         to: Register,

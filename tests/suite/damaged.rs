@@ -248,6 +248,40 @@ fn structs_that_double() {
     assert!(error.to_string().contains(message), "{error}");
 }
 
+/// The variables of a function share its registers, however large they are.
+#[test]
+fn very_large_structs_in_functions() {
+    let script = |size: usize, body: &str| {
+        let fields: Vec<_> = (0..size).map(|it| format!("a{it}")).collect();
+        let last = size - 1;
+        format!(
+            "struct S {{ int {}; }}
+            class A {{ static int F(int n) {{ {body} return s.a{last} * 10 + n; }} }}",
+            fields.join(",")
+        )
+    };
+    let run = |script: &str| {
+        let program = load(&[("a.zs", script)]).map_err(|it| it.to_string())?;
+        let function = program.function::<(i32,), i32>("A", "F").unwrap();
+        let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+        // The registers are in use before.
+        session.call(&function, (7,), &mut ()).unwrap();
+        Ok::<_, String>(session.call(&function, (3,), &mut ()).unwrap())
+    };
+
+    assert_eq!(run(&script(253, "S s; s.a252 += 4;")).unwrap(), 43);
+    assert_eq!(run(&script(125, "S o; o.a1 = n; S s;")).unwrap(), 3);
+    let message = "a.zs:2: the function needs more than 256 values at the same time";
+    for (size, body) in [
+        (256, "S s;"),
+        (255, "S s;"),
+        (200, "S s; S o;"),
+        (65_000, "S s; S o; S p;"),
+    ] {
+        assert_eq!(run(&script(size, body)).unwrap_err(), message);
+    }
+}
+
 #[test]
 fn long_rows_of_structs() {
     let rows = |last: &str| {

@@ -52,6 +52,34 @@ class Monster
 		inner.a = null; // ERROR: expected an `int`, found `null`
 	}
 
+	static int Variables()
+	{
+		Inner a, b;
+		Inner c = a; // ERROR: a struct cannot be set as a whole, only its fields // ERROR: a struct is not a value, but its fields are
+		Inner d = null; // ERROR: a struct cannot be set as a whole, only its fields
+		a = b; // ERROR: a struct cannot be set as a whole, only its fields // ERROR: a struct is not a value, but its fields are
+		a++; // ERROR: a struct cannot be set as a whole, only its fields
+		a.a = b; // ERROR: a struct is not a value, but its fields are
+		int e = a; // ERROR: a struct is not a value, but its fields are
+		if (a) e = a.secret; // ERROR: a struct is not a value, but its fields are // ERROR: `secret` is `private`, so only the struct `Inner` can use it
+		let f = a; // ERROR: a struct is not a value, but its fields are
+		[a, e] = Two(); // ERROR: a struct cannot be set as a whole, only its fields
+		Outer g;
+		g.inside = a; // ERROR: a struct cannot be set as a whole, only its fields // ERROR: a struct is not a value, but its fields are
+		g.inside.a = g.inside; // ERROR: a struct is not a value, but its fields are
+		e = g.inside.b; // ERROR: the struct `Inner` has no member `b`
+		Take(a); // ERROR: `Take` needs an object, as it is not `static`
+		return a; // ERROR: a struct is not a value, but its fields are
+	}
+
+	static int, int Two() { return 1, 2; }
+
+	static int After()
+	{
+		return 1;
+		Inner a; // ERROR: this never runs; `return` has to be the last statement here
+	}
+
 	void Fine()
 	{
 		inner;

@@ -4,12 +4,12 @@ mod expression;
 mod field;
 mod label;
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
 };
-use crate::check::tree::{Block, Body, Loop, Place, Root, Statement, Switch, Target};
+use crate::check::tree::{Block, Body, ExpressionId, Loop, Place, Root, Statement, Switch, Target};
 use crate::error::Errors;
 use crate::resolve::{self, Resolved};
 use crate::source::Span;
@@ -81,6 +81,7 @@ struct Compiler<'all> {
     /// Where each variable is. Those in code that never runs have no place, and
     /// neither have those that are not declared yet.
     locals: Vec<Option<Register>>,
+    parameters: usize,
     /// How many registers the variables of the open blocks take.
     fixed: usize,
     /// What to do with each expression.
@@ -89,8 +90,10 @@ struct Compiler<'all> {
     places: Vec<Register>,
     /// The first register that is free.
     free: usize,
-    /// The registers of the variables that the expression compiled now sets.
-    changed: BTreeSet<u8>,
+    /// The registers of the variables that the expression compiled now sets. For
+    /// those that are fields of structs, it has the last start of an expression
+    /// that does it.
+    changed: BTreeMap<u8, ExpressionId>,
     /// Variables that are arguments of a call, and the registers in line that
     /// they are copied to before it.
     waiting: Vec<(Register, Register, Span)>,
@@ -109,22 +112,31 @@ impl<'all> Compiler<'all> {
         body: &'all Body,
         parameters: usize,
     ) -> Self {
+        // The structs come right behind the parameters.
+        let mut fixed = parameters;
+        let locals = (0..=u8::MAX).map(|it| Some(Register(it)));
+        let mut locals: Vec<_> = locals.take(parameters).collect();
+        for &(local, size) in &body.structs {
+            locals.resize(local + 1, None);
+            if let Some(place) = locals.last_mut() {
+                *place = register(fixed).ok();
+            }
+            fixed = fixed.saturating_add(size);
+        }
         let code = Code {
-            registers: parameters,
+            registers: fixed,
             ..Code::default()
         };
         Self {
             functions,
             body,
-            locals: (0..=u8::MAX)
-                .map(|it| Some(Register(it)))
-                .take(parameters)
-                .collect(),
-            fixed: parameters,
+            locals,
+            parameters,
+            fixed,
             uses: vec![Use::Value; body.expressions.len()],
             places: vec![Register(0); body.expressions.len()],
-            free: parameters,
-            changed: BTreeSet::new(),
+            free: fixed,
+            changed: BTreeMap::new(),
             waiting: Vec::new(),
             labels: Labels::default(),
             open: Vec::new(),
@@ -138,6 +150,12 @@ impl<'all> Compiler<'all> {
             return Err(TooManyRegisters);
         }
         let block = &self.body.block;
+        // QUIRK(a-struct-in-a-loop-keeps-its-values): so this is the only time
+        // that it starts from 0. Seen in UZDoom 5.0.4.
+        for index in self.parameters..self.fixed {
+            let to = register(index)?;
+            self.add(Instruction::LoadInt { to, value: 0 }, block.start);
+        }
         self.block(block)?;
         if !block.returns() {
             self.add(Instruction::Return, block.end);
@@ -253,6 +271,14 @@ impl<'all> Compiler<'all> {
                         self.add(Instruction::Move { to, from }, span);
                     }
                 }
+                Place::Part { local, field, .. } => {
+                    let to = self.part_place(local, field);
+                    if field.is_float {
+                        self.add(Instruction::DoubleToFloat { to, from }, span);
+                    } else {
+                        self.add(Instruction::Move { to, from }, span);
+                    }
+                }
                 Place::Field { field, .. } => {
                     // The other results are still needed.
                     self.free = self.free.max(end);
@@ -310,7 +336,7 @@ impl<'all> Compiler<'all> {
                 } => {
                     let locals = targets.iter().filter_map(|it| match it.place {
                         Place::Local(local) => Some(local),
-                        Place::Field { .. } => None,
+                        Place::Field { .. } | Place::Part { .. } => None,
                     });
                     (span, locals.collect())
                 }

@@ -50,7 +50,6 @@ class Monster
 
 	void Take(Point p) {} // ERROR: a struct cannot be passed yet
 	Point Give() { return place; } // ERROR: a struct cannot be returned yet
-	void Hold() { Point p; } // ERROR: a variable of a function cannot be a struct yet
 	void Name() { int a = Point; } // ERROR: `Point` is a struct, not a value
 	void Miss() { Point.Nope(); int b = Point.NOPE; int c = Point.x; } // ERROR: this struct has no function `Nope` // ERROR: this struct has no constant `NOPE` // ERROR: `x` belongs to an object, not to the struct
 	static int Lone() { return place.x; } // ERROR: `place` belongs to an object, and there is none here
