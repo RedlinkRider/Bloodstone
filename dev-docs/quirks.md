@@ -325,6 +325,21 @@ monster.Rage()                        // error outside of `Monster`
 imp.Rage()                            // 2, everywhere
 ```
 
+### An object is destroyed after OnDestroy
+
+`Destroy()` runs `OnDestroy` first and marks the object afterwards. So an object that calls `Destroy()` on itself in there starts over, without end if nothing stops it. Once an object is marked, another `Destroy()` does nothing. The mark is the field `bDestroyed`, which scripts can also set: then `OnDestroy` never runs.
+
+```c
+class Stubborn
+{
+    int Left, Calls;
+    override void OnDestroy() { Calls++; if (Left-- > 0) Destroy(); }
+}
+
+stubborn.Left = 3; stubborn.Destroy();
+stubborn.Calls                        // 4
+```
+
 ### Final does not prevent an override
 
 A `final` function can still be replaced with `override`. A `final` class cannot have children, though.

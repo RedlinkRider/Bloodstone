@@ -158,6 +158,7 @@ fn long_rows_of_parents() {
 }
 
 /// The limit counts the fields of the parents, however many classes share them.
+/// One of them is `bDestroyed`.
 #[test]
 fn very_many_fields() {
     let fields = |name: &str, count: usize| {
@@ -167,7 +168,7 @@ fn very_many_fields() {
     let script = |more: usize| {
         let children = (0..1000).map(|it| format!("class C{it} : B {{ int x; }}\n"));
         let children: String = children.collect();
-        let (parent, child) = (fields("a", 60_000), fields("b", 5_535 + more));
+        let (parent, child) = (fields("a", 60_000), fields("b", 5_534 + more));
         format!("class A {{ {parent} }}\nclass B : A {{ {child} }}\n{children}")
     };
 
@@ -212,9 +213,10 @@ fn very_many_virtual_functions() {
     let expected = "all classes together can have at most 1000000 virtual functions, \
                     counting inherited ones";
     assert_eq!(of(10_000, 99, own), Err(format!("a.zs:100: {expected}")));
+    // One is `OnDestroy`.
     let expected = "a class can have at most 65536 virtual functions";
-    assert_eq!(of(65_536, 0, ""), Ok(()));
-    assert_eq!(of(65_537, 0, ""), Err(format!("a.zs:1: {expected}")));
+    assert_eq!(of(65_535, 0, ""), Ok(()));
+    assert_eq!(of(65_536, 0, ""), Err(format!("a.zs:1: {expected}")));
 }
 
 /// Each constant needs the next one, down to the last.

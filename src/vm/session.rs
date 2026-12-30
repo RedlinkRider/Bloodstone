@@ -234,6 +234,10 @@ impl CallError {
         };
         let places = failure.running.iter().filter_map(|&(id, instruction)| {
             let function = program.bytecode.function(id)?;
+            // Scripts did not write it, so what called it says more.
+            if program.sources.is_built_in(function.span) {
+                return None;
+            }
             let span = function.code.as_ref()?.spans.get(instruction).copied();
             let (file, line) = program.sources.locate(span.unwrap_or_default());
             Some(CallPlace {

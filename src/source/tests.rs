@@ -18,6 +18,8 @@ fn a_position_names_its_file_and_line() {
     assert_eq!(sources.locate(second), ("second.zs", 1));
     assert_eq!(sources.locate(third), ("third.zs", 1));
     assert_eq!(sources.locate(at(third.end)), ("third.zs", 3));
+    assert!(sources.is_built_in(at(first.end)));
+    assert!(!sources.is_built_in(second));
 }
 
 #[test]

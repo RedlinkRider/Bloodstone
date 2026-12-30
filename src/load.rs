@@ -26,7 +26,22 @@ impl<'text> Package<'text> {
 
 /// What every script can use without declaring it. As in UZDoom, `Object` is the
 /// parent of each class that names no other.
-const BUILT_IN: Package<'_> = Package::new("built in", "class Object {}");
+// QUIRK(an-object-is-destroyed-after-ondestroy): so one that destroys itself
+// there starts over. Seen in UZDoom 5.0.4.
+const BUILT_IN: Package<'_> = Package::new(
+    "built in",
+    "class Object
+{
+    bool bDestroyed;
+    virtual void OnDestroy() {}
+    void Destroy()
+    {
+        if (bDestroyed) return;
+        OnDestroy();
+        bDestroyed = true;
+    }
+}",
+);
 
 impl Program {
     /// Loads scripts, in the order of `packages`.

@@ -2,6 +2,12 @@
 class Monster { private virtual int Rage() { return 1; } }
 class Imp : Monster { override int Rage() { return 2; } }
 
+class Stubborn
+{
+	int Left, Calls;
+	override void OnDestroy() { Calls++; if (Left-- > 0) Destroy(); }
+}
+
 class Checks
 {
 	static int Pair(int a, int b) { return a * 100 + b; }
@@ -88,6 +94,9 @@ class Checks
 		Object made = new("Object");
 		Imp imp = new("Imp");
 		Test.Equal(imp.Rage(), 2);
+		Stubborn stubborn = new("Stubborn");
+		stubborn.Left = 3; stubborn.Destroy();
+		Test.Equal(stubborn.Calls, 4);
 		Test.Equal(made is "", 0);
 		Test.Equal(made is "None", 0);
 	}

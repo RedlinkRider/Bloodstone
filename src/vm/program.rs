@@ -162,7 +162,9 @@ impl Display for Listing<'_> {
             let function = bytecode.function(only).ok_or(fmt::Error)?;
             return bytecode.list(function, sources, formatter);
         }
-        for (index, function) in bytecode.functions.iter().enumerate() {
+        let is_built_in = |it: &&Function| sources.is_built_in(it.span);
+        let functions = bytecode.functions.iter().skip_while(is_built_in);
+        for (index, function) in functions.enumerate() {
             if index > 0 {
                 formatter.write_str("\n")?;
             }

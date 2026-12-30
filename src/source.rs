@@ -63,6 +63,11 @@ impl Sources {
         })
     }
 
+    /// Whether a place is in the first file, which is built in.
+    pub(crate) fn is_built_in(&self, span: Span) -> bool {
+        self.files.first().is_some_and(|it| span.start <= it.end)
+    }
+
     /// The bytes that `span` covers, counted from the start of its file.
     pub(crate) fn range(&self, span: Span) -> Range<usize> {
         let index = self.files.partition_point(|file| file.end < span.start);

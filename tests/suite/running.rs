@@ -286,6 +286,36 @@ fn a_virtual_function_of_null_is_an_error_at_its_place() {
     assert_eq!(error.kind(), CallErrorKind::DivisionByZero);
 }
 
+/// Seen in UZDoom 5.0.4, whose trace does not name `Object.Destroy` either.
+#[test]
+fn a_failed_ondestroy_ends_the_call() {
+    let program = program(
+        "T other; int left;\n\
+         override void OnDestroy() { if (left-- > 0) Destroy(); else other.left = 1; }\n\
+         static void Fail(int left, bool is_null) { T it = is_null ? null : new(\"T\");\n\
+         if (it) it.left = left;\n\
+         it.Destroy(); }",
+    );
+    let fail = program.function::<(i32, bool), ()>("T", "Fail").unwrap();
+    let mut session = started(&program, Limits::default());
+
+    let mut places = |left: i32, is_null: bool| {
+        let error = session.call(&fail, (left, is_null), &mut ()).unwrap_err();
+        let places = error.trace().iter().take(3);
+        let places = places.map(|it| format!("{}:{}", it.function(), it.line()));
+        (error.kind(), places.collect::<Vec<_>>().join(" "))
+    };
+    let null = CallErrorKind::NullObject;
+    assert_eq!(
+        places(0, false),
+        (null, "T.OnDestroy:4 T.Fail:7".to_owned())
+    );
+    assert_eq!(places(0, true), (null, "T.Fail:7".to_owned()));
+    let endless = "T.OnDestroy:4 T.OnDestroy:4 T.OnDestroy:4".to_owned();
+    let too_many = CallErrorKind::TooManyNestedCalls;
+    assert_eq!(places(i32::MAX, false), (too_many, endless));
+}
+
 #[test]
 fn an_endless_loop_ends_at_the_limit() {
     let program = program("static void F() { for (;;) ; }");

@@ -246,13 +246,12 @@ impl Index {
     }
 
     /// Reports a field whose name a parent uses already. Only the name of a
-    /// function can be used again, as in UZDoom 5.0.4.
+    /// function can be used again, or of what is built in, as in UZDoom 5.0.4.
     pub(super) fn check_field(&self, class: ClassId, name: Name<'_>, errors: &mut Errors) {
-        let parent = self.parent(class);
         let id = self.names.find(name.text);
-        let member = parent
-            .zip(id)
-            .and_then(|(class, id)| self.member(class, id));
+        let above = self.lineage(class).skip(1);
+        let mut declared = above.filter(|it| it.parent.is_some());
+        let member = id.and_then(|id| declared.find_map(|it| it.members.get(&id)));
         if member.is_some_and(|it| !matches!(it, Member::Function(_))) {
             let name_text = quoted(name.text);
             let message = format!("a parent of this class has the name {name_text} already");
