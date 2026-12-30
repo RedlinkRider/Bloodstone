@@ -7,6 +7,7 @@ class Operators
 	static int NotNeeded() { return true ? 1 : 1 / false; } // ERROR: a number is divided by 0
 	static int Once() { return 1 / 0 + 1 / 0 * 2; } // ERROR: a number is divided by 0 // ERROR: a number is divided by 0
 	static int Nothing() { return -V() * ~V(); } // ERROR: a call of a `void` function has no value // ERROR: a call of a `void` function has no value
+	static int PowerBits(int a) { return a ** 2 & 1; } // ERROR: this operator needs an `int`, not a `double`
 	static void SetSum(int a) { -a = 1; } // ERROR: only a variable can be set to a value
 	static void SetOld(int a) { a++ = 1; } // ERROR: only a variable can be set to a value
 	static void Again(int a) { ++a++; } // ERROR: only a variable can be set to a value

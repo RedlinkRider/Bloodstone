@@ -764,6 +764,11 @@ impl<'all, 'text> Checker<'all, 'text> {
         } else if divides && self.constant(left).is_some() && is_0(self.constant(right)) {
             "a number is divided by 0"
         } else {
+            // QUIRK(powers-are-fractional-numbers): seen in UZDoom 5.0.4.
+            if operator == BinaryOperator::Power {
+                self.convert(left, Type::Double);
+                self.convert(right, Type::Double);
+            }
             self.meet(left, right);
             let result = match operator {
                 BinaryOperator::Equal
@@ -779,6 +784,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                     Type::Bool
                 }
                 BinaryOperator::Order => Type::Int,
+                BinaryOperator::Power => Type::Double,
                 _ if is_double => Type::Double,
                 _ => Type::Int,
             };

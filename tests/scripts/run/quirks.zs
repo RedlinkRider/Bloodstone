@@ -41,6 +41,7 @@ class Checks
 		Test.Equal(one << 33, 2);
 		Test.Equal(one << -1, -2147483648);
 		Test.Equal(ten ** 10, -2147483648);
+		Test.Equal(seven ** 2 / 2 == 24.5, 1); Test.Equal(7 ** 2 / 2 == 24.5, 1);
 		Test.Equal(ten * 1000000000, 1410065408);
 		Test.Equal(x % 2 == 0.5, 1);
 		Test.Equal(-7.5 % 2 == -1.5, 1);

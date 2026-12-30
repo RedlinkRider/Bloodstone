@@ -1,4 +1,4 @@
-use super::{divide, order, power, remainder, shift_left, shift_right, shift_right_unsigned};
+use super::{divide, order, remainder, shift_left, shift_right, shift_right_unsigned};
 
 const MIN: i32 = i32::MIN;
 
@@ -16,31 +16,6 @@ fn division_drops_the_fraction() {
     );
     assert_eq!((divide(1, 0), remainder(1, 0)), (None, None));
     assert_eq!((divide(MIN, -1), remainder(MIN, -1)), (Some(MIN), Some(0)));
-}
-
-#[test]
-fn powers_that_are_too_large_become_the_lowest_number() {
-    for (left, right, expected) in [
-        (3, 4, 81),
-        (3, 0, 1),
-        (0, 0, 1),
-        (-2, 3, -8),
-        (-2, 31, MIN),
-        (-2, 32, MIN),
-        (-2, 33, MIN),
-        (2, 31, MIN),
-        (46341, 2, MIN),
-        (10, 10, MIN),
-        (1, i32::MAX, 1),
-        (-1, i32::MAX, -1),
-        (3, -1, 0),
-        (0, -1, MIN),
-        (1, -5, 1),
-        (-1, -5, -1),
-        (-1, -4, 1),
-    ] {
-        assert_eq!(power(left, right), expected, "{left} ** {right}");
-    }
 }
 
 #[test]

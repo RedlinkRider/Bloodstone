@@ -272,10 +272,6 @@ fn run_function(
                 let result = integer::remainder(int(registers, left), int(registers, right));
                 set_int(registers, to, result.ok_or(Stop::DivisionByZero)?);
             }
-            Instruction::PowInt { to, left, right } => {
-                let (left, right) = (int(registers, left), int(registers, right));
-                set_int(registers, to, integer::power(left, right));
-            }
             Instruction::ShlInt { to, left, right } => {
                 let (left, right) = (int(registers, left), int(registers, right));
                 set_int(registers, to, integer::shift_left(left, right));

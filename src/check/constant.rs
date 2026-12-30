@@ -137,7 +137,9 @@ fn unary(operator: UnaryOperator, value: Constant) -> Constant {
 
 /// Division by 0 has no result.
 fn binary(operator: BinaryOperator, left: Constant, right: Constant) -> Option<Constant> {
-    if let (Constant::Int(left), Constant::Int(right)) = (left, right) {
+    if let (Constant::Int(left), Constant::Int(right)) = (left, right)
+        && operator != BinaryOperator::Power
+    {
         return integers(operator, left, right).map(Constant::Int);
     }
     let (left, right) = (left.double(), right.double());
@@ -178,7 +180,6 @@ const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32
         BinaryOperator::Multiply => left.wrapping_mul(right),
         BinaryOperator::Divide => return integer::divide(left, right),
         BinaryOperator::Remainder => return integer::remainder(left, right),
-        BinaryOperator::Power => integer::power(left, right),
         BinaryOperator::ShiftLeft => integer::shift_left(left, right),
         BinaryOperator::ShiftRight => integer::shift_right(left, right),
         BinaryOperator::ShiftRightUnsigned => integer::shift_right_unsigned(left, right),
@@ -186,7 +187,10 @@ const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32
         BinaryOperator::BitOr => left | right,
         BinaryOperator::BitXor => left ^ right,
         BinaryOperator::Order => integer::order(left, right),
-        BinaryOperator::Equal | BinaryOperator::Like => (left == right) as i32,
+        // A power is a `double`.
+        BinaryOperator::Equal | BinaryOperator::Like | BinaryOperator::Power => {
+            (left == right) as i32
+        }
         BinaryOperator::NotEqual => (left != right) as i32,
         BinaryOperator::Less => (left < right) as i32,
         BinaryOperator::LessEqual => (left <= right) as i32,

@@ -120,14 +120,14 @@ A `double` loses its fraction first, in the value and in the cases: `switch (1.9
 
 `2 ** 3 ** 2` is `(2 ** 3) ** 2`, which is 64. In mathematics and most languages it is 512. A sign also comes first, so `-7 ** 2` is 49, not -49.
 
-### Powers do not wrap around
+### Powers are fractional numbers
 
-Too large results of `+`, `-` and `*` wrap around, but one of `**` between two `int` becomes the lowest `int`. So does 0 with a negative exponent.
+`**` gives a `double`, also between two `int`. So `&` and the other operators for bits refuse it, a name in an `enum` cannot have it as its value, and a power that is too large for an `int` becomes the lowest one instead of wrapping around as `*` does.
 
 ```c
+7 ** 2 / 2                            // 24.5, not 24
 int ten = 10;
-ten * 1000000000                      // 1410065408
-ten ** 10                             // -2147483648
+int large = ten ** 10;                // -2147483648
 ```
 
 ### Shifts use five bits of the distance

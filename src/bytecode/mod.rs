@@ -109,11 +109,6 @@ pub(crate) enum Instruction {
         left: Register,
         right: Register,
     },
-    PowInt {
-        to: Register,
-        left: Register,
-        right: Register,
-    },
     ShlInt {
         to: Register,
         left: Register,
@@ -346,7 +341,6 @@ impl Instruction {
             | Self::MulInt { to, .. }
             | Self::DivInt { to, .. }
             | Self::RemInt { to, .. }
-            | Self::PowInt { to, .. }
             | Self::ShlInt { to, .. }
             | Self::ShrInt { to, .. }
             | Self::ShrUnsignedInt { to, .. }

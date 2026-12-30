@@ -149,7 +149,6 @@ fn calculations(to: Register, left: Register, right: Register) -> Vec<Instructio
         Instruction::MulInt { to, left, right },
         Instruction::DivInt { to, left, right },
         Instruction::RemInt { to, left, right },
-        Instruction::PowInt { to, left, right },
         Instruction::ShlInt { to, left, right },
         Instruction::ShrInt { to, left, right },
         Instruction::ShrUnsignedInt { to, left, right },
@@ -187,19 +186,18 @@ fn the_listing_shows_calculations() {
    0  a.zs:1  mul.int   r2 = r0 * r1
    1  a.zs:1  div.int   r2 = r0 / r1
    2  a.zs:1  rem.int   r2 = r0 % r1
-   3  a.zs:1  pow.int   r2 = r0 ** r1
-   4  a.zs:1  shl.int   r2 = r0 << r1
-   5  a.zs:1  shr.int   r2 = r0 >> r1
-   6  a.zs:1  shr.int   r2 = r0 >>> r1
-   7  a.zs:1  and.int   r2 = r0 & r1
-   8  a.zs:1  or.int    r2 = r0 | r1
-   9  a.zs:1  xor.int   r2 = r0 ^ r1
-  10  a.zs:1  order.int r2 = r0 <>= r1
-  11  a.zs:1  neg.int   r2 = -r0
-  12  a.zs:1  add.int   r2 = r0 - 5
-  13  a.zs:1  add.int   r2 = r0 - 2147483648
-  14  a.zs:1  not.int   r2 = ~r0
-  15  a.zs:1  return    r2
+   3  a.zs:1  shl.int   r2 = r0 << r1
+   4  a.zs:1  shr.int   r2 = r0 >> r1
+   5  a.zs:1  shr.int   r2 = r0 >>> r1
+   6  a.zs:1  and.int   r2 = r0 & r1
+   7  a.zs:1  or.int    r2 = r0 | r1
+   8  a.zs:1  xor.int   r2 = r0 ^ r1
+   9  a.zs:1  order.int r2 = r0 <>= r1
+  10  a.zs:1  neg.int   r2 = -r0
+  11  a.zs:1  add.int   r2 = r0 - 5
+  12  a.zs:1  add.int   r2 = r0 - 2147483648
+  13  a.zs:1  not.int   r2 = ~r0
+  14  a.zs:1  return    r2
 ";
     assert_eq!(text, expected);
 }
@@ -212,7 +210,7 @@ fn faulty_calculations_are_refused() {
     let faulty = [
         &calculations(R2, R0, R0)[..],
         &calculations(R0, R2, R0),
-        &calculations(R0, R0, R2)[..11],
+        &calculations(R0, R0, R2)[..10],
     ];
     for instruction in faulty.concat() {
         assert!(!is_valid(instruction), "{instruction:?}");

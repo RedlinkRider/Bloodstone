@@ -537,7 +537,6 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
         BinaryOperator::Multiply => Instruction::MulInt { to, left, right },
         BinaryOperator::Divide => Instruction::DivInt { to, left, right },
         BinaryOperator::Remainder => Instruction::RemInt { to, left, right },
-        BinaryOperator::Power => Instruction::PowInt { to, left, right },
         BinaryOperator::ShiftLeft => Instruction::ShlInt { to, left, right },
         BinaryOperator::ShiftRight => Instruction::ShrInt { to, left, right },
         BinaryOperator::ShiftRightUnsigned => Instruction::ShrUnsignedInt { to, left, right },
@@ -545,7 +544,10 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
         BinaryOperator::BitOr => Instruction::OrInt { to, left, right },
         BinaryOperator::BitXor => Instruction::XorInt { to, left, right },
         BinaryOperator::Order => Instruction::OrderInt { to, left, right },
-        BinaryOperator::Equal | BinaryOperator::Like => Instruction::EqualInt { to, left, right },
+        // The check stage makes a `double` of what is left.
+        BinaryOperator::Equal | BinaryOperator::Like | BinaryOperator::Power => {
+            Instruction::EqualInt { to, left, right }
+        }
         BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
         BinaryOperator::Less => Instruction::LessInt { to, left, right },
         BinaryOperator::LessEqual => Instruction::LessEqualInt { to, left, right },

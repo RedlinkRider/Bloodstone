@@ -82,9 +82,6 @@ impl Bytecode {
             Instruction::RemInt { to, left, right } => {
                 writeln!(out, "rem.int   r{} = r{} % r{}", to.0, left.0, right.0)
             }
-            Instruction::PowInt { to, left, right } => {
-                writeln!(out, "pow.int   r{} = r{} ** r{}", to.0, left.0, right.0)
-            }
             Instruction::ShlInt { to, left, right } => {
                 writeln!(out, "shl.int   r{} = r{} << r{}", to.0, left.0, right.0)
             }

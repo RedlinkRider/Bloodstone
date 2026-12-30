@@ -49,6 +49,10 @@ class Checks
 		Test.Equal(Pow(-2, 3), -8); Test.Equal((-2) ** 3, -8);
 		Test.Equal(Pow(9, 0), 1); Test.Equal(9 ** 0, 1);
 		Test.Equal(Pow(0, 0), 1); Test.Equal(0 ** 0, 1);
+		int three = 3; let half = three ** 1; half = 0.5; Test.Equal(half * 2, 1);
+		Test.Equal(three ** 2 / 2 == 4.5, 1); Test.Equal(3 ** 2 / 2 == 4.5, 1);
+		Test.Equal(three ** -1 > 0, 1); Test.Equal(true ** three / 2 == 0.5, 1);
+		Test.Equal(-(three ** 1) % 2, 1); Test.Equal(three ** 1 ~== 3, 1);
 		Test.Equal(Pow(3, -1), 0); Test.Equal(3 ** -1, 0);
 		Test.Equal(Pow(0, -1), -2147483647 - 1); Test.Equal(0 ** -1, -2147483647 - 1);
 		Test.Equal(Pow(-1, -3), -1); Test.Equal((-1) ** -3, -1);

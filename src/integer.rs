@@ -19,27 +19,6 @@ pub(crate) const fn remainder(left: i32, right: i32) -> Option<i32> {
     Some(left.wrapping_rem(right))
 }
 
-/// `left ** right`
-// QUIRK(powers-do-not-wrap-around): UZDoom calculates it with fractional
-// numbers. A result that is too large, also from 0 with a negative exponent, becomes the lowest number and
-// does not wrap around.
-pub(crate) const fn power(left: i32, right: i32) -> i32 {
-    if right >= 0 {
-        return match left.checked_pow(right.cast_unsigned()) {
-            Some(result) => result,
-            None => i32::MIN,
-        };
-    }
-    match left {
-        0 => i32::MIN,
-        1 => 1,
-        -1 if right % 2 == 0 => 1,
-        -1 => -1,
-        // A fraction between -1 and 1
-        _ => 0,
-    }
-}
-
 // QUIRK(shifts-use-five-bits-of-the-distance): so shifting by 33 is shifting by
 // 1. Seen in UZDoom 5.0.4.
 

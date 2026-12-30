@@ -262,7 +262,6 @@ fn numbers_are_calculated() {
         (Instruction::MulInt { to, left, right }, -14),
         (Instruction::DivInt { to, left, right }, -3),
         (Instruction::RemInt { to, left, right }, -1),
-        (Instruction::PowInt { to, left, right }, 49),
         (Instruction::ShlInt { to, left, right }, -28),
         (Instruction::ShrInt { to, left, right }, -2),
         (

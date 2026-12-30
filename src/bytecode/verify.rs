@@ -62,7 +62,6 @@ impl Bytecode {
                 | Instruction::MulInt { to, left, right }
                 | Instruction::DivInt { to, left, right }
                 | Instruction::RemInt { to, left, right }
-                | Instruction::PowInt { to, left, right }
                 | Instruction::ShlInt { to, left, right }
                 | Instruction::ShrInt { to, left, right }
                 | Instruction::ShrUnsignedInt { to, left, right }
