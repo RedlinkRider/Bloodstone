@@ -35,6 +35,8 @@ struct Scope<'all, 'text> {
     package: usize,
     /// Missing outside of the classes.
     class: Option<ClassId>,
+    /// Whether the function has an object, which is its first variable.
+    is_method: bool,
     /// The constant whose value this is.
     defined: Option<ConstantId>,
     /// The variables that can be used at this place.
@@ -60,11 +62,13 @@ pub(super) fn resolve_body<'text>(
 ) -> Body<'text> {
     let mut locals = BTreeMap::new();
     for (index, &name) in body.parameters.iter().enumerate() {
-        // QUIRK(of-two-equal-parameters-the-first-counts): seen in UZDoom 5.0.4.
+        // QUIRK(of-two-equal-parameters-the-first-counts): also counting `self`.
+        // Seen in UZDoom 5.0.4.
         locals.entry(name).or_insert(Local { index, depth: 0 });
     }
     let mut scope = Scope::new(&body.tree, body.package, index, names, errors);
     scope.class = Some(body.class);
+    scope.is_method = body.is_method;
     scope.locals = locals;
     scope.count = body.parameters.len();
     scope.block(&body.tree.block);
@@ -122,6 +126,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             names,
             package,
             class: None,
+            is_method: false,
             defined: None,
             locals: BTreeMap::new(),
             hidden: Vec::new(),
@@ -256,6 +261,9 @@ impl<'all, 'text> Scope<'all, 'text> {
                 self.set_role(called, Role::Called);
             }
             Some(&ExpressionKind::Is(_, class)) => self.set_role(class, Role::Settled),
+            Some(&ExpressionKind::Member(object, _)) if self.is_super(object) => {
+                self.set_role(object, Role::Settled);
+            }
             Some(&ExpressionKind::Member(object, _)) => {
                 if let Some(class) = self.class_named(object) {
                     self.set_role(object, Role::Settled);
@@ -291,7 +299,11 @@ impl<'all, 'text> Scope<'all, 'text> {
             (ExpressionKind::QuotedName(_), _) => {
                 self.unsupported("a name in quotes", expression.span)
             }
-            (ExpressionKind::Super, _) => self.unsupported("`super`", expression.span),
+            (ExpressionKind::Super, _) => {
+                let message = "`super` has to stand before a function, as in `Super.F()`";
+                self.errors.report(expression.span, message);
+                Meaning::Unknown
+            }
             (ExpressionKind::Is(..), _) => self.unsupported("`is`", expression.span),
             (
                 ExpressionKind::Integer { .. }
@@ -327,8 +339,10 @@ impl<'all, 'text> Scope<'all, 'text> {
         // means another one, as in `const A = A + 1;`. Seen in UZDoom 5.0.4.
         let class = self.class;
         let member = class.and_then(|it| self.index.member_except(it, id, self.defined));
-        if let Some(Member::Constant(constant)) = member {
-            return Meaning::Constant(constant);
+        match member {
+            Some(Member::Constant(constant)) => return Meaning::Constant(constant),
+            Some(Member::Field(field)) if self.is_method => return Meaning::Field(field),
+            _ => {}
         }
         let name = quoted(text);
         let message = if let Some(Member::Function(_)) = member {
@@ -336,13 +350,13 @@ impl<'all, 'text> Scope<'all, 'text> {
         } else if let Some(constant) = self.index.global_constant(self.package, id, self.defined) {
             return Meaning::Constant(constant);
         } else if matches!(member, Some(Member::Field(_))) {
-            format!("{name} belongs to an object, and a `static` function has none")
+            format!("{name} belongs to an object, and there is none here")
         } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
         } else if self.index.is_type(self.class, self.package, id) {
             format!("{name} is a type, not a value")
         } else if text.eq_ignore_ascii_case("self") {
-            "`self` is not supported yet".to_owned()
+            "there is no `self` here; only a function without `static` has it".to_owned()
         } else {
             format!("unknown name {name}")
         };
@@ -436,6 +450,7 @@ impl<'all, 'text> Scope<'all, 'text> {
     /// `object.name`, where the object can also be a class.
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
+            _ if self.is_super(object) => return self.inherited(name, role),
             (Some(&Meaning::Class(class)), Role::Called) => {
                 let id = self.names.add(name.text);
                 match self.index.member(class, id) {
@@ -458,12 +473,40 @@ impl<'all, 'text> Scope<'all, 'text> {
             }
             // The object has its own error, as a name that is no value.
             (Some(Meaning::Unknown), _) => return Meaning::Unknown,
-            (_, Role::Called) => "calling a function of an object is not supported yet".to_owned(),
             // The objects in a constant are never known.
             _ if self.defined.is_some() => {
                 "this is not known while loading, so it cannot be a constant".to_owned()
             }
+            (_, Role::Called) => return Meaning::Method,
             _ => return Meaning::Member,
+        };
+        self.errors.report(name.span, message);
+        Meaning::Unknown
+    }
+
+    fn is_super(&self, id: ExpressionId) -> bool {
+        let kind = self.tree.expressions.get(id.0).map(|it| &it.kind);
+        matches!(kind, Some(ExpressionKind::Super))
+    }
+
+    /// `super.name`, which has to be a function of a parent.
+    fn inherited(&mut self, name: Name<'text>, role: Role) -> Meaning {
+        let class = self.class.and_then(|it| self.index.classes.get(it.index()));
+        let parent = class.and_then(|it| it.parent);
+        let member = parent.zip(self.names.find(name.text));
+        let member = member.and_then(|(class, id)| self.index.member(class, id));
+        let message = match (member, role) {
+            _ if !self.is_method => {
+                "there is no `super` here; only a function without `static` has it".to_owned()
+            }
+            (Some(Member::Function(function)), Role::Called) => return Meaning::Function(function),
+            (_, Role::Called) => {
+                format!(
+                    "no parent of this class has a function {}",
+                    quoted(name.text)
+                )
+            }
+            _ => "`super` has to stand before a function, as in `Super.F()`".to_owned(),
         };
         self.errors.report(name.span, message);
         Meaning::Unknown

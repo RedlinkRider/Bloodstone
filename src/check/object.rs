@@ -6,7 +6,7 @@ use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::resolve::{Meaning, Member};
 use crate::source::Span;
-use crate::types::Type;
+use crate::types::{Field, FunctionId, Type};
 
 impl Checker<'_, '_> {
     /// Whether a value of one type can be used as another one without a cast.
@@ -101,6 +101,77 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// The object that the function belongs to.
+    pub(super) fn own_object(&mut self, span: Span) -> Option<ExpressionId> {
+        let result = self.locals.first().copied().flatten();
+        match self.add(ExpressionKind::Local(0), result, span) {
+            Found::Value(object) => Some(object),
+            _ => None,
+        }
+    }
+
+    pub(super) fn field(
+        &mut self,
+        object: Option<ExpressionId>,
+        field: Field,
+        span: Span,
+    ) -> Found {
+        let kind = object.zip(field.result);
+        let kind = kind.map(|(object, result)| (ExpressionKind::Field(object, field), result));
+        self.add_found(kind, span)
+    }
+
+    /// A function that a call names without an object, or through `super`.
+    pub(super) fn function(
+        &mut self,
+        id: FunctionId,
+        kind: &parsed::ExpressionKind<'_>,
+        span: Span,
+    ) -> Found {
+        let Some(function) = self.program.functions.get(id.index()) else {
+            return Found::Neither;
+        };
+        if !function.is_method {
+            return Found::Function(id, None);
+        }
+        let has_class = matches!(kind, parsed::ExpressionKind::Member(class, _)
+            if matches!(self.body.meanings.get(class.0), Some(Meaning::Class(_))));
+        if has_class || !self.is_method {
+            let name = quoted(function.name.text);
+            let message = format!("{name} needs an object, as it is not `static`");
+            self.errors.report(span, message);
+            return Found::Neither;
+        }
+        Found::Function(id, self.own_object(span))
+    }
+
+    /// A function that a call names behind an object.
+    pub(super) fn method(&mut self, object: parsed::ExpressionId, name: Name<'_>) -> Found {
+        let object = self.value(object);
+        let Some((object, found)) = object.and_then(|it| Some((it, self.type_of(it)?))) else {
+            return Found::Neither;
+        };
+        let member = match found {
+            Type::Object(class) => self.program.index.member_named(class, name.text),
+            _ => None,
+        };
+        let Some(Member::Function(id)) = member else {
+            let (found, name_text) = (self.described(found), quoted(name.text));
+            let message = format!("{found} has no function {name_text}");
+            self.errors.report(name.span, message);
+            return Found::Neither;
+        };
+        let function = self.program.functions.get(id.index());
+        if function.is_some_and(|it| it.is_method) {
+            return Found::Function(id, Some(object));
+        }
+        // QUIRK(an-object-before-a-constant-is-ignored): also before a `static`
+        // function. Seen in UZDoom 5.0.4.
+        let first = self.start(object);
+        self.checked.expressions.truncate(first.0);
+        Found::Function(id, None)
+    }
+
     /// A name behind an object.
     pub(super) fn member(
         &mut self,
@@ -122,10 +193,7 @@ impl Checker<'_, '_> {
         };
         let message = match self.program.index.member_named(class, name.text) {
             Some(Member::Field(field)) => {
-                let kind = field
-                    .result
-                    .map(|it| (ExpressionKind::Field(object, field), it));
-                return self.add_found(kind, span);
+                return self.field(Some(object), field, span);
             }
             Some(Member::Constant(constant)) => {
                 // QUIRK(an-object-before-a-constant-is-ignored): not even a call
@@ -154,12 +222,18 @@ impl Checker<'_, '_> {
         {
             variable = inner;
         }
-        if let Some(&Meaning::Local(local)) = self.body.meanings.get(variable.0) {
+        let meaning = self.body.meanings.get(variable.0);
+        if let Some(&Meaning::Local(local)) = meaning {
+            if local == 0 && self.is_method {
+                let message = "`self` is always the object that the function belongs to";
+                self.errors.report(self.span(id), message);
+                return None;
+            }
             // It is missing if its declaration has an error.
             let result = self.locals.get(local).copied().flatten();
             return result.map(|result| (Place::Local(local), result));
         }
-        if self.body.meanings.get(variable.0) == Some(&Meaning::Member)
+        if matches!(meaning, Some(Meaning::Member | Meaning::Field(_)))
             && let Found::Value(named) = self.found(id)
             && let Some(expression) = self.checked.expressions.get(named.0)
         {

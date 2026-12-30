@@ -86,7 +86,7 @@ impl<'all> Checker<'all, '_> {
     /// The arguments of a call in the order of the parameters, the last first.
     fn arranged(&self, id: parsed::ExpressionId, called: Found) -> Option<Vec<Waiting>> {
         let call = self.body.tree.expressions.get(id.0)?;
-        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(function)) =
+        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(function, _)) =
             (&call.kind, called)
         else {
             return None;
@@ -139,7 +139,7 @@ impl<'all> Checker<'all, '_> {
         if !self.may_add(missing, span) {
             return None;
         }
-        for (value, needed) in values.iter().zip(&function.signature.parameters) {
+        for (value, needed) in values.iter().zip(function.parameter_types()) {
             self.convert(*value, *needed);
         }
         for index in (before.len()..).take(after.len()) {
@@ -168,7 +168,7 @@ impl<'all> Checker<'all, '_> {
         span: Span,
     ) -> Option<ExpressionId> {
         let function = self.program.functions.get(id.index())?;
-        let needed = *function.signature.parameters.get(index)?;
+        let needed = *function.parameter_types().get(index)?;
         let value = index.checked_sub(function.required()).and_then(|index| {
             let defaults = self.defaults.get(id.index())?;
             *defaults.get(index)?

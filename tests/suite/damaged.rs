@@ -115,6 +115,16 @@ fn many_default_values() {
         let error = load_calls(here, last).unwrap_err();
         assert_eq!(error.to_string(), format!("{place}: {expected}"));
     }
+    // Which function it is depends on the type of the object.
+    let method = first.replace("static int", "int");
+    let load_methods = |count: usize| {
+        let calls = "a.F();\n".repeat(count);
+        let second = format!("class B {{ static void G(A a) {{\n{calls}}} }}");
+        load(&[("a.zs", &method), ("b.zs", &second)])
+    };
+    assert!(load_methods(4_000).is_ok());
+    let error = load_methods(50_000).unwrap_err();
+    assert_eq!(error.to_string(), format!("b.zs:4002: {expected}"));
     // They cannot be a constant, but memory is needed to find out.
     let constant = format!("const C = {};", vec!["A.F()"; 4_001].join(" + "));
     let error = load(&[("a.zs", &first), ("b.zs", &constant)]).unwrap_err();

@@ -293,7 +293,7 @@ Monster a = is_strong ? new("Imp") : new("Monster");   // error
 
 ### An object before a constant is ignored
 
-A constant can be read through an object, as in `imp.SIZE`. Only the class of the object matters: it can be `null`, and a call that gives it does not even run.
+A constant can be read through an object, as in `imp.SIZE`. Only the class of the object matters: it can be `null`, and a call that gives it does not even run. The same holds for an object before a `static` function, as in `Find().Count()`.
 
 ### Float is double
 
@@ -373,7 +373,7 @@ F(c: 5, a: 6, 7)                                 // 675: the 7 is for b
 
 ### Of two equal parameters the first counts
 
-A function may have two parameters of the same name. The second one cannot be reached.
+A function may have two parameters of the same name. The second one cannot be reached. In a function without `static`, `self` comes before all of them, so a parameter named `self` cannot be reached either.
 
 ```c
 static int First(int a, int a) { return a; }     // First(1, 2) is 1

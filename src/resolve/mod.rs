@@ -11,7 +11,7 @@ use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, Field, FunctionId, Signature, Type};
 use body::{resolve_body, resolve_values};
 use class::Class;
 pub(crate) use class::Member;
@@ -59,16 +59,26 @@ pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) class: ClassId,
     pub(crate) package: usize,
+    /// Starts with the object if it is a method.
     pub(crate) signature: Signature,
+    /// Those in the brackets, without the object.
     pub(crate) parameters: Vec<Name<'text>>,
     /// The values of the last parameters, which a call may leave out. They are
     /// among those of the package.
     pub(crate) defaults: Vec<Root>,
     /// Missing if the host implements the function.
     pub(crate) body: Option<Body<'text>>,
+    /// Whether it belongs to an object, as it is not `static`.
+    pub(crate) is_method: bool,
 }
 
 impl Function<'_> {
+    /// The types of the parameters in the brackets.
+    pub(crate) fn parameter_types(&self) -> &[Type] {
+        let first = usize::from(self.is_method);
+        self.signature.parameters.get(first..).unwrap_or_default()
+    }
+
     /// How many parameters have no default value. They come first.
     pub(crate) fn required(&self) -> usize {
         self.parameters.len().saturating_sub(self.defaults.len())
@@ -102,6 +112,10 @@ pub(crate) enum Meaning {
     Class(ClassId),
     /// A name behind an object, whose type tells what it means.
     Member,
+    /// The same if it is called.
+    Method,
+    /// A field of the object that the function belongs to.
+    Field(Field),
     /// A call of `new`, which creates an object of the class.
     New(ClassId),
     /// Nothing, which has been reported.
@@ -193,8 +207,9 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
                 errors.report(span, unsupported(modifier));
             }
         }
-        if !function.modifiers.has(Modifier::Static) {
-            let message = "a function without `static` is not supported yet";
+        let is_native = function.modifiers.has(Modifier::Native);
+        if is_native && !function.modifiers.has(Modifier::Static) {
+            let message = "a `native` function without `static` is not supported yet";
             errors.report(function.name.span, message);
         }
     }
@@ -205,7 +220,9 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
 struct Unresolved<'text> {
     package: usize,
     class: ClassId,
+    /// Starts with `self` if it is a method.
     parameters: Vec<NameId>,
+    is_method: bool,
     tree: tree::Body<'text>,
 }
 
@@ -227,14 +244,20 @@ impl<'text> Resolved<'text> {
             if !self.index.add_member(id, name, member, errors) {
                 continue;
             }
+            let is_method = !function.modifiers.has(Modifier::Static);
+            let mut signature = self.index.signature(&function, id, package, errors);
+            if is_method {
+                signature.parameters.insert(0, Type::Object(id));
+            }
             self.functions.push(Function {
                 name,
                 class: id,
                 package,
                 defaults: defaults(&function, errors),
-                signature: self.index.signature(&function, id, package, errors),
+                signature,
                 parameters: function.parameters.iter().map(|it| it.name).collect(),
                 body: None,
+                is_method,
             });
             // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in
             // the source of UZDoom b3a66d026a.
@@ -243,14 +266,14 @@ impl<'text> Resolved<'text> {
             if body.is_none() && !is_native {
                 errors.report(name.span, "a function needs a body unless it is `native`");
             }
-            let parameters = function.parameters.iter();
-            let parameters = parameters
-                .map(|it| self.index.names.add(it.name.text))
-                .collect();
+            let own = is_method.then_some("self").into_iter();
+            let parameters = own.chain(function.parameters.iter().map(|it| it.name.text));
+            let parameters = parameters.map(|it| self.index.names.add(it)).collect();
             bodies.push(body.map(|tree| Unresolved {
                 package,
                 class: id,
                 parameters,
+                is_method,
                 tree,
             }));
         }

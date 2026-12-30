@@ -35,6 +35,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<B
             let body = function.body.as_ref()?;
             let checker = Checker {
                 defaults: &defaults,
+                is_method: function.is_method,
                 ..Checker::new(program, &constants, body, &mut added, errors)
             };
             Some(checker.body(&function.signature))
@@ -48,8 +49,8 @@ enum Found {
     Value(ExpressionId),
     /// A call of a `void` function.
     Nothing(ExpressionId),
-    /// The function that a call names.
-    Function(FunctionId),
+    /// The function that a call names, and the object that it belongs to.
+    Function(FunctionId, Option<ExpressionId>),
     /// A name that is only part of a call, or something reported already.
     Neither,
 }
@@ -76,6 +77,8 @@ struct Checker<'all, 'text> {
     locals: Vec<Option<Type>>,
     /// How many of them are parameters.
     parameters: usize,
+    /// Whether the first of them is `self`.
+    is_method: bool,
     /// What became of the parts of the expression that is checked now.
     found: Vec<Found>,
     /// The first of those parts.
@@ -106,6 +109,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             body,
             locals: Vec::new(),
             parameters: 0,
+            is_method: false,
             found: Vec::new(),
             first: parsed::ExpressionId(0),
             left_out: Vec::new(),
@@ -609,7 +613,14 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
                 _ => Found::Neither,
             },
-            (_, Meaning::Function(id)) => Found::Function(id),
+            (kind, Meaning::Function(id)) => self.function(id, kind, span),
+            (&parsed::ExpressionKind::Member(object, name), Meaning::Method) => {
+                self.method(object, name)
+            }
+            (_, Meaning::Field(field)) => {
+                let object = self.own_object(span);
+                self.field(object, field, span)
+            }
             (_, Meaning::Constant(constant)) => self.named_constant(constant, span),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Member) => {
                 self.member(object, name, span)
@@ -622,7 +633,9 @@ impl<'all, 'text> Checker<'all, 'text> {
             }
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
-                    (_, Found::Function(function)) => self.call(function, arguments, span),
+                    (_, Found::Function(function, object)) => {
+                        self.call(function, object, arguments, span)
+                    }
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
                     _ => Found::Neither,
                 }
@@ -716,13 +729,22 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    fn call(&mut self, id: FunctionId, arguments: &[Argument<'_>], span: Span) -> Found {
+    fn call(
+        &mut self,
+        id: FunctionId,
+        object: Option<ExpressionId>,
+        arguments: &[Argument<'_>],
+        span: Span,
+    ) -> Found {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
-        let Some(values) = self.arguments(id, function, arguments, span) else {
+        let Some(mut values) = self.arguments(id, function, arguments, span) else {
             return Found::Neither;
         };
+        if let Some(object) = object {
+            values.insert(0, object);
+        }
         // QUIRK(of-several-results-a-value-is-the-first): seen in UZDoom 5.0.4.
         let result = function.signature.results.first().copied();
         self.add(ExpressionKind::Call(id, values), result, span)

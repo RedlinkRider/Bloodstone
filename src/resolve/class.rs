@@ -27,7 +27,7 @@ pub(super) struct Class {
     pub(super) name: Arc<str>,
     pub(super) package: usize,
     /// Missing only for the class above all others.
-    parent: Option<ClassId>,
+    pub(super) parent: Option<ClassId>,
     /// Whether it cannot be a parent.
     is_final: bool,
     /// Whether it has no objects of its own.
@@ -259,15 +259,7 @@ impl Index {
 
     /// What a name means in a class. The nearest one that has it counts.
     pub(super) fn member(&self, class: ClassId, name: NameId) -> Option<Member> {
-        let mut lineage = self.lineage(class);
-        let mut member = lineage.find_map(|it| it.members.get(&name).copied())?;
-        if let Member::Field(field) = &mut member {
-            // What is left are the parents of the class that has the field.
-            let above: usize = lineage.map(|it| it.fields).sum();
-            let above = u16::try_from(above).unwrap_or(u16::MAX);
-            field.index = field.index.saturating_add(above);
-        }
-        Some(member)
+        self.member_except(class, name, None)
     }
 
     /// The same for the text of a name.
@@ -282,8 +274,18 @@ impl Index {
         name: NameId,
         defined: Option<ConstantId>,
     ) -> Option<Member> {
-        let mut found = self.lineage(class).filter_map(|it| it.members.get(&name));
         let defined = defined.map(Member::Constant);
-        found.find(|it| Some(**it) != defined).copied()
+        let mut lineage = self.lineage(class);
+        let mut member = lineage.find_map(|it| {
+            let member = it.members.get(&name).copied();
+            member.filter(|it| Some(*it) != defined)
+        })?;
+        if let Member::Field(field) = &mut member {
+            // What is left are the parents of the class that has the field.
+            let above: usize = lineage.map(|it| it.fields).sum();
+            let above = u16::try_from(above).unwrap_or(u16::MAX);
+            field.index = field.index.saturating_add(above);
+        }
+        Some(member)
     }
 }

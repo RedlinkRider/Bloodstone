@@ -23,7 +23,7 @@ class Parent
 	Missing Other; // ERROR: unknown type `Missing`
 	private int Secret; // ERROR: `private` is not supported yet
 
-	static int Object() { return Health; } // ERROR: `Health` belongs to an object, and a `static` function has none
+	static int Object() { return Health; } // ERROR: `Health` belongs to an object, and there is none here
 }
 
 class Child : Parent
@@ -35,7 +35,7 @@ class Child : Parent
 	int Function;
 	int Closed;
 
-	static int Hidden() { return Closed.Any(); } // ERROR: `Closed` belongs to an object, and a `static` function has none
+	static int Hidden() { return Closed.Any(); } // ERROR: `Closed` belongs to an object, and there is none here
 	static int Field() { return Function(); } // ERROR: unknown function `Function`
 	static int OfParent() { return Parent.Health; } // ERROR: `Health` belongs to an object, not to the class
 }
