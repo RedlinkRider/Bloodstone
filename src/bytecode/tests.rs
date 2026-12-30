@@ -655,3 +655,65 @@ fn faulty_tables_of_virtual_functions_are_refused() {
     bytecode.classes[0].virtuals = Arc::new(vec![id(1), id(3)]);
     assert!(bytecode.verify().is_err(), "no such function");
 }
+
+/// `T.One` calls the virtual function `called` with its arguments from `first` on.
+fn with_virtual(called: usize, first: Register) -> Bytecode {
+    let call = Instruction::CallVirtual {
+        function: id(called),
+        slot: 0,
+        first,
+    };
+    let mut bytecode = program(3, &[call, Instruction::ReturnValue { from: R1 }]);
+    let mut empty = function("Bite", 2, true, None);
+    empty.is_abstract = true;
+    bytecode.functions.push(empty);
+    bytecode.classes[0].virtuals = Arc::new(vec![id(1)]);
+    bytecode
+}
+
+#[test]
+fn the_listing_shows_virtual_functions() {
+    let bytecode = with_virtual(3, R1);
+    let list = |index: usize| {
+        let mut text = String::new();
+        let function = &bytecode.functions[index];
+        bytecode
+            .list(function, &Sources::default(), &mut text)
+            .unwrap();
+        text
+    };
+    let calling = list(2);
+    assert!(
+        calling.contains("virtual   r1 = T.Bite(r1, r2)\n"),
+        "{calling}"
+    );
+    let empty = list(3);
+    assert!(
+        empty.starts_with("abstract int T.Bite(int r0, int r1)\n"),
+        "{empty}"
+    );
+}
+
+#[test]
+fn faulty_virtual_functions_are_refused() {
+    assert!(with_virtual(3, R1).verify().is_ok());
+    assert!(with_virtual(1, R1).verify().is_ok());
+    assert!(with_virtual(1, R2).verify().is_err(), "no such register");
+    assert!(with_virtual(4, R0).verify().is_err(), "no such function");
+
+    for instruction in [
+        Instruction::Call {
+            function: id(3),
+            first: R1,
+        },
+        Instruction::CallNative {
+            function: id(3),
+            first: R1,
+        },
+    ] {
+        let mut direct = with_virtual(3, R1);
+        let code = direct.functions[2].code.as_mut().unwrap();
+        code.instructions[0] = instruction;
+        assert!(direct.verify().is_err(), "nothing to run: {instruction:?}");
+    }
+}

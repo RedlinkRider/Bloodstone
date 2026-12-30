@@ -138,6 +138,9 @@ impl Bytecode {
                     let called = self.function(function).filter(|it| it.code.is_some());
                     fits(called, first, code.registers)
                 }
+                Instruction::CallVirtual {
+                    function, first, ..
+                } => fits(self.function(function), first, code.registers),
                 Instruction::CallNative { function, first } => {
                     let called = self.function(function).filter(|it| it.is_native());
                     fits(called, first, code.registers)

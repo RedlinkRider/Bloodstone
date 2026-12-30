@@ -1,7 +1,7 @@
 //! Objects: where they fit, and their members.
 
 use super::tree::{ExpressionId, ExpressionKind, Place};
-use super::{Checker, Found, NO_NUMBER};
+use super::{Called, Checker, Found, NO_NUMBER};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::resolve::{Meaning, Member};
@@ -131,11 +131,13 @@ impl Checker<'_, '_> {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
+        let mut called = Called {
+            function: id,
+            object: None,
+            is_virtual: false,
+        };
         if !function.is_method {
-            return Found::Function(id, None);
-        }
-        if function.slot.is_some() {
-            return self.virtual_call(span);
+            return Found::Function(called);
         }
         let has_class = matches!(kind, parsed::ExpressionKind::Member(class, _)
             if matches!(self.body.meanings.get(class.0), Some(Meaning::Class(_))));
@@ -145,13 +147,17 @@ impl Checker<'_, '_> {
             self.errors.report(span, message);
             return Found::Neither;
         }
-        Found::Function(id, self.own_object(span))
-    }
-
-    fn virtual_call(&mut self, span: Span) -> Found {
-        let message = "a call of a `virtual` function is not supported yet";
-        self.errors.report(span, message);
-        Found::Neither
+        // Through `super`, it is always the one of the parent.
+        called.is_virtual =
+            matches!(kind, parsed::ExpressionKind::Name(_)) && function.slot.is_some();
+        if function.is_abstract() && !called.is_virtual {
+            let name = quoted(function.name.text);
+            let message = format!("{name} is `abstract`, so the parent has nothing to run");
+            self.errors.report(span, message);
+            return Found::Neither;
+        }
+        called.object = self.own_object(span);
+        Found::Function(called)
     }
 
     /// A function that a call names behind an object.
@@ -171,17 +177,20 @@ impl Checker<'_, '_> {
             return Found::Neither;
         };
         let function = self.program.functions.get(id.index());
-        if function.is_some_and(|it| it.slot.is_some()) {
-            return self.virtual_call(name.span);
-        }
+        let mut called = Called {
+            function: id,
+            object: Some(object),
+            is_virtual: function.is_some_and(|it| it.slot.is_some()),
+        };
         if function.is_some_and(|it| it.is_method) {
-            return Found::Function(id, Some(object));
+            return Found::Function(called);
         }
         // QUIRK(an-object-before-a-constant-is-ignored): also before a `static`
         // function. Seen in UZDoom 5.0.4.
         let first = self.start(object);
         self.checked.expressions.truncate(first.0);
-        Found::Function(id, None)
+        called.object = None;
+        Found::Function(called)
     }
 
     /// A name behind an object.

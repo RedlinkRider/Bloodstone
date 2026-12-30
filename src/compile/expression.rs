@@ -81,7 +81,8 @@ impl Compiler<'_> {
             _ => {}
         }
         match *kind {
-            ExpressionKind::Call(_, ref arguments) => {
+            ExpressionKind::Call(_, ref arguments)
+            | ExpressionKind::CallVirtual(_, ref arguments) => {
                 for argument in arguments {
                     self.set_use(*argument, Use::Argument);
                 }
@@ -401,7 +402,10 @@ impl Compiler<'_> {
                 return Ok(place);
             }
             ExpressionKind::Call(function, ref arguments) => {
-                return self.call(function, arguments, span);
+                return self.call(function, arguments, false, span);
+            }
+            ExpressionKind::CallVirtual(function, ref arguments) => {
+                return self.call(function, arguments, true, span);
             }
             // Both always have labels.
             ExpressionKind::Logical(..) | ExpressionKind::Conditional(..) => return self.take(),
@@ -556,6 +560,7 @@ impl Compiler<'_> {
         &mut self,
         function: FunctionId,
         arguments: &[ExpressionId],
+        is_virtual: bool,
         span: Span,
     ) -> Compiled<Register> {
         if let Some(first) = arguments.first() {
@@ -572,10 +577,17 @@ impl Compiler<'_> {
             return Err(TooManyRegisters);
         }
         self.code.registers = self.code.registers.max(end);
-        let instruction = if called.is_some_and(|it| it.body.is_none()) {
-            Instruction::CallNative { function, first }
-        } else {
-            Instruction::Call { function, first }
+        let slot = called.and_then(|it| it.slot).filter(|_| is_virtual);
+        let instruction = match slot {
+            Some(slot) => Instruction::CallVirtual {
+                function,
+                slot,
+                first,
+            },
+            None if called.is_some_and(|it| it.body.is_none()) => {
+                Instruction::CallNative { function, first }
+            }
+            None => Instruction::Call { function, first },
         };
         self.add(instruction, span);
         Ok(first)

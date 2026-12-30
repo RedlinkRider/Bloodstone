@@ -49,10 +49,19 @@ enum Found {
     Value(ExpressionId),
     /// A call of a `void` function.
     Nothing(ExpressionId),
-    /// The function that a call names, and the object that it belongs to.
-    Function(FunctionId, Option<ExpressionId>),
+    Function(Called),
     /// A name that is only part of a call, or something reported already.
     Neither,
+}
+
+/// The function that a call names.
+#[derive(Clone, Copy)]
+struct Called {
+    function: FunctionId,
+    /// The object that it belongs to.
+    object: Option<ExpressionId>,
+    /// Whether the class of the object decides which function runs.
+    is_virtual: bool,
 }
 
 /// What a `break` can leave.
@@ -401,7 +410,9 @@ impl<'all, 'text> Checker<'all, 'text> {
     ) -> Option<(Root, &'all [Type])> {
         let call = self.evaluated(value)?;
         let kind = self.checked.expressions.get(call.id.0).map(|it| &it.kind);
-        let Some(&ExpressionKind::Call(function, _)) = kind else {
+        let Some(&(ExpressionKind::Call(function, _) | ExpressionKind::CallVirtual(function, _))) =
+            kind
+        else {
             let message = "only a call of a function can set several variables";
             self.errors.report(self.span(value.id), message);
             return None;
@@ -633,9 +644,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             }
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
-                    (_, Found::Function(function, object)) => {
-                        self.call(function, object, arguments, span)
-                    }
+                    (_, Found::Function(called)) => self.call(called, arguments, span),
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
                     _ => Found::Neither,
                 }
@@ -729,25 +738,25 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    fn call(
-        &mut self,
-        id: FunctionId,
-        object: Option<ExpressionId>,
-        arguments: &[Argument<'_>],
-        span: Span,
-    ) -> Found {
+    fn call(&mut self, called: Called, arguments: &[Argument<'_>], span: Span) -> Found {
+        let id = called.function;
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
         let Some(mut values) = self.arguments(id, function, arguments, span) else {
             return Found::Neither;
         };
-        if let Some(object) = object {
+        if let Some(object) = called.object {
             values.insert(0, object);
         }
+        let kind = if called.is_virtual {
+            ExpressionKind::CallVirtual(id, values)
+        } else {
+            ExpressionKind::Call(id, values)
+        };
         // QUIRK(of-several-results-a-value-is-the-first): seen in UZDoom 5.0.4.
         let result = function.signature.results.first().copied();
-        self.add(ExpressionKind::Call(id, values), result, span)
+        self.add(kind, result, span)
     }
 
     /// Checks a type that is called like a function, such as `int(1.5)`.

@@ -268,6 +268,24 @@ fn a_field_of_null_is_an_error_at_its_place() {
     assert_eq!(lines.collect::<Vec<_>>(), [5, 12, 6, 8]);
 }
 
+/// Seen in UZDoom 5.0.4: the arguments are found first.
+#[test]
+fn a_virtual_function_of_null_is_an_error_at_its_place() {
+    let program = program(
+        "virtual int F(int a) { return a; }\n\
+         static int Divide(int a) { return 1 / a; }\n\
+         static int First(int a) { T none; return none.F(\nDivide(a)); }",
+    );
+    let first = program.function::<(i32,), i32>("T", "First").unwrap();
+    let mut session = started(&program, Limits::default());
+
+    let error = session.call(&first, (1,), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::NullObject);
+    assert_eq!((error.trace().len(), error.trace()[0].line()), (1, 5));
+    let error = session.call(&first, (0,), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::DivisionByZero);
+}
+
 #[test]
 fn an_endless_loop_ends_at_the_limit() {
     let program = program("static void F() { for (;;) ; }");

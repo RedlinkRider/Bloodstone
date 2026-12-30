@@ -391,6 +391,13 @@ pub(crate) enum Instruction {
         function: FunctionId,
         first: Register,
     },
+    /// The same for the function that the class of the first argument has at the
+    /// place `slot`, such as `function`. Ends the call if that is `null`.
+    CallVirtual {
+        function: FunctionId,
+        slot: u16,
+        first: Register,
+    },
     /// The same for a function that the host implements.
     CallNative {
         function: FunctionId,

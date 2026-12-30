@@ -5,7 +5,7 @@ use super::natives::{Call, Run};
 use super::objects::Objects;
 use super::program::Program;
 use super::session::CallError;
-use crate::bytecode::{Class, Code, Instruction, MAX_REGISTERS, Register};
+use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
 use crate::integer;
 use crate::types::{ClassId, FunctionId};
@@ -194,6 +194,11 @@ impl Machine {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
                 }
+                Step::CallVirtual(slot, first) => {
+                    let base = frame.base + usize::from(first.0);
+                    let function = self.virtual_function(bytecode, slot, base)?;
+                    self.enter(function, base)?;
+                }
                 Step::CallNative(function, first) => {
                     let base = frame.base + usize::from(first.0);
                     self.call_native(linked, function, base, host)?;
@@ -204,6 +209,21 @@ impl Machine {
             }
         }
         Ok(())
+    }
+
+    /// The function that the object at `base` has at a place of its class.
+    fn virtual_function(
+        &self,
+        bytecode: &Bytecode,
+        slot: u16,
+        base: usize,
+    ) -> Result<FunctionId, Stop> {
+        let object = self.registers.get(base).ok_or(Stop::Broken)?;
+        let object = int_from_bits(*object).cast_unsigned();
+        let class = self.shared.objects.class(object)?;
+        let class = bytecode.classes.get(class.index()).ok_or(Stop::Broken)?;
+        let function = class.virtuals.get(usize::from(slot));
+        function.copied().ok_or(Stop::Broken)
     }
 
     /// Creates an object and puts its number at `place`.
@@ -257,6 +277,7 @@ impl Machine {
 enum Step {
     New(ClassId, Register),
     Call(FunctionId, Register),
+    CallVirtual(u16, Register),
     CallNative(FunctionId, Register),
     Return,
 }
@@ -544,6 +565,9 @@ fn run_function(
                 *next = cases.target(int(registers, value)) as usize;
             }
             Instruction::Call { function, first } => return Ok(Step::Call(function, first)),
+            Instruction::CallVirtual { slot, first, .. } => {
+                return Ok(Step::CallVirtual(slot, first));
+            }
             Instruction::CallNative { function, first } => {
                 return Ok(Step::CallNative(function, first));
             }

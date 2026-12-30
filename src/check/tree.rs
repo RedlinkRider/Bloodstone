@@ -183,6 +183,9 @@ pub(crate) enum ExpressionKind {
     Owner(ExpressionId),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
+    /// The same for a virtual function, with the object as the first argument.
+    /// Its class can have another function in this place.
+    CallVirtual(FunctionId, Vec<ExpressionId>),
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),

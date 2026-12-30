@@ -147,10 +147,12 @@ impl Checker<'_, '_> {
                 | ExpressionKind::Conditional(first, ..)
                 | ExpressionKind::Assign(_, first)
                 | ExpressionKind::Change(_, _, first) => *first,
-                ExpressionKind::Call(_, arguments) => match arguments.first() {
-                    Some(first) => *first,
-                    None => break,
-                },
+                ExpressionKind::Call(_, arguments) | ExpressionKind::CallVirtual(_, arguments) => {
+                    match arguments.first() {
+                        Some(first) => *first,
+                        None => break,
+                    }
+                }
                 _ => break,
             };
         }

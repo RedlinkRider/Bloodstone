@@ -17,7 +17,6 @@ pub(super) struct Objects {
 
 #[derive(Debug)]
 struct Object {
-    #[expect(dead_code, reason = "casts come later")]
     class: ClassId,
     fields: Box<[u64]>,
 }
@@ -56,6 +55,13 @@ impl Objects {
         });
         self.bytes += bytes;
         Ok(number)
+    }
+
+    pub(super) fn class(&self, object: u32) -> Result<ClassId, Stop> {
+        match self.places.get(object as usize) {
+            Some(found) if object != 0 => Ok(found.class),
+            _ => Err(missing(object)),
+        }
     }
 
     pub(super) fn field(&self, object: u32, field: u16) -> Result<u64, Stop> {

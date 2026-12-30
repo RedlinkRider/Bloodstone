@@ -16,17 +16,13 @@ impl Bytecode {
         sources: &Sources,
         out: &mut impl Write,
     ) -> fmt::Result {
-        let native = if function.code.is_none() {
-            "native "
-        } else {
-            ""
+        let word = match &function.code {
+            Some(_) => "",
+            None if function.is_abstract => "abstract ",
+            None => "native ",
         };
         let result = self.result_names(&function.signature);
-        write!(
-            out,
-            "{native}{result} {}.{}(",
-            function.class, function.name
-        )?;
+        write!(out, "{word}{result} {}.{}(", function.class, function.name)?;
         for (index, parameter) in function.signature.parameters.iter().enumerate() {
             let separator = if index == 0 { "" } else { ", " };
             write!(out, "{separator}{} r{index}", self.type_name(*parameter))?;
@@ -271,6 +267,12 @@ impl Bytecode {
             }
             Instruction::Call { function, first } => {
                 write!(out, "call      ")?;
+                self.call(function, first.0, out)
+            }
+            Instruction::CallVirtual {
+                function, first, ..
+            } => {
+                write!(out, "virtual   ")?;
                 self.call(function, first.0, out)
             }
             Instruction::CallNative { function, first } => {

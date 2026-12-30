@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use super::constant::Constant;
 use super::tree::ExpressionId;
-use super::{Checker, Found, wrong_count};
+use super::{Called, Checker, Found, wrong_count};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, Argument};
 use crate::resolve::Function;
@@ -86,7 +86,7 @@ impl<'all> Checker<'all, '_> {
     /// The arguments of a call in the order of the parameters, the last first.
     fn arranged(&self, id: parsed::ExpressionId, called: Found) -> Option<Vec<Waiting>> {
         let call = self.body.tree.expressions.get(id.0)?;
-        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(function, _)) =
+        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(Called { function, .. })) =
             (&call.kind, called)
         else {
             return None;
