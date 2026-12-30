@@ -22,8 +22,9 @@ pub(crate) enum TokenKind<'text> {
         value: i32,
         unsigned: bool,
     },
-    /// A literal that is not supported yet, for which an error was reported.
-    Unsupported,
+    /// What is not supported yet or no part of the language. An error was
+    /// reported for it.
+    Unreadable,
 }
 
 /// A version of the ZScript language: major, minor and revision.

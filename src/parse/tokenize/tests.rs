@@ -1,6 +1,6 @@
-use super::super::token::{Keyword, Sign, TokenKind, Version};
 use super::Tokenizer;
 use crate::error::Errors;
+use crate::parse::token::{Keyword, Sign, TokenKind, Version};
 use crate::source::Sources;
 
 /// The kinds of all tokens in `text`, and the messages reported.
@@ -149,7 +149,7 @@ fn unsupported_literals_are_reported_once_and_kept() {
     ] {
         let (kinds, messages) = read(text);
 
-        assert_eq!(kinds, [TokenKind::Unsupported], "{text}");
+        assert_eq!(kinds, [TokenKind::Unreadable], "{text}");
         assert_eq!(messages.len(), 1, "{text}");
         assert!(messages[0].ends_with("not supported yet"), "{text}");
     }

@@ -8,7 +8,6 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 - [ ] Read the parser of `zscript_parser`, and note which parts suit Bloodstone. The tokenizer is done.
 - [ ] Read only what the first running script needs: a class with one static function, integer parameters, a sum and `return`.
-- [ ] Go on after a faulty declaration where that is sensible.
 - [ ] Read the words in `States` blocks, which follow other rules: sprite frames such as `[\]` are no words of the language.
 - [ ] Limit nesting, and test with damaged scripts that nothing panics or hangs.
 - [ ] Load included files through the host, by name, never from the disk directly.

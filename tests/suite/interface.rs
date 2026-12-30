@@ -25,7 +25,7 @@ fn errors_of_all_packages_come_in_their_order() {
 
 #[test]
 fn a_script_without_mistakes_is_refused_as_unsupported() {
-    let error = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap_err();
+    let error = load(&[("rules.zs", "class Rules {}")]).unwrap_err();
 
     assert_eq!(
         error.to_string(),

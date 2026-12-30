@@ -1,7 +1,7 @@
 //! Loading: the only place where all stages meet.
 
 use crate::error::{Errors, LoadError};
-use crate::parse::Tokenizer;
+use crate::parse::parse;
 use crate::source::Sources;
 
 /// The script of one mod, or of the game itself.
@@ -27,8 +27,9 @@ pub struct Program(());
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now.** Only the first step is built: it splits
-    /// a script into words and signs, and reports what is wrong with them.
+    /// **This always fails for now.** Only the first stage is built: it
+    /// reads classes and the declarations of functions, and reports what is wrong
+    /// with them or not supported yet.
     ///
     /// # Errors
     ///
@@ -37,9 +38,9 @@ impl Program {
     /// ```
     /// use bloodstone::{Package, Program};
     ///
-    /// let error = Program::load(&[Package::new("rules.zs", "class Rules\n{ $ }")]).unwrap_err();
+    /// let error = Program::load(&[Package::new("rules.zs", "class Rules\n{ int }")]).unwrap_err();
     ///
-    /// assert_eq!(error.to_string(), "rules.zs:2: unexpected character `$`");
+    /// assert_eq!(error.to_string(), "rules.zs:2: expected the name of the function, found `}`");
     /// ```
     pub fn load(packages: &[Package<'_>]) -> Result<Self, LoadError> {
         let mut sources = Sources::default();
@@ -50,7 +51,7 @@ impl Program {
                 errors.report(empty.unwrap_or_default(), "the script is too large");
                 break;
             };
-            Tokenizer::new(package.text, whole.start, &mut errors).for_each(drop);
+            let _tree = parse(package.text, whole.start, &mut errors);
         }
         errors.finish(&sources)?;
 

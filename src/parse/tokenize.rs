@@ -41,6 +41,19 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
         (taken, Span { start, end })
     }
 
+    /// Reports an error found while reading the tokens.
+    pub(super) fn report(&mut self, span: Span, message: &str) {
+        self.errors.report(span, message);
+    }
+
+    /// Where the text ends, once all tokens are taken.
+    pub(super) const fn end(&self) -> Span {
+        Span {
+            start: self.position,
+            end: self.position,
+        }
+    }
+
     fn skip_spaces_and_comments(&mut self) {
         loop {
             let rest = self.rest;
@@ -64,10 +77,13 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
     }
 
     fn unsupported(&mut self, length: usize, what: &str) -> Token<'text> {
+        self.unreadable(length, &format!("{what} is not supported yet"))
+    }
+
+    fn unreadable(&mut self, length: usize, message: &str) -> Token<'text> {
         let (_, span) = self.take(length);
-        self.errors
-            .report(span, format!("{what} is not supported yet"));
-        let kind = TokenKind::Unsupported;
+        self.errors.report(span, message);
+        let kind = TokenKind::Unreadable;
         Token { kind, span }
     }
 
@@ -111,40 +127,36 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
         Token { kind, span }
     }
 
-    /// Reads what is neither a word nor a number. Reports it and gives nothing
-    /// if it is no part of the language.
-    fn sign(&mut self) -> Option<Token<'text>> {
+    /// Reads what is neither a word nor a number.
+    fn sign(&mut self) -> Token<'text> {
         let text = self.rest;
         if text.starts_with('"') {
             if let Some(length) = text_length(text) {
-                return Some(self.unsupported(length, "text"));
+                return self.unsupported(length, "text");
             }
             // What follows may be meant as text, so more errors would mislead.
-            let (_, span) = self.take(text.len());
-            self.errors.report(span, "this text is never closed");
-            return None;
+            return self.unreadable(text.len(), "this text is never closed");
         }
         if let Some(name) = text.strip_prefix('\'')
             && let Some(length) = name.find(['\'', '\n'])
             && name.as_bytes().get(length) == Some(&b'\'')
         {
-            return Some(self.unsupported(length + 2, "a name in quotes"));
+            return self.unsupported(length + 2, "a name in quotes");
         }
         if text
             .get(..INCLUDE.len())
             .is_some_and(|it| it.eq_ignore_ascii_case(INCLUDE))
         {
-            return Some(self.unsupported(INCLUDE.len(), "`#include`"));
+            return self.unsupported(INCLUDE.len(), "`#include`");
         }
         if let Some((sign, length)) = Sign::at_start(text) {
             let (_, span) = self.take(length);
             let kind = TokenKind::Sign(sign);
-            return Some(Token { kind, span });
+            return Token { kind, span };
         }
-        let (character, span) = self.take(text.chars().next().map_or(0, char::len_utf8));
-        let message = format!("unexpected character {}", quoted(character));
-        self.errors.report(span, message);
-        None
+        let length = text.chars().next().map_or(0, char::len_utf8);
+        let character = quoted(text.get(..length).unwrap_or_default());
+        self.unreadable(length, &format!("unexpected character {character}"))
     }
 }
 
@@ -152,18 +164,13 @@ impl<'text> Iterator for Tokenizer<'text, '_> {
     type Item = Token<'text>;
 
     fn next(&mut self) -> Option<Token<'text>> {
-        loop {
-            self.skip_spaces_and_comments();
-            let mut bytes = self.rest.bytes();
-            let token = match (bytes.next()?, bytes.next()) {
-                (b'a'..=b'z' | b'A'..=b'Z' | b'_', _) => Some(self.word()),
-                (b'0'..=b'9', _) | (b'.', Some(b'0'..=b'9')) => Some(self.number()),
-                _ => self.sign(),
-            };
-            if token.is_some() {
-                return token;
-            }
-        }
+        self.skip_spaces_and_comments();
+        let mut bytes = self.rest.bytes();
+        Some(match (bytes.next()?, bytes.next()) {
+            (b'a'..=b'z' | b'A'..=b'Z' | b'_', _) => self.word(),
+            (b'0'..=b'9', _) | (b'.', Some(b'0'..=b'9')) => self.number(),
+            _ => self.sign(),
+        })
     }
 }
 
