@@ -4,7 +4,8 @@ class Imp : Monster { override int Rage() { return 2; } }
 
 class Stubborn
 {
-	int Left, Calls;
+	int Left, Calls, Health;
+	Stubborn Target;
 	override void OnDestroy() { Calls++; if (Left-- > 0) Destroy(); }
 }
 
@@ -97,6 +98,14 @@ class Checks
 		Stubborn stubborn = new("Stubborn");
 		stubborn.Left = 3; stubborn.Destroy();
 		Test.Equal(stubborn.Calls, 4);
+		Stubborn holder = new("Stubborn");
+		holder.Target = new("Stubborn");
+		Stubborn target = holder.Target;
+		target.Destroy();
+		Test.Equal(holder.Target == null, 1);
+		Test.Equal(target == null, 0);
+		Test.Equal(target.Health, 0);
+		Test.Equal((holder.Target = target) == null, 0);
 		Test.Equal(made is "", 0);
 		Test.Equal(made is "None", 0);
 	}

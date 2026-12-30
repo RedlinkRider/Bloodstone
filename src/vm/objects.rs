@@ -25,6 +25,10 @@ struct Object {
 /// administration of the memory.
 const OBJECT_BYTES: usize = size_of::<Object>() + 16;
 
+/// The place of `bDestroyed`, the only field of the class `Object`, which is above
+/// all others.
+const IS_DESTROYED: usize = 0;
+
 impl Objects {
     pub(super) const fn bytes(&self) -> usize {
         self.bytes
@@ -68,6 +72,18 @@ impl Objects {
         let object_found = self.places.get(object as usize);
         let value = object_found.and_then(|it| it.fields.get(usize::from(field)));
         value.copied().ok_or_else(|| missing(object))
+    }
+
+    /// The object in a field, or 0 if it is destroyed.
+    // QUIRK(only-fields-forget-a-destroyed-object): seen in UZDoom 5.0.4.
+    pub(super) fn object_field(&self, object: u32, field: u16) -> Result<u64, Stop> {
+        let value = self.field(object, field)?;
+        // A script can only have the numbers of objects, which are small.
+        let place = usize::try_from(value).unwrap_or(0);
+        let fields = self.places.get(place).map(|it| &it.fields);
+        // For `null` there is none.
+        let is_destroyed = fields.and_then(|it| it.get(IS_DESTROYED)) != Some(&0);
+        Ok(if is_destroyed { 0 } else { value })
     }
 
     pub(super) fn set_field(&mut self, object: u32, field: u16, value: u64) -> Result<(), Stop> {

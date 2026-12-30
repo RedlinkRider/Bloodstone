@@ -254,6 +254,9 @@ impl Bytecode {
             Instruction::LoadField { to, object, field } => {
                 writeln!(out, "load      r{} = r{}[{field}]", to.0, object.0)
             }
+            Instruction::LoadObject { to, object, field } => {
+                writeln!(out, "load.obj  r{} = r{}[{field}]", to.0, object.0)
+            }
             Instruction::StoreField {
                 object,
                 field,

@@ -609,6 +609,7 @@ fn with_objects(to: Register, object: Register, class: usize) -> Vec<Instruction
         },
         Instruction::IsClass { to, object, class },
         Instruction::Cast { to, object, class },
+        Instruction::LoadObject { to, object, field },
     ]
 }
 
@@ -633,6 +634,7 @@ fn the_listing_shows_objects() {
             "store     r2[300] = r1",
             "is        r1 = r2 is Monster",
             "cast      r1 = Monster(r2)",
+            "load.obj  r1 = r2[300]",
             "new       r2 = a missing class",
         ]
     );
@@ -644,7 +646,7 @@ fn faulty_instructions_for_objects_are_refused() {
         let back = Instruction::ReturnValue { from: R0 };
         program(2, &[code[index], back]).verify().is_ok()
     };
-    for index in 0..6 {
+    for index in 0..7 {
         assert!(verified(with_objects(R0, R1, 0), index));
         assert!(!verified(with_objects(R0, R2, 0), index));
         assert!(index == 0 || !verified(with_objects(R2, R1, 0), index));

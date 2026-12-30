@@ -106,7 +106,8 @@ impl Bytecode {
                     exists(to) && exists(object) && class.index() < self.classes.len()
                 }
                 // Whether the object has the field is asked while running.
-                Instruction::LoadField { to, object, .. } => exists(to) && exists(object),
+                Instruction::LoadField { to, object, .. }
+                | Instruction::LoadObject { to, object, .. } => exists(to) && exists(object),
                 Instruction::StoreField { object, from, .. } => exists(object) && exists(from),
                 Instruction::Jump { target } => leads(target),
                 Instruction::Switch { value, index } => {

@@ -521,6 +521,12 @@ fn run_function(
                 let value = shared.objects.field(uint(registers, object), field)?;
                 set(registers, to, value);
             }
+            Instruction::LoadObject { to, object, field } => {
+                let value = shared
+                    .objects
+                    .object_field(uint(registers, object), field)?;
+                set(registers, to, value);
+            }
             Instruction::StoreField {
                 object,
                 field,

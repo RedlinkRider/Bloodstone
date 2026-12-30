@@ -342,8 +342,15 @@ pub(crate) enum Instruction {
         object: Register,
         class: ClassId,
     },
-    // These two end the call if `object` is `null`.
+    // These three end the call if `object` is `null`.
     LoadField {
+        to: Register,
+        object: Register,
+        field: u16,
+    },
+    /// The same for a field with an object. One that is destroyed counts as
+    /// `null`.
+    LoadObject {
         to: Register,
         object: Register,
         field: u16,
@@ -487,6 +494,7 @@ impl Instruction {
             | Self::IsClass { to, .. }
             | Self::Cast { to, .. }
             | Self::LoadField { to, .. }
+            | Self::LoadObject { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }

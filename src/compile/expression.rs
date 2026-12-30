@@ -294,7 +294,12 @@ impl Compiler<'_> {
                 };
                 let to = self.take()?;
                 let (object, field) = (from, field.index);
-                (to, Instruction::LoadField { to, object, field })
+                let instruction = if expression.result.is_some_and(Type::is_object) {
+                    Instruction::LoadObject { to, object, field }
+                } else {
+                    Instruction::LoadField { to, object, field }
+                };
+                (to, instruction)
             }
             ExpressionKind::Assign(Place::Field { object, field, .. }, value) => {
                 return self.set_field(id, object, field, self.place(value), span);

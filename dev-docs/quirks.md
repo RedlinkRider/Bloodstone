@@ -340,6 +340,19 @@ stubborn.Left = 3; stubborn.Destroy();
 stubborn.Calls                        // 4
 ```
 
+### Only fields forget a destroyed object
+
+A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.
+
+```c
+Monster monster = holder.Target;
+monster.Destroy();
+holder.Target == null                 // true
+monster == null                       // false
+monster.Health                        // works
+(holder.Target = monster) == null     // false: this is the value, not the field
+```
+
 ### Final does not prevent an override
 
 A `final` function can still be replaced with `override`. A `final` class cannot have children, though.
