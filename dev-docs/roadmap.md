@@ -6,7 +6,7 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions.
 
-- [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
+- [ ] **Plain functions.** All operators, conversions, control flow, several results.
 
 ## Then
 

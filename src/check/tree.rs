@@ -21,6 +21,9 @@ pub(crate) enum Statement {
     /// An expression whose value is not used.
     Evaluate(Root),
     Block(Vec<Statement>),
+    /// A new variable. They come in the order of their numbers. Without a
+    /// value it starts as 0.
+    Local(Span, Option<Root>),
 }
 
 /// An expression that is not a part of another one.
@@ -39,13 +42,6 @@ pub(crate) struct ExpressionId(pub(crate) usize);
 pub(crate) struct Expression {
     pub(crate) kind: ExpressionKind,
     /// Missing for a call of a `void` function.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "it chooses the instruction once there are more types"
-        )
-    )]
     pub(crate) result: Option<Type>,
     pub(crate) span: Span,
 }
@@ -53,9 +49,11 @@ pub(crate) struct Expression {
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum ExpressionKind {
     Integer(i32),
-    /// A parameter of the function, counted from 0.
-    Parameter(usize),
+    /// A variable, counted from 0, the parameters first.
+    Local(usize),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
+    /// Sets a variable, and has the value that it was set to.
+    Assign(usize, ExpressionId),
 }

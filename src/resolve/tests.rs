@@ -45,8 +45,8 @@ fn the_names_in_rules_are_found() {
         meanings(&resolved, 1),
         [
             Meaning::Function(hurt),
-            Meaning::Parameter(0),
-            Meaning::Parameter(1),
+            Meaning::Local(0),
+            Meaning::Local(1),
             Meaning::Value,
             Meaning::Value,
         ]
@@ -83,11 +83,11 @@ fn names_may_repeat() {
         meanings(&resolved, 0),
         [
             Meaning::Function(FunctionId::new(0)),
-            Meaning::Parameter(0),
+            Meaning::Local(0),
             Meaning::Value
         ]
     );
-    assert_eq!(meanings(&resolved, 1), [Meaning::Parameter(0)]);
+    assert_eq!(meanings(&resolved, 1), [Meaning::Local(0)]);
 }
 
 #[test]

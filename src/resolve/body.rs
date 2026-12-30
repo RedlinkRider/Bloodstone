@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use super::{Body, Meaning, Resolved, Unresolved};
+use super::{Body, Index, Meaning, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
-use crate::names::NameId;
+use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Block, ExpressionId, ExpressionKind, Name, Root, Statement};
 use crate::source::Span;
 use crate::types::ClassId;
@@ -18,59 +18,108 @@ enum Role {
     Settled,
 }
 
+/// A name that stands for a variable.
+#[derive(Clone, Copy)]
+struct Local {
+    index: usize,
+    /// How many blocks its declaration stands in; 0 for a parameter.
+    depth: usize,
+}
+
 struct Scope<'all, 'text> {
-    program: &'all Resolved<'text>,
+    index: &'all Index,
+    names: &'all mut Names,
     class: ClassId,
-    parameters: BTreeMap<NameId, usize>,
+    /// The variables that can be used at this place.
+    locals: BTreeMap<NameId, Local>,
+    /// What each name of an open block stood for before it.
+    hidden: Vec<(NameId, Option<Local>)>,
+    /// How many variables were declared so far.
+    count: usize,
+    /// How many blocks are open.
+    depth: usize,
     tree: &'all tree::Body<'text>,
     roles: Vec<Role>,
     meanings: Vec<Meaning>,
     errors: &'all mut Errors,
 }
 
-impl<'text> Resolved<'text> {
-    pub(super) fn body(&self, body: Unresolved<'text>, errors: &mut Errors) -> Body<'text> {
-        let mut parameters = BTreeMap::new();
-        for (index, &name) in body.parameters.iter().enumerate() {
-            // QUIRK: of two parameters with the same name, the first counts.
-            // Seen in UZDoom 5.0.4.
-            parameters.entry(name).or_insert(index);
-        }
-        let count = body.tree.expressions.len();
-        let mut scope = Scope {
-            program: self,
-            class: body.class,
-            parameters,
-            tree: &body.tree,
-            roles: vec![Role::Value; count],
-            meanings: vec![Meaning::Unknown; count],
-            errors,
-        };
-        scope.block(&body.tree.block);
-        let meanings = scope.meanings;
-        Body {
-            tree: body.tree,
-            meanings,
-        }
+pub(super) fn resolve_body<'text>(
+    body: Unresolved<'text>,
+    index: &Index,
+    names: &mut Names,
+    errors: &mut Errors,
+) -> Body<'text> {
+    let mut locals = BTreeMap::new();
+    for (index, &name) in body.parameters.iter().enumerate() {
+        // QUIRK: of two parameters with the same name, the first counts.
+        // Seen in UZDoom 5.0.4.
+        locals.entry(name).or_insert(Local { index, depth: 0 });
+    }
+    let expressions = body.tree.expressions.len();
+    let mut scope = Scope {
+        index,
+        names,
+        class: body.class,
+        locals,
+        hidden: Vec::new(),
+        count: body.parameters.len(),
+        depth: 0,
+        tree: &body.tree,
+        roles: vec![Role::Value; expressions],
+        meanings: vec![Meaning::Unknown; expressions],
+        errors,
+    };
+    scope.block(&body.tree.block);
+    let meanings = scope.meanings;
+    Body {
+        tree: body.tree,
+        meanings,
     }
 }
 
 impl<'text> Scope<'_, 'text> {
     fn block(&mut self, block: &Block<'_>) {
+        let hidden = self.hidden.len();
+        self.depth += 1;
         for statement in &block.statements {
             match statement {
                 Statement::Block(block) => self.block(block),
                 Statement::Locals(locals) => {
-                    let message = "a local variable is not supported yet";
                     for local in locals {
-                        self.errors.report(local.name.span, message);
+                        // The value comes first: in `int x = x;` it is
+                        // another `x`.
                         local.value.into_iter().for_each(|it| self.root(it));
+                        self.declare(local.name);
                     }
                 }
                 Statement::Return(_, None) => {}
                 Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }
         }
+        self.depth -= 1;
+        for (name, before) in self.hidden.drain(hidden..).rev() {
+            match before {
+                Some(local) => self.locals.insert(name, local),
+                None => self.locals.remove(&name),
+            };
+        }
+    }
+
+    /// Adds a variable to the block that is open. It hides a variable of the
+    /// same name outside of it, also a parameter.
+    fn declare(&mut self, name: Name<'_>) {
+        let id = self.names.add(name.text);
+        let local = Local {
+            index: self.count,
+            depth: self.depth,
+        };
+        self.count += 1;
+        let before = self.locals.insert(id, local);
+        if before.is_some_and(|it| it.depth == self.depth) {
+            already_exists("variable", name, self.errors);
+        }
+        self.hidden.push((id, before));
     }
 
     fn root(&mut self, root: Root) {
@@ -118,27 +167,26 @@ impl<'text> Scope<'_, 'text> {
                 }
                 Meaning::Value
             }
-            (ExpressionKind::Assign(target, _), _) => {
-                let target = tree.expressions.get(target.0);
-                let span = target.map(|it| it.span).unwrap_or_default();
-                let message = "setting a variable is not supported yet";
-                self.errors.report(span, message);
-                Meaning::Unknown
-            }
-            (ExpressionKind::Integer { .. } | ExpressionKind::Binary(..), _) => Meaning::Value,
+            (
+                ExpressionKind::Integer { .. }
+                | ExpressionKind::Binary(..)
+                | ExpressionKind::Assign(..),
+                _,
+            ) => Meaning::Value,
         };
         self.set_meaning(id, meaning);
     }
 
     /// A name that stands for a value.
     fn value(&mut self, text: &str, span: Span) -> Meaning {
-        if let Some(parameter) = self.parameter(text) {
-            return Meaning::Parameter(parameter);
+        let id = self.names.add(text);
+        if let Some(local) = self.locals.get(&id) {
+            return Meaning::Local(local.index);
         }
         let name = quoted(text);
-        let message = if self.program.index.find_function(self.class, text).is_some() {
+        let message = if self.index.function(self.class, id).is_some() {
             format!("{name} is a function, not a value")
-        } else if self.program.index.find_class(text).is_some() {
+        } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
         } else {
             format!("unknown name {name}")
@@ -147,13 +195,14 @@ impl<'text> Scope<'_, 'text> {
         Meaning::Unknown
     }
 
-    /// A name that is called. It never means a parameter: UZDoom 5.0.4 calls
-    /// the function `F` even where a parameter has the same name.
+    /// A name that is called. It never means a variable: UZDoom 5.0.4 calls
+    /// the function `F` even where a variable has the same name.
     fn function(&mut self, text: &str, span: Span) -> Meaning {
-        if let Some(function) = self.program.index.find_function(self.class, text) {
+        let id = self.names.add(text);
+        if let Some(function) = self.index.function(self.class, id) {
             return Meaning::Function(function);
         }
-        let message = if self.program.index.find_class(text).is_some() {
+        let message = if self.index.class(id).is_some() {
             "a cast to a class is not supported yet".to_owned()
         } else {
             format!("unknown function {}", quoted(text))
@@ -166,7 +215,8 @@ impl<'text> Scope<'_, 'text> {
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
             (Some(&Meaning::Class(class)), Role::Called) => {
-                match self.program.index.find_function(class, name.text) {
+                let id = self.names.add(name.text);
+                match self.index.function(class, id) {
                     Some(function) => return Meaning::Function(function),
                     None => format!("this class has no function {}", quoted(name.text)),
                 }
@@ -179,20 +229,16 @@ impl<'text> Scope<'_, 'text> {
         Meaning::Unknown
     }
 
-    fn parameter(&self, text: &str) -> Option<usize> {
-        let name = self.program.index.names.find(text)?;
-        self.parameters.get(&name).copied()
-    }
-
-    /// The class that an expression names. A parameter or a function of the
+    /// The class that an expression names. A variable or a function of the
     /// same class hides a class of that name, as in UZDoom 5.0.4.
-    fn class_named(&self, id: ExpressionId) -> Option<ClassId> {
+    fn class_named(&mut self, id: ExpressionId) -> Option<ClassId> {
         let ExpressionKind::Name(text) = self.tree.expressions.get(id.0)?.kind else {
             return None;
         };
-        let is_hidden = self.parameter(text).is_some()
-            || self.program.index.find_function(self.class, text).is_some();
-        self.program.index.find_class(text).filter(|_| !is_hidden)
+        let name = self.names.add(text);
+        let is_hidden =
+            self.locals.contains_key(&name) || self.index.function(self.class, name).is_some();
+        self.index.class(name).filter(|_| !is_hidden)
     }
 
     /// Whether an expression is a name, alone or behind a dot.

@@ -2,8 +2,8 @@
 //! Doom source ports, for Rust programs.
 //!
 //! Bloodstone understands only a small part of the language so far: classes
-//! with `static` functions that add, subtract and call each other. They can
-//! also call functions that the game offers as [`Natives`].
+//! with `static` functions that have variables, add, subtract and call each
+//! other. They can also call functions that the game offers as [`Natives`].
 //!
 //! ```
 //! use bloodstone::{Limits, Natives, Package, Program, Session};

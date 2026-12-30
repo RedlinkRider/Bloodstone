@@ -10,6 +10,7 @@ use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Name, Tree, TypeName};
 use crate::types::{ClassId, FunctionId, Signature, Type};
+use body::resolve_body;
 
 /// All classes and functions, in the order of the packages and their text.
 #[derive(Debug, Default)]
@@ -53,8 +54,9 @@ pub(crate) struct Body<'text> {
 pub(crate) enum Meaning {
     /// Nothing by name: it is a number, a sum or the result of a call.
     Value,
-    /// A parameter, counted from 0.
-    Parameter(usize),
+    /// A variable of the function. They are counted from 0 in the order of the
+    /// text, the parameters first.
+    Local(usize),
     /// The function that a call names. It is not a value.
     Function(FunctionId),
     /// The class before the name of a function. It is not a value.
@@ -72,10 +74,12 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     for class in trees.into_iter().flat_map(|tree| tree.classes) {
         resolved.declare_class(class, &mut bodies, errors);
     }
+    let mut names = std::mem::take(&mut resolved.index.names);
     let resolved_bodies: Vec<_> = bodies
         .into_iter()
-        .map(|body| body.map(|body| resolved.body(body, errors)))
+        .map(|body| body.map(|body| resolve_body(body, &resolved.index, &mut names, errors)))
         .collect();
+    resolved.index.names = names;
     for (function, body) in resolved.functions.iter_mut().zip(resolved_bodies) {
         function.body = body;
     }
@@ -162,12 +166,19 @@ impl Index {
     }
 
     pub(crate) fn find_class(&self, name: &str) -> Option<ClassId> {
-        self.class_ids.get(&self.names.find(name)?).copied()
+        self.class(self.names.find(name)?)
+    }
+
+    fn class(&self, name: NameId) -> Option<ClassId> {
+        self.class_ids.get(&name).copied()
     }
 
     pub(crate) fn find_function(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        let class = self.classes.get(class.0)?;
-        class.functions.get(&self.names.find(name)?).copied()
+        self.function(class, self.names.find(name)?)
+    }
+
+    fn function(&self, class: ClassId, name: NameId) -> Option<FunctionId> {
+        self.classes.get(class.0)?.functions.get(&name).copied()
     }
 }
 

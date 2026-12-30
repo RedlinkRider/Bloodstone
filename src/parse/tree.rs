@@ -80,10 +80,6 @@ pub(crate) enum Statement<'text> {
 #[derive(Debug)]
 pub(crate) struct Local<'text> {
     /// Missing for `let`, which takes the type of the value.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "it matters once variables are compiled")
-    )]
     pub(crate) type_name: Option<TypeName>,
     pub(crate) name: Name<'text>,
     pub(crate) value: Option<Root>,

@@ -86,6 +86,23 @@ pub(crate) enum Instruction {
     },
 }
 
+impl Instruction {
+    /// The register that the instruction sets and does nothing else with. A
+    /// call has none, as its register also holds arguments.
+    pub(crate) const fn target(&mut self) -> Option<&mut Register> {
+        match self {
+            Self::LoadInt { to, .. }
+            | Self::Move { to, .. }
+            | Self::AddInt { to, .. }
+            | Self::SubInt { to, .. } => Some(to),
+            Self::Call { .. }
+            | Self::CallNative { .. }
+            | Self::Return
+            | Self::ReturnValue { .. } => None,
+        }
+    }
+}
+
 impl Bytecode {
     pub(crate) fn function(&self, id: FunctionId) -> Option<&Function> {
         self.functions.get(id.index())

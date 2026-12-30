@@ -60,8 +60,8 @@ void Rules.Attack(int r0, int r1)
 #[test]
 fn arguments_stand_in_a_row() {
     let expected = [
-        "move r2 = r0",
         "load.int r3 = 1",
+        "move r2 = r0",
         "call r2 = T.G(r2, r3)",
         "return r2",
     ];
@@ -76,8 +76,8 @@ fn values_wait_behind_the_parameters_and_make_room() {
         "sub.int r2 = r0 - r2",
         "load.int r3 = 1",
         "add.int r3 = r3 + r0",
-        "move r4 = r1",
         "load.int r5 = 2",
+        "move r4 = r1",
         "call r4 = T.G(r4, r5)",
         "call r3 = T.G(r3, r4)",
         "add.int r2 = r2 + r3",
@@ -97,6 +97,33 @@ fn each_statement_starts_with_free_registers() {
         "return r2",
     ];
     assert_eq!(instructions("1; b; return Zero() - 7;"), expected);
+}
+
+#[test]
+fn variables_keep_a_register_until_their_block_ends() {
+    let body = "{ int c = a + b; c = c - b; } int d; int e = d; e = Zero(); return e;";
+    let expected = [
+        "add.int r2 = r0 + r1",
+        "sub.int r2 = r2 - r1",
+        "load.int r2 = 0",
+        "move r3 = r2",
+        "call r4 = T.Zero()",
+        "move r3 = r4",
+        "return r3",
+    ];
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
+fn an_assignment_whose_value_is_used_keeps_it() {
+    let expected = [
+        "add.int r2 = r0 + r1",
+        "move r1 = r2",
+        "move r0 = r2",
+        "return r0",
+    ];
+    // The last one could be left out, but not the first.
+    assert_eq!(instructions("a = b = a + b; return a;"), expected);
 }
 
 #[test]

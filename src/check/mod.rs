@@ -7,7 +7,7 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use parsed::Block;
+use parsed::{Block, TypeName};
 use tree::{Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
@@ -22,6 +22,13 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<B
                 program,
                 signature: &function.signature,
                 body,
+                locals: function
+                    .signature
+                    .parameters
+                    .iter()
+                    .copied()
+                    .map(Some)
+                    .collect(),
                 found: vec![Found::Neither; body.tree.expressions.len()],
                 checked: Body::default(),
                 errors,
@@ -45,6 +52,8 @@ struct Checker<'all, 'text> {
     program: &'all Resolved<'text>,
     signature: &'all Signature,
     body: &'all resolve::Body<'text>,
+    /// The types of the variables so far. One is missing after an error.
+    locals: Vec<Option<Type>>,
     /// One entry for each expression of the syntax tree.
     found: Vec<Found>,
     checked: Body,
@@ -98,8 +107,44 @@ impl Checker<'_, '_> {
     }
 
     fn block(&mut self, block: &Block<'_>) -> Vec<Statement> {
-        let statements = block.statements.iter();
-        statements.filter_map(|it| self.statement(it)).collect()
+        let mut checked = Vec::new();
+        for statement in &block.statements {
+            if let parsed::Statement::Locals(locals) = statement {
+                checked.extend(locals.iter().filter_map(|it| self.local(it)));
+            } else {
+                checked.extend(self.statement(statement));
+            }
+        }
+        checked
+    }
+
+    /// Checks a new variable. What is missing has been reported.
+    fn local(&mut self, local: &parsed::Local<'_>) -> Option<Statement> {
+        let span = local.name.span;
+        let value = local.value.map(|root| {
+            let first = self.expressions(root);
+            let id = self.value(root.id)?;
+            Some(Root { id, first })
+        });
+        let declared = match (local.type_name, value) {
+            (Some(TypeName::Int), _) => Some(Type::Int),
+            (Some(TypeName::Void), _) => {
+                self.errors.report(span, "a variable cannot be `void`");
+                None
+            }
+            (None, Some(value)) => value.and_then(|it| self.type_of(it.id)),
+            (None, None) => {
+                let message = "`let` needs a value, which tells the type of the variable";
+                self.errors.report(span, message);
+                None
+            }
+        };
+        self.locals.push(declared);
+        declared?;
+        match value {
+            None => Some(Statement::Local(span, None)),
+            Some(value) => Some(Statement::Local(span, Some(value?))),
+        }
     }
 
     /// Checks a statement. What is missing has been reported.
@@ -162,10 +207,10 @@ impl Checker<'_, '_> {
             (parsed::ExpressionKind::Integer { value, .. }, _) => {
                 self.add(ExpressionKind::Integer(*value), Some(Type::Int), span)
             }
-            (_, Meaning::Parameter(index)) => {
-                let result = self.signature.parameters.get(index).copied();
-                self.add(ExpressionKind::Parameter(index), result, span)
-            }
+            (_, Meaning::Local(index)) => match self.locals.get(index) {
+                Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
+                _ => Found::Neither,
+            },
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match self.body.meanings.get(called.0) {
                     Some(&Meaning::Function(function)) => self.call(function, arguments, span),
@@ -181,10 +226,12 @@ impl Checker<'_, '_> {
                     _ => Found::Neither,
                 }
             }
+            (parsed::ExpressionKind::Assign(target, value), _) => {
+                self.assign(*target, *value, span)
+            }
             (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
                 Found::Neither
             }
-            (parsed::ExpressionKind::Assign(_, value), _) => self.found(*value),
         }
     }
 
@@ -207,6 +254,32 @@ impl Checker<'_, '_> {
         };
         let result = function.signature.result;
         self.add(ExpressionKind::Call(id, values), result, span)
+    }
+
+    fn assign(
+        &mut self,
+        target: parsed::ExpressionId,
+        value: parsed::ExpressionId,
+        span: Span,
+    ) -> Found {
+        let value = self.value(value);
+        let Some(&Meaning::Local(local)) = self.body.meanings.get(target.0) else {
+            if !matches!(self.found(target), Found::Neither) {
+                let message = "only a variable can be set to a value";
+                self.errors.report(self.span(target), message);
+            }
+            return Found::Neither;
+        };
+        match (self.locals.get(local), value) {
+            (Some(&Some(result)), Some(value)) => {
+                self.add(ExpressionKind::Assign(local, value), Some(result), span)
+            }
+            _ => Found::Neither,
+        }
+    }
+
+    fn type_of(&self, id: ExpressionId) -> Option<Type> {
+        self.checked.expressions.get(id.0)?.result
     }
 
     fn add(&mut self, kind: ExpressionKind, result: Option<Type>, span: Span) -> Found {

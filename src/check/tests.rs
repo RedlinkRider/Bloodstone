@@ -32,14 +32,14 @@ fn only_values_and_calls_remain_with_their_types() {
     let difference =
         ExpressionKind::Binary(BinaryOperator::Subtract, ExpressionId(0), ExpressionId(1));
     let expected = [
-        (&ExpressionKind::Parameter(1), Some(Type::Int)),
+        (&ExpressionKind::Local(1), Some(Type::Int)),
         (&ExpressionKind::Integer(1), Some(Type::Int)),
         (&difference, Some(Type::Int)),
         (
             &ExpressionKind::Call(FunctionId::new(0), vec![ExpressionId(2)]),
             None,
         ),
-        (&ExpressionKind::Parameter(0), Some(Type::Int)),
+        (&ExpressionKind::Local(0), Some(Type::Int)),
     ];
     assert_eq!(found.collect::<Vec<_>>(), expected);
     // Both the difference and the call are placed where they start.
