@@ -47,6 +47,7 @@ pub(crate) fn compile(
     let index = &program.index;
     let classes = index.classes().map(|id| Class {
         name: index.class_name(id),
+        parent: index.parent(id),
         fields: index.field_count(id),
         virtuals: index.virtuals(id),
     });

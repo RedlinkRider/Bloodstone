@@ -51,6 +51,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
     ];
     let class = Class {
         name: "Monster".into(),
+        parent: None,
         fields: 2,
         virtuals: Arc::default(),
     };
@@ -606,6 +607,8 @@ fn with_objects(to: Register, object: Register, class: usize) -> Vec<Instruction
             field,
             from: to,
         },
+        Instruction::IsClass { to, object, class },
+        Instruction::Cast { to, object, class },
     ]
 }
 
@@ -628,6 +631,8 @@ fn the_listing_shows_objects() {
             "load      r1 = r2[300]",
             "to.float  r1 = r2",
             "store     r2[300] = r1",
+            "is        r1 = r2 is Monster",
+            "cast      r1 = Monster(r2)",
             "new       r2 = a missing class",
         ]
     );
@@ -639,12 +644,32 @@ fn faulty_instructions_for_objects_are_refused() {
         let back = Instruction::ReturnValue { from: R0 };
         program(2, &[code[index], back]).verify().is_ok()
     };
-    for index in 0..4 {
+    for index in 0..6 {
         assert!(verified(with_objects(R0, R1, 0), index));
         assert!(!verified(with_objects(R0, R2, 0), index));
         assert!(index == 0 || !verified(with_objects(R2, R1, 0), index));
     }
     assert!(!verified(with_objects(R0, R1, 1), 0));
+    assert!(!verified(with_objects(R0, R1, 1), 4));
+    assert!(!verified(with_objects(R0, R1, 1), 5));
+}
+
+#[test]
+fn faulty_parents_are_refused() {
+    let verified = |parents: [Option<usize>; 2]| {
+        let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
+        let classes = parents.map(|it| Class {
+            name: "Imp".into(),
+            parent: it.map(ClassId::new),
+            fields: 0,
+            virtuals: Arc::default(),
+        });
+        bytecode.classes = classes.into();
+        bytecode.verify().is_ok()
+    };
+    assert!(verified([Some(1), None]));
+    assert!(!verified([Some(2), None]), "no such class");
+    assert!(!verified([Some(1), Some(0)]), "its own parent");
 }
 
 #[test]

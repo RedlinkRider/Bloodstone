@@ -59,6 +59,7 @@ fn class(name: &str, fields: usize) -> Class {
     let name = name.into();
     Class {
         name,
+        parent: None,
         fields,
         virtuals: Arc::default(),
     }

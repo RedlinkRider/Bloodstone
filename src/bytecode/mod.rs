@@ -3,6 +3,7 @@
 mod listing;
 mod verify;
 
+use std::iter::successors;
 use std::sync::Arc;
 
 use crate::error::shortened;
@@ -24,6 +25,7 @@ pub(crate) struct Bytecode {
 #[derive(Debug)]
 pub(crate) struct Class {
     pub(crate) name: Arc<str>,
+    pub(crate) parent: Option<ClassId>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
     /// The virtual functions of its objects, each at its place.
@@ -326,6 +328,22 @@ pub(crate) enum Instruction {
         to: Register,
         class: ClassId,
     },
+    /// Sets `to` to 1 if the object is one of the class or of one below it,
+    /// otherwise to 0, also for `null`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
+    IsClass {
+        to: Register,
+        object: Register,
+        class: ClassId,
+    },
+    /// Sets `to` to the object if it is one of the class or of one below it,
+    /// otherwise to `null`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
+    Cast {
+        to: Register,
+        object: Register,
+        class: ClassId,
+    },
     // These two end the call if `object` is `null`.
     LoadField {
         to: Register,
@@ -468,6 +486,8 @@ impl Instruction {
             | Self::DoubleToUint { to, .. }
             | Self::DoubleToFloat { to, .. }
             | Self::New { to, .. }
+            | Self::IsClass { to, .. }
+            | Self::Cast { to, .. }
             | Self::LoadField { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
@@ -494,6 +514,16 @@ impl Instruction {
 impl Bytecode {
     pub(crate) fn function(&self, id: FunctionId) -> Option<&Function> {
         self.functions.get(id.index())
+    }
+
+    /// Whether a class is another one or has it above it.
+    pub(crate) fn is_kind_of(&self, class: ClassId, other: ClassId) -> bool {
+        self.lineage(class).any(|it| it == other)
+    }
+
+    /// A class, its parent, and so on up to the first.
+    fn lineage(&self, class: ClassId) -> impl Iterator<Item = ClassId> {
+        successors(Some(class), |it| self.classes.get(it.index())?.parent)
     }
 
     /// The type as scripts write it, fit for a message.

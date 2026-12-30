@@ -257,7 +257,7 @@ impl Index {
         successors(get(class), move |it| get(it.parent?))
     }
 
-    pub(super) fn parent(&self, class: ClassId) -> Option<ClassId> {
+    pub(crate) fn parent(&self, class: ClassId) -> Option<ClassId> {
         self.classes.get(class.index())?.parent
     }
 

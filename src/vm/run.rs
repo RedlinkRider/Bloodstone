@@ -190,6 +190,21 @@ impl Machine {
                     let class_found = bytecode.classes.get(class.index());
                     self.create(class, class_found.ok_or(Stop::Broken)?, place)?;
                 }
+                Step::IsClass(object, class, to) => {
+                    let base = frame.base;
+                    let (from, to) = (usize::from(object.0), usize::from(to.0));
+                    let is_so = self.is_class(bytecode, base + from, class)?;
+                    let place = self.registers.get_mut(base + to);
+                    *place.ok_or(Stop::Broken)? = is_so.into();
+                }
+                Step::Cast(object, class, to) => {
+                    let base = frame.base;
+                    let (from, to) = (base + usize::from(object.0), base + usize::from(to.0));
+                    let is_so = self.is_class(bytecode, from, class)?;
+                    let object = self.registers.get(from).copied();
+                    let place = self.registers.get_mut(to).ok_or(Stop::Broken)?;
+                    *place = object.filter(|_| is_so).unwrap_or(0);
+                }
                 Step::Call(function, first) => {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
@@ -209,6 +224,18 @@ impl Machine {
             }
         }
         Ok(())
+    }
+
+    /// Whether there is an object at `place` that is one of the class or of one
+    /// below it.
+    fn is_class(&self, bytecode: &Bytecode, place: usize, class: ClassId) -> Result<bool, Stop> {
+        let object = self.registers.get(place).ok_or(Stop::Broken)?;
+        let object = int_from_bits(*object).cast_unsigned();
+        if object == 0 {
+            return Ok(false);
+        }
+        let found = self.shared.objects.class(object)?;
+        Ok(bytecode.is_kind_of(found, class))
     }
 
     /// The function that the object at `base` has at a place of its class.
@@ -276,6 +303,10 @@ impl Machine {
 /// What the machine does between the instructions of a function.
 enum Step {
     New(ClassId, Register),
+    /// Whether an object is one of the class, with the register for the answer.
+    IsClass(Register, ClassId, Register),
+    /// The same, but the object itself or `null` is the answer.
+    Cast(Register, ClassId, Register),
     Call(FunctionId, Register),
     CallVirtual(u16, Register),
     CallNative(FunctionId, Register),
@@ -480,6 +511,12 @@ fn run_function(
                 set_double(registers, to, value.into());
             }
             Instruction::New { to, class } => return Ok(Step::New(class, to)),
+            Instruction::IsClass { to, object, class } => {
+                return Ok(Step::IsClass(object, class, to));
+            }
+            Instruction::Cast { to, object, class } => {
+                return Ok(Step::Cast(object, class, to));
+            }
             Instruction::LoadField { to, object, field } => {
                 let value = shared.objects.field(uint(registers, object), field)?;
                 set(registers, to, value);

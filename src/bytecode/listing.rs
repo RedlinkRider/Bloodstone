@@ -5,7 +5,7 @@ use std::fmt::{self, Write};
 use super::{Bytecode, Code, Function, Instruction};
 use crate::error::shown_place;
 use crate::source::Sources;
-use crate::types::FunctionId;
+use crate::types::{FunctionId, Type};
 
 impl Bytecode {
     /// Writes one function with its instructions, or `native` if it has none.
@@ -240,9 +240,16 @@ impl Bytecode {
                 writeln!(out, "to.float  r{} = r{}", to.0, from.0)
             }
             Instruction::New { to, class } => {
-                let class = self.classes.get(class.index());
-                let name = class.map_or("a missing class", |it| &it.name);
-                writeln!(out, "new       r{} = {name}", to.0)
+                let class = self.type_name(Type::Object(class));
+                writeln!(out, "new       r{} = {class}", to.0)
+            }
+            Instruction::IsClass { to, object, class } => {
+                let class = self.type_name(Type::Object(class));
+                writeln!(out, "is        r{} = r{} is {class}", to.0, object.0)
+            }
+            Instruction::Cast { to, object, class } => {
+                let class = self.type_name(Type::Object(class));
+                writeln!(out, "cast      r{} = {class}(r{})", to.0, object.0)
             }
             Instruction::LoadField { to, object, field } => {
                 writeln!(out, "load      r{} = r{}[{field}]", to.0, object.0)

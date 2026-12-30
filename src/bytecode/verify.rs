@@ -2,7 +2,7 @@
 //! bytecode. A failure is a fault in Bloodstone, never in a script.
 
 use super::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register, call_width};
-use crate::types::{FunctionId, Signature};
+use crate::types::{ClassId, FunctionId, Signature};
 
 impl Bytecode {
     /// Checks that every register, class and function exists, that calls and returns
@@ -14,6 +14,18 @@ impl Bytecode {
         for id in self.classes.iter().flat_map(|it| it.virtuals.iter()) {
             if self.function(*id).is_none() {
                 return Err((*id, "a class has a function that does not exist"));
+            }
+        }
+        let count = self.classes.len();
+        for id in (0..count).map(ClassId::new) {
+            // With one more than there are, a row that leads back to its start
+            // is noticed.
+            let row = self.lineage(id).take(count + 1);
+            let (length, highest) = row.fold((0, 0), |(length, highest), it| {
+                (length + 1, highest.max(it.index()))
+            });
+            if length > count || highest >= count {
+                return Err((FunctionId::new(0), "a class has a wrong parent"));
             }
         }
         for (index, function) in self.functions.iter().enumerate() {
@@ -89,6 +101,10 @@ impl Bytecode {
                     exists(to) && exists(left) && exists(right)
                 }
                 Instruction::New { to, class } => exists(to) && class.index() < self.classes.len(),
+                Instruction::IsClass { to, object, class }
+                | Instruction::Cast { to, object, class } => {
+                    exists(to) && exists(object) && class.index() < self.classes.len()
+                }
                 // Whether the object has the field is asked while running.
                 Instruction::LoadField { to, object, .. } => exists(to) && exists(object),
                 Instruction::StoreField { object, from, .. } => exists(object) && exists(from),
