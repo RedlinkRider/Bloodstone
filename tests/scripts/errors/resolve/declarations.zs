@@ -10,7 +10,7 @@ class First
 
 class Second : First abstract
 {
-	private static int Secret() { return 1; } // ERROR: `private` is not supported yet
+	private static int Secret() { return 1; }
 	static int Constant() const { return 1; } // ERROR: `const` is not supported yet
 	virtual int Changed() { return 1; }
 }

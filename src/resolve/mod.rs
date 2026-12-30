@@ -1,5 +1,6 @@
 //! The second stage: what each name refers to.
 
+mod access;
 mod body;
 mod class;
 mod overriding;
@@ -13,6 +14,7 @@ use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, Field, FunctionId, Signature, Type};
+use access::Access;
 use body::{resolve_body, resolve_values};
 use class::Class;
 pub(crate) use class::Member;
@@ -34,7 +36,7 @@ pub(crate) struct Constant<'text> {
     /// The package, whose values contain `value`.
     pub(crate) package: usize,
     /// Missing for one outside of the classes.
-    class: Option<ClassId>,
+    pub(crate) class: Option<ClassId>,
     pub(crate) value: Root,
     pub(crate) is_enumerator: bool,
 }
@@ -72,6 +74,8 @@ pub(crate) struct Function<'text> {
     pub(crate) body: Option<Body<'text>>,
     /// Whether it belongs to an object, as it is not `static`.
     pub(crate) is_method: bool,
+    /// Missing if every class can use it.
+    pub(crate) access: Option<Access>,
     kind: Kind,
     /// The place in the tables of the classes, if it is virtual.
     pub(crate) slot: Option<u16>,
@@ -206,9 +210,8 @@ fn unsupported(modifier: Modifier) -> String {
 fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
     for &(modifier, span) in class.fields.iter().flat_map(|it| &it.modifiers.0) {
         match modifier {
-            Modifier::Native | Modifier::Private | Modifier::Protected => {
-                errors.report(span, unsupported(modifier));
-            }
+            Modifier::Private | Modifier::Protected => {}
+            Modifier::Native => errors.report(span, unsupported(modifier)),
             _ => {
                 let word = modifier.word();
                 let message = format!("a variable of a class cannot be `{word}`");
@@ -218,10 +221,7 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
     }
     for function in &class.functions {
         for &(modifier, span) in &function.modifiers.0 {
-            if matches!(
-                modifier,
-                Modifier::Const | Modifier::Private | Modifier::Protected
-            ) {
+            if modifier == Modifier::Const {
                 errors.report(span, unsupported(modifier));
             }
         }
@@ -278,6 +278,7 @@ impl<'text> Resolved<'text> {
                 parameters: function.parameters.iter().map(|it| it.name).collect(),
                 body: None,
                 is_method,
+                access: Access::of(&function.modifiers),
                 kind,
                 slot: None,
                 defaults_from: None,

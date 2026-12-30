@@ -5,6 +5,7 @@ use std::collections::btree_map::Entry;
 use std::iter::successors;
 use std::sync::Arc;
 
+use super::access::Access;
 use super::{ConstantId, Index, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::NameId;
@@ -33,6 +34,8 @@ pub(super) struct Class {
     /// Whether it has no objects of its own.
     pub(super) is_abstract: bool,
     members: BTreeMap<NameId, Member>,
+    /// The fields that not everyone can use.
+    pub(super) restricted: BTreeMap<NameId, Access>,
     /// How many fields it has, without those of its parents.
     fields: usize,
     /// Its virtual functions with those of its parents, each at its place.
@@ -81,6 +84,7 @@ impl Index {
             is_final: class.modifiers.has(Modifier::Final),
             is_abstract: class.modifiers.has(Modifier::Abstract),
             members: BTreeMap::new(),
+            restricted: BTreeMap::new(),
             fields: 0,
             virtuals: Arc::default(),
             without_body: None,
@@ -211,6 +215,11 @@ impl Index {
             && let Some(class) = self.classes.get_mut(class.index())
         {
             class.fields += 1;
+            if let Some(access) = Access::of(&field.modifiers)
+                && let Some(name) = self.names.find(field.name.text)
+            {
+                class.restricted.insert(name, access);
+            }
         }
     }
 
@@ -271,6 +280,12 @@ impl Index {
     pub(super) fn members(&self, class: ClassId, name: NameId) -> impl Iterator<Item = Member> {
         let lineage = self.lineage(class);
         lineage.filter_map(move |it| it.members.get(&name).copied())
+    }
+
+    /// Whether a class declares a name itself.
+    pub(super) fn has_member(&self, class: ClassId, name: NameId) -> bool {
+        let class = self.classes.get(class.index());
+        class.is_some_and(|it| it.members.contains_key(&name))
     }
 
     /// Whether a class is another one or has it above it.

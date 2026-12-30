@@ -21,7 +21,6 @@ class Parent
 	static final int Shared; // ERROR: a variable of a class cannot be `static` // ERROR: a variable of a class cannot be `final`
 	native int Outside; // ERROR: `native` is not supported yet
 	Missing Other; // ERROR: unknown type `Missing`
-	private int Secret; // ERROR: `private` is not supported yet
 
 	static int Object() { return Health; } // ERROR: `Health` belongs to an object, and there is none here
 }

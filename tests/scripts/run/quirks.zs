@@ -1,4 +1,7 @@
 // The examples of dev-docs/quirks.md. Every value was printed by UZDoom 5.0.4.
+class Monster { private virtual int Rage() { return 1; } }
+class Imp : Monster { override int Rage() { return 2; } }
+
 class Checks
 {
 	static int Pair(int a, int b) { return a * 100 + b; }
@@ -83,6 +86,8 @@ class Checks
 	static void Objects()
 	{
 		Object made = new("Object");
+		Imp imp = new("Imp");
+		Test.Equal(imp.Rage(), 2);
 		Test.Equal(made is "", 0);
 		Test.Equal(made is "None", 0);
 	}

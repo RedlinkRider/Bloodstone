@@ -13,7 +13,7 @@ use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
-use crate::types::{FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Signature, Type};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
@@ -35,6 +35,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<B
             let body = function.body.as_ref()?;
             let checker = Checker {
                 defaults: &defaults,
+                class: Some(function.class),
                 is_method: function.is_method,
                 ..Checker::new(program, &constants, body, &mut added, errors)
             };
@@ -86,6 +87,8 @@ struct Checker<'all, 'text> {
     locals: Vec<Option<Type>>,
     /// How many of them are parameters.
     parameters: usize,
+    /// The class that the script is in. It is missing outside of all.
+    class: Option<ClassId>,
     /// Whether the first of them is `self`.
     is_method: bool,
     /// What became of the parts of the expression that is checked now.
@@ -118,6 +121,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             body,
             locals: Vec::new(),
             parameters: 0,
+            class: None,
             is_method: false,
             found: Vec::new(),
             first: parsed::ExpressionId(0),
@@ -628,7 +632,14 @@ impl<'all, 'text> Checker<'all, 'text> {
             (&parsed::ExpressionKind::Member(object, name), Meaning::Method) => {
                 self.method(object, name)
             }
-            (_, Meaning::Field(field)) => {
+            (&parsed::ExpressionKind::Name(name), Meaning::Field(field)) => {
+                let class = self.class;
+                let refusal =
+                    class.and_then(|it| self.program.index.field_refusal(it, name, class));
+                if let Some(refusal) = refusal {
+                    self.errors.report(span, refusal);
+                    return Found::Neither;
+                }
                 let object = self.own_object(span);
                 self.field(object, field, span)
             }

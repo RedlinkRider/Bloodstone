@@ -104,7 +104,10 @@ pub(super) fn defaults(
         let first = parameters.len().saturating_sub(function.defaults.len());
         let needed = parameters.iter().skip(first);
         let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
-            let mut checker = Checker::new(program, constants, body, added, errors);
+            let mut checker = Checker {
+                class: Some(function.class),
+                ..Checker::new(program, constants, body, added, errors)
+            };
             let (constant, found) = checker.known(*value)?;
             if let Some(found) = found.filter(|it| !checker.fits(*it, *needed)) {
                 checker.mismatch(checker.span(value.id), found, *needed);

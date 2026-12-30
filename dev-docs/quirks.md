@@ -313,6 +313,18 @@ An `override` cannot have default values. A call that leaves out an argument get
 
 A function with the name of a virtual one is an error without `override`, but only if its parameters and results are the same too. Otherwise it is a new function that hides the other one. An `override` with other types is always an error. Only its results may be objects of a class below that of the parent's.
 
+### An override of a private function is open
+
+An `override` cannot be `private` or `protected` itself. It is `protected` if the function that it replaces is, and otherwise every class can call it, also if that function is `private`.
+
+```c
+class Monster { private virtual int Rage() { return 1; } }
+class Imp : Monster { override int Rage() { return 2; } }
+
+monster.Rage()                        // error outside of `Monster`
+imp.Rage()                            // 2, everywhere
+```
+
 ### Final does not prevent an override
 
 A `final` function can still be replaced with `override`. A `final` class cannot have children, though.

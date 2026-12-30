@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use super::access::Access;
 use super::{Function, Member, Resolved};
 use crate::error::{Errors, quoted};
 use crate::parse::tree::{self, Modifier, Name};
@@ -53,6 +54,10 @@ impl Kind {
             }
         }
         let kind = found.map_or(Self::Plain, |it| it.1);
+        if kind == Self::Override && Access::of(&function.modifiers).is_some() {
+            let message = "an `override` cannot be `private` or `protected` itself";
+            errors.report(function.name.span, message);
+        }
         if kind == Self::Abstract {
             let problem = if !class.has(Modifier::Abstract) {
                 Some("only an `abstract` class can have an `abstract` function")
@@ -226,10 +231,14 @@ impl Resolved<'_> {
     }
 
     /// Notes the place of a virtual function in the tables. An override gets the
-    /// default values of the one that it replaces.
+    /// default values of the one that it replaces, and is `protected` like it.
     // QUIRK(an-override-keeps-the-default-values): seen in UZDoom 5.0.4.
     fn set_slot(&mut self, id: FunctionId, slot: u16, replaced: Option<FunctionId>) {
         let replaced = replaced.and_then(|id| Some((id, self.functions.get(id.index())?)));
+        // QUIRK(an-override-of-a-private-function-is-open): but one of a
+        // `protected` function is `protected` too. Seen in UZDoom 5.0.4.
+        let access = replaced.and_then(|(_, it)| it.access);
+        let access = access.filter(|it| *it == Access::Protected);
         let defaults =
             replaced.map(|(id, it)| (it.defaults.clone(), it.defaults_from.unwrap_or(id)));
         if let Some(function) = self.functions.get_mut(id.index()) {
@@ -237,6 +246,7 @@ impl Resolved<'_> {
             if let Some((defaults, from)) = defaults {
                 function.defaults = defaults;
                 function.defaults_from = Some(from);
+                function.access = access;
             }
         }
     }

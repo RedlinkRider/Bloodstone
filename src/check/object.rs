@@ -4,7 +4,7 @@ use super::tree::{ExpressionId, ExpressionKind, Place};
 use super::{Called, Checker, Found, NO_NUMBER};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
-use crate::resolve::{Meaning, Member};
+use crate::resolve::{Function, Meaning, Member};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Type};
 
@@ -147,6 +147,18 @@ impl Checker<'_, '_> {
         self.add_found(kind, span)
     }
 
+    /// Reports a function that the class of the script cannot use, and tells
+    /// whether it can.
+    fn can_use(&mut self, function: &Function<'_>, span: Span) -> bool {
+        let (access, owner, name) = (function.access, function.class, function.name.text);
+        let refusal = (self.program.index).refusal(access, owner, name, self.class);
+        let can_use = refusal.is_none();
+        refusal
+            .into_iter()
+            .for_each(|it| self.errors.report(span, it));
+        can_use
+    }
+
     /// A function that a call names without an object, or through `super`.
     pub(super) fn function(
         &mut self,
@@ -157,6 +169,9 @@ impl Checker<'_, '_> {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
+        if !self.can_use(function, span) {
+            return Found::Neither;
+        }
         let mut called = Called {
             function: id,
             object: None,
@@ -203,6 +218,9 @@ impl Checker<'_, '_> {
             return Found::Neither;
         };
         let function = self.program.functions.get(id.index());
+        if !function.is_some_and(|it| self.can_use(it, name.span)) {
+            return Found::Neither;
+        }
         let mut called = Called {
             function: id,
             object: Some(object),
@@ -240,7 +258,10 @@ impl Checker<'_, '_> {
         };
         let message = match self.program.index.member_named(class, name.text) {
             Some(Member::Field(field)) => {
-                return self.field(Some(object), field, span);
+                match (self.program.index).field_refusal(class, name.text, self.class) {
+                    None => return self.field(Some(object), field, span),
+                    Some(refusal) => refusal,
+                }
             }
             Some(Member::Constant(constant)) => {
                 // QUIRK(an-object-before-a-constant-is-ignored): not even a call
