@@ -69,7 +69,6 @@ fn long_and_deep_scripts() {
     survive(&function(&format!("1{}", repeated(" + 1", 100_000))));
 }
 
-/// Each constant needs the next one, down to the last.
 // Each call adds the default values that it leaves out. These would be 400
 // million, more than fit into the memory of many computers.
 #[test]
@@ -87,6 +86,42 @@ fn many_calls_of_many_parameters() {
     );
 }
 
+/// Functions with few enough parameters, called too often. The limit is one for
+/// all packages, and holds for arguments with a name.
+#[test]
+fn many_default_values() {
+    let parameters: Vec<_> = (0..250).map(|index| format!("int p{index} = 1")).collect();
+    let parameters = parameters.join(", ");
+    let first = format!("class A {{ static int F({parameters}) {{ return p249; }} }}");
+    let load_calls = |here: usize, last: &str| {
+        let calls = "A.F();\n".repeat(here);
+        let second = format!("class B {{ static void G() {{\n{calls}}} }}");
+        let third = format!("class C {{ static int H() {{ return {last}; }} }}");
+        load(&[("a.zs", &first), ("b.zs", &second), ("c.zs", &third)])
+    };
+
+    assert!(load_calls(3_999, "A.F()").is_ok());
+    let expected = "calls leave out more than 1000000 arguments in all scripts together";
+    for (here, last, place) in [
+        (3_999, "A.F() + A.F(p249: 2)", "c.zs:1"),
+        (4_000, "A.F(p249: 2)", "c.zs:1"),
+        (
+            4_000,
+            &format!("A.F({})", vec!["1"; 249].join(", ")),
+            "c.zs:1",
+        ),
+        (50_000, "1", "b.zs:4002"),
+    ] {
+        let error = load_calls(here, last).unwrap_err();
+        assert_eq!(error.to_string(), format!("{place}: {expected}"));
+    }
+    // They cannot be a constant, but memory is needed to find out.
+    let constant = format!("const C = {};", vec!["A.F()"; 4_001].join(" + "));
+    let error = load(&[("a.zs", &first), ("b.zs", &constant)]).unwrap_err();
+    assert_eq!(error.to_string(), format!("b.zs:1: {expected}"));
+}
+
+/// Each constant needs the next one, down to the last.
 #[test]
 fn a_long_row_of_constants() {
     let row = |last: &str| {

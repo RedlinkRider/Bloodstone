@@ -30,7 +30,7 @@ Each step widens the path and brings the syntax it needs to the parser.
 
 Known faults, each with the script that shows it.
 
-- [ ] **A hostile script can take gigabytes of memory while loading.** Each call adds the default values it leaves out, up to 256. A script of 200 KB with 50,000 calls `F()` of a function with 250 default values took 1.2 GB (2026-12-30). Memory while running is limited, but that while loading is not.
+- [ ] **The largest scripts take gigabytes of memory while loading.** Loading needs 100 to 150 times the size of the text: 2.5 GB for one of 16 MiB, the largest allowed, that only repeats `a+` (2026-12-30). The number of scripts has no limit either. All of UZDoom's own scripts together have 2.2 MB. A smaller limit, for all scripts together, or smaller syntax trees would help.
 
 ## Documentation maintenance
 

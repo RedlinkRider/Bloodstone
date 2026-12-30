@@ -14,7 +14,7 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use arguments::Part;
+use arguments::{MAX_ADDED, Part, too_many_added};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
@@ -26,6 +26,12 @@ use tree::{
 /// if the host implements the function. It may be used only if no error was
 /// reported.
 pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Body>> {
+    if let Some(span) = too_many_added(program) {
+        let message =
+            format!("calls leave out more than {MAX_ADDED} arguments in all scripts together");
+        errors.report(span, message);
+        return Vec::new();
+    }
     let constants = constants(program, errors);
     let defaults = defaults(program, &constants, errors);
     let functions = program.functions.iter();

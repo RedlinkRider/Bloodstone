@@ -7,9 +7,40 @@ use super::tree::ExpressionId;
 use super::{Checker, Found, wrong_count};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, Argument};
-use crate::resolve::{Function, Meaning};
+use crate::resolve::{Body, Function, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::FunctionId;
+
+/// How many default values the calls of a program can add. Each takes about 100
+/// bytes while loading, so without a limit a short script could fill the memory.
+pub(super) const MAX_ADDED: usize = 1_000_000;
+
+/// Finds the call that adds one default value too many, before any is added.
+pub(super) fn too_many_added(program: &Resolved<'_>) -> Option<Span> {
+    let bodies = program.functions.iter().filter_map(|it| it.body.as_ref());
+    let mut added = 0;
+    for body in program.values.iter().chain(bodies) {
+        for expression in &body.tree.expressions {
+            added += left_out(program, body, &expression.kind);
+            if added > MAX_ADDED {
+                return Some(expression.span);
+            }
+        }
+    }
+    None
+}
+
+/// How many arguments a call has less than its function has parameters.
+fn left_out(program: &Resolved<'_>, body: &Body<'_>, kind: &parsed::ExpressionKind<'_>) -> usize {
+    let parsed::ExpressionKind::Call(called, arguments) = kind else {
+        return 0;
+    };
+    let Some(&Meaning::Function(function)) = body.meanings.get(called.0) else {
+        return 0;
+    };
+    let function = program.functions.get(function.index());
+    function.map_or(0, |it| it.parameters.len().saturating_sub(arguments.len()))
+}
 
 /// A step in checking an expression.
 pub(super) enum Part {
