@@ -7,4 +7,6 @@ class Conditions
 	static int Or(int a) { return a || missing; } // ERROR: unknown name `missing` // ERROR: `||` is not supported yet
 	static int Choose(int a) { return a ? 1 : 2; } // ERROR: `?` is not supported yet
 	static int Compare(int a) { return a + (a <= 2); } // ERROR: a comparison is not supported yet
+	static void Set() { bool b; let c = 1; } // ERROR: the type `bool` is not supported yet
+	static bool Give(bool b) { return 1; } // ERROR: the type `bool` is not supported yet // ERROR: the type `bool` is not supported yet
 }

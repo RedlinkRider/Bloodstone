@@ -7,7 +7,7 @@ use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{
     self, BinaryOperator, Block, ExpressionId, ExpressionKind, LogicalOperator, Name, Root,
-    Statement, UnaryOperator,
+    Statement, TypeName, UnaryOperator,
 };
 use crate::source::Span;
 use crate::types::ClassId;
@@ -93,6 +93,9 @@ impl<'text> Scope<'_, 'text> {
                         // The value comes first: in `int x = x;` it is
                         // another `x`.
                         local.value.into_iter().for_each(|it| self.root(it));
+                        if local.type_name == Some(TypeName::Bool) {
+                            self.unsupported("the type `bool`", local.name.span);
+                        }
                         self.declare(local.name);
                     }
                 }

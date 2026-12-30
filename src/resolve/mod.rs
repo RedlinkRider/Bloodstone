@@ -187,21 +187,38 @@ fn already_exists(what: &str, name: Name<'_>, errors: &mut Errors) {
     errors.report(name.span, format!("the {what} {name_text} already exists"));
 }
 
-fn signature(function: &tree::Function<'_>, errors: &mut Errors) -> Signature {
-    let mut parameters = Vec::new();
-    for parameter in &function.parameters {
-        match parameter.type_name {
-            TypeName::Int => parameters.push(Type::Int),
-            TypeName::Void => {
-                errors.report(parameter.name.span, "a parameter cannot be `void`");
-            }
+impl TypeName {
+    /// The type of a value, which `void` is not.
+    pub(crate) const fn value(self) -> Option<Type> {
+        match self {
+            Self::Void => None,
+            Self::Bool => Some(Type::Bool),
+            Self::Int => Some(Type::Int),
         }
     }
-    let result = match function.result {
-        TypeName::Int => Some(Type::Int),
-        TypeName::Void => None,
+}
+
+fn signature(function: &tree::Function<'_>, errors: &mut Errors) -> Signature {
+    let mut parameters = Vec::new();
+    let mut refuse = |type_name, span| {
+        if type_name == TypeName::Bool {
+            errors.report(span, "the type `bool` is not supported yet");
+        }
     };
-    Signature { parameters, result }
+    refuse(function.result, function.name.span);
+    for parameter in &function.parameters {
+        refuse(parameter.type_name, parameter.name.span);
+    }
+    for parameter in &function.parameters {
+        match parameter.type_name.value() {
+            Some(value) => parameters.push(value),
+            None => errors.report(parameter.name.span, "a parameter cannot be `void`"),
+        }
+    }
+    Signature {
+        parameters,
+        result: function.result.value(),
+    }
 }
 
 #[cfg(test)]

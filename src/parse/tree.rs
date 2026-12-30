@@ -35,6 +35,7 @@ pub(crate) struct Function<'text> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TypeName {
     Void,
+    Bool,
     Int,
 }
 
@@ -143,22 +144,10 @@ pub(crate) enum ExpressionKind<'text> {
     /// `function(arguments)`
     Call(ExpressionId, Vec<ExpressionId>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the later stages cannot decide yet")
-    )]
     Unary(UnaryOperator, ExpressionId),
     /// Evaluates the second part only if the first one does not settle it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the later stages cannot decide yet")
-    )]
     Logical(LogicalOperator, ExpressionId, ExpressionId),
     /// `condition ? value : value`
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the later stages cannot decide yet")
-    )]
     Conditional(ExpressionId, ExpressionId, ExpressionId),
     /// `variable = value`
     Assign(ExpressionId, ExpressionId),

@@ -7,8 +7,8 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use parsed::{Block, TypeName};
-use tree::{Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
+use parsed::{BinaryOperator, TypeName, UnaryOperator};
+use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
 /// if the host implements the function. It may be used only if no error was
@@ -63,25 +63,23 @@ struct Checker<'all, 'text> {
 impl Checker<'_, '_> {
     fn body(mut self) -> Body {
         let body = self.body;
-        let block = &body.tree.block;
-        self.checked.statements = self.block(block);
-        if self.signature.result.is_some() && !block.statements.last().is_some_and(returns) {
-            self.no_return(block);
+        self.checked.block = self.block(&body.tree.block);
+        if self.signature.result.is_some() && !self.checked.block.returns() {
+            let (span, message) = self.no_return(&self.checked.block);
+            self.errors.report(span, message);
         }
-        self.checked.end = block.end;
         self.checked
     }
 
-    /// Reports that a function which gives a value does not end with `return`.
-    fn no_return(&mut self, block: &Block<'_>) {
-        if let Some(parsed::Statement::Block(last)) = block.statements.last()
-            && last.statements.iter().any(returns)
+    /// Why a function that gives a value does not end with `return`.
+    fn no_return(&self, block: &Block) -> (Span, &'static str) {
+        if let Some(Statement::Block(last)) = block.statements.last()
+            && last.statements.iter().any(Statement::returns)
         {
             return self.no_return(last);
         }
-        let last_return = block.statements.iter().rposition(returns);
-        let next = last_return.and_then(|index| block.statements.get(index + 1));
-        let (span, message) = match next {
+        let last_return = block.statements.iter().rposition(Statement::returns);
+        match last_return.and_then(|index| block.statements.get(index + 1)) {
             Some(next) => {
                 let message = "this never runs; `return` has to be the last statement here";
                 (self.start_of(next), message)
@@ -90,73 +88,88 @@ impl Checker<'_, '_> {
                 block.end,
                 "the function has to end with `return` and a value",
             ),
-        };
-        self.errors.report(span, message);
+        }
     }
 
     /// The place of a statement, or of its first part.
-    fn start_of(&self, statement: &parsed::Statement<'_>) -> Span {
+    fn start_of(&self, statement: &Statement) -> Span {
+        let start = |root: &Root| self.checked.expressions.get(root.id.0).map(|it| it.span);
         match statement {
-            parsed::Statement::Block(block) => block.start,
-            parsed::Statement::Locals(locals) => {
-                locals.first().map(|it| it.name.span).unwrap_or_default()
-            }
-            parsed::Statement::If { arms, .. } => {
-                let condition = arms.first().map(|arm| self.span(arm.condition.id));
+            Statement::Block(block) => block.start,
+            Statement::Local(span, ..) | Statement::Return(span, _) => *span,
+            Statement::Evaluate(value) => start(value).unwrap_or_default(),
+            Statement::If { arms, .. } => {
+                let condition = arms.first().and_then(|(condition, _)| start(condition));
                 condition.unwrap_or_default()
             }
-            parsed::Statement::Return(span, _) => *span,
-            parsed::Statement::Evaluate(value) => self.span(value.id),
         }
     }
 
-    fn block(&mut self, block: &Block<'_>) -> Vec<Statement> {
-        let mut checked = Vec::new();
+    fn block(&mut self, block: &parsed::Block<'_>) -> Block {
+        let mut statements = Vec::new();
         for statement in &block.statements {
             if let parsed::Statement::Locals(locals) = statement {
-                checked.extend(locals.iter().filter_map(|it| self.local(it)));
+                statements.extend(locals.iter().filter_map(|it| self.local(it)));
             } else {
-                checked.extend(self.statement(statement));
+                statements.extend(self.statement(statement));
             }
         }
-        checked
+        Block {
+            statements,
+            start: block.start,
+            end: block.end,
+        }
     }
 
     /// Checks a new variable. What is missing has been reported.
     fn local(&mut self, local: &parsed::Local<'_>) -> Option<Statement> {
         let span = local.name.span;
-        let value = local.value.map(|root| {
-            let first = self.expressions(root);
-            let id = self.value(root.id)?;
-            Some(Root { id, first })
-        });
-        let declared = match (local.type_name, value) {
-            (Some(TypeName::Int), _) => Some(Type::Int),
-            (Some(TypeName::Void), _) => {
+        let value = local.value.map(|root| self.root(root));
+        let declared = match (local.type_name.map(TypeName::value), value) {
+            (Some(Some(declared)), _) => Some(declared),
+            (Some(None), _) => {
                 self.errors.report(span, "a variable cannot be `void`");
                 None
             }
-            (None, Some(value)) => value.and_then(|it| self.type_of(it.id)),
+            // QUIRK: `let truth = true;` makes an `int`. Seen in UZDoom 5.0.4.
+            (None, Some(value)) => match value.and_then(|it| self.type_of(it.id)) {
+                Some(Type::Bool) => Some(Type::Int),
+                other => other,
+            },
             (None, None) => {
                 let message = "`let` needs a value, which tells the type of the variable";
                 self.errors.report(span, message);
                 None
             }
         };
+        let index = self.locals.len();
         self.locals.push(declared);
-        declared?;
-        match value {
-            None => Some(Statement::Local(span, None)),
-            Some(value) => Some(Statement::Local(span, Some(value?))),
-        }
+        let declared = declared?;
+        let value = match value {
+            None => None,
+            Some(value) => Some(self.converted(value?, declared)),
+        };
+        Some(Statement::Local(span, index, value))
     }
 
     /// Checks a statement. What is missing has been reported.
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            // `if` has been refused already.
-            parsed::Statement::Locals(_) | parsed::Statement::If { .. } => None,
+            parsed::Statement::Locals(_) => None,
+            parsed::Statement::If {
+                ref arms,
+                ref otherwise,
+            } => {
+                let arms = arms.iter().filter_map(|arm| {
+                    let condition = self.root(arm.condition);
+                    let then = self.block(&arm.then);
+                    Some((condition?, then))
+                });
+                let arms = arms.collect();
+                let otherwise = otherwise.as_ref().map(|it| self.block(it));
+                Some(self.simplified(arms, otherwise))
+            }
             parsed::Statement::Evaluate(root) => {
                 let first = self.expressions(root);
                 match self.found(root.id) {
@@ -167,11 +180,15 @@ impl Checker<'_, '_> {
                 }
             }
             parsed::Statement::Return(span, value) => {
-                let first = value.map(|root| self.expressions(root));
-                let value = match (value, self.signature.result) {
-                    (Some(root), Some(_)) => Some(self.value(root.id)?),
+                let root = match (value, self.signature.result) {
+                    (Some(root), Some(result)) => {
+                        // Even a faulty value makes it a `return`.
+                        let root = self.root(root);
+                        root.map(|it| self.converted(it, result))
+                    }
                     (None, None) => None,
                     (Some(root), None) => {
+                        self.expressions(root);
                         let message = "a `void` function cannot return a value";
                         self.errors.report(self.span(root.id), message);
                         None
@@ -181,9 +198,64 @@ impl Checker<'_, '_> {
                         None
                     }
                 };
-                let root = value.zip(first).map(|(id, first)| Root { id, first });
                 Some(Statement::Return(span, root))
             }
+        }
+    }
+
+    /// Leaves out what a constant condition rules out.
+    // QUIRK: so `if (true) return 1;` counts as a statement that always
+    // returns. Seen in UZDoom 5.0.4.
+    fn simplified(&self, arms: Vec<(Root, Block)>, mut otherwise: Option<Block>) -> Statement {
+        let mut left = Vec::new();
+        for (condition, then) in arms {
+            match self.constant(condition.id) {
+                Some(0) => {}
+                Some(_) => {
+                    otherwise = Some(then);
+                    break;
+                }
+                None => left.push((condition, then)),
+            }
+        }
+        if left.is_empty() {
+            Statement::Block(otherwise.unwrap_or_default())
+        } else {
+            Statement::If {
+                arms: left,
+                otherwise,
+            }
+        }
+    }
+
+    /// The value of an expression that is a constant.
+    fn constant(&self, id: ExpressionId) -> Option<i32> {
+        match self.checked.expressions.get(id.0)?.kind {
+            ExpressionKind::Truth(value) => Some(value.into()),
+            ExpressionKind::Integer(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Checks an expression whose value is needed, with all its parts.
+    fn root(&mut self, root: parsed::Root) -> Option<Root> {
+        let first = self.expressions(root);
+        let id = self.value(root.id)?;
+        Some(Root { id, first })
+    }
+
+    /// Lets an expression give a value of the type that is needed.
+    fn converted(&mut self, root: Root, needed: Type) -> Root {
+        self.convert(root.id, needed);
+        root
+    }
+
+    fn convert(&mut self, id: ExpressionId, needed: Type) {
+        if let Some(expression) = self.checked.expressions.get_mut(id.0)
+            // A `bool` has the same bits as the `int` 0 or 1.
+            && (expression.result, needed) == (Some(Type::Int), Type::Bool)
+        {
+            expression.converted = Some(needed);
         }
     }
 
@@ -222,20 +294,57 @@ impl Checker<'_, '_> {
                     _ => Found::Neither,
                 }
             }
-            (parsed::ExpressionKind::Binary(operator, left, right), _) => {
-                match (self.value(*left), self.value(*right)) {
-                    (Some(left), Some(right)) => {
-                        let kind = ExpressionKind::Binary(*operator, left, right);
-                        self.add(kind, Some(Type::Int), span)
-                    }
-                    _ => Found::Neither,
+            (parsed::ExpressionKind::Truth(value), _) => {
+                self.add(ExpressionKind::Truth(*value), Some(Type::Bool), span)
+            }
+            (parsed::ExpressionKind::Unary(operator, value), _) => match self.value(*value) {
+                Some(value) => {
+                    let UnaryOperator::LogicalNot = operator;
+                    let kind = ExpressionKind::Unary(*operator, value);
+                    self.add(kind, Some(Type::Bool), span)
                 }
+                None => Found::Neither,
+            },
+            (parsed::ExpressionKind::Binary(operator, left, right), _) => {
+                match self.both(*left, *right) {
+                    Some((left, right)) => {
+                        let result = match operator {
+                            BinaryOperator::Add | BinaryOperator::Subtract => Type::Int,
+                            _ => Type::Bool,
+                        };
+                        let kind = ExpressionKind::Binary(*operator, left, right);
+                        self.add(kind, Some(result), span)
+                    }
+                    None => Found::Neither,
+                }
+            }
+            (parsed::ExpressionKind::Logical(operator, left, right), _) => {
+                match self.both(*left, *right) {
+                    Some((left, right)) => {
+                        let kind = ExpressionKind::Logical(*operator, left, right);
+                        self.add(kind, Some(Type::Bool), span)
+                    }
+                    None => Found::Neither,
+                }
+            }
+            (parsed::ExpressionKind::Conditional(condition, then, otherwise), _) => {
+                let (condition, values) = (self.value(*condition), self.both(*then, *otherwise));
+                let (Some(condition), Some((then, otherwise))) = (condition, values) else {
+                    return Found::Neither;
+                };
+                let result = match (self.type_of(then), self.type_of(otherwise)) {
+                    (Some(Type::Bool), Some(Type::Bool)) => Type::Bool,
+                    _ => Type::Int,
+                };
+                let kind = ExpressionKind::Conditional(condition, then, otherwise);
+                self.add(kind, Some(result), span)
             }
             (parsed::ExpressionKind::Assign(target, value), _) => {
                 self.assign(*target, *value, span)
             }
-            // The rest is a part of a call, or has been refused already.
-            _ => Found::Neither,
+            (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
+                Found::Neither
+            }
         }
     }
 
@@ -253,9 +362,12 @@ impl Checker<'_, '_> {
         }
         // All of them, so that each mistake is reported.
         let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
-        let Some(values) = values.into_iter().collect() else {
+        let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
             return Found::Neither;
         };
+        for (value, needed) in values.iter().zip(&function.signature.parameters) {
+            self.convert(*value, *needed);
+        }
         let result = function.signature.result;
         self.add(ExpressionKind::Call(id, values), result, span)
     }
@@ -276,6 +388,7 @@ impl Checker<'_, '_> {
         };
         match (self.locals.get(local), value) {
             (Some(&Some(result)), Some(value)) => {
+                self.convert(value, result);
                 self.add(ExpressionKind::Assign(local, value), Some(result), span)
             }
             _ => Found::Neither,
@@ -288,14 +401,28 @@ impl Checker<'_, '_> {
 
     fn add(&mut self, kind: ExpressionKind, result: Option<Type>, span: Span) -> Found {
         let id = ExpressionId(self.checked.expressions.len());
-        self.checked
-            .expressions
-            .push(Expression { kind, result, span });
+        self.checked.expressions.push(Expression {
+            kind,
+            result,
+            converted: None,
+            span,
+        });
         if result.is_some() {
             Found::Value(id)
         } else {
             Found::Nothing(id)
         }
+    }
+
+    /// Two expressions whose values are needed. Both are checked in any case, so
+    /// that each mistake is reported.
+    fn both(
+        &mut self,
+        left: parsed::ExpressionId,
+        right: parsed::ExpressionId,
+    ) -> Option<(ExpressionId, ExpressionId)> {
+        let (left, right) = (self.value(left), self.value(right));
+        left.zip(right)
     }
 
     /// An expression whose value is needed.
@@ -318,21 +445,6 @@ impl Checker<'_, '_> {
 
     fn found(&self, id: parsed::ExpressionId) -> Found {
         self.found.get(id.0).copied().unwrap_or(Found::Neither)
-    }
-}
-
-/// Whether a statement counts as one that always returns.
-// QUIRK: only the last statement of a block counts, so `return 1; F();` does
-// not, although its end is never reached. Seen in UZDoom 5.0.4.
-fn returns(statement: &parsed::Statement<'_>) -> bool {
-    match statement {
-        parsed::Statement::Block(block) => block.statements.last().is_some_and(returns),
-        parsed::Statement::If { arms, otherwise } => {
-            let returns = |block: &Block<'_>| block.statements.last().is_some_and(returns);
-            arms.iter().all(|arm| returns(&arm.then)) && otherwise.as_ref().is_some_and(returns)
-        }
-        parsed::Statement::Return(..) => true,
-        parsed::Statement::Locals(_) | parsed::Statement::Evaluate(_) => false,
     }
 }
 

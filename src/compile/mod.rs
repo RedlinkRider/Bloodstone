@@ -106,9 +106,10 @@ impl<'all> Compiler<'all> {
         if self.fixed > MAX_REGISTERS {
             return Err(TooManyRegisters);
         }
-        self.statements(&self.body.statements)?;
-        if !ends_with_return(&self.body.statements) {
-            self.add(Instruction::Return, self.body.end);
+        let block = &self.body.block;
+        self.statements(&block.statements)?;
+        if !block.returns() {
+            self.add(Instruction::Return, block.end);
         }
         Ok(self.code)
     }
@@ -116,12 +117,14 @@ impl<'all> Compiler<'all> {
     fn statements(&mut self, statements: &[Statement]) -> Result<(), TooManyRegisters> {
         for statement in statements {
             match *statement {
-                Statement::Block(ref statements) => {
+                Statement::Block(ref block) => {
                     let fixed = self.fixed;
-                    self.statements(statements)?;
+                    self.statements(&block.statements)?;
                     self.fixed = fixed;
                 }
-                Statement::Local(span, value) => self.local(span, value)?,
+                // The resolve stage has refused it.
+                Statement::If { .. } => {}
+                Statement::Local(span, _, value) => self.local(span, value)?,
                 Statement::Evaluate(value) => {
                     self.unused = Some(value.id);
                     self.root(value)?;
@@ -205,6 +208,11 @@ impl<'all> Compiler<'all> {
                 };
                 (to, instruction)
             }
+            // The resolve stage has refused them.
+            ExpressionKind::Truth(_)
+            | ExpressionKind::Unary(..)
+            | ExpressionKind::Logical(..)
+            | ExpressionKind::Conditional(..) => return Ok(Register(0)),
             ExpressionKind::Call(function, ref arguments) => {
                 if let Some(first) = arguments.first() {
                     self.release(self.place(*first));
@@ -269,13 +277,6 @@ impl<'all> Compiler<'all> {
     fn add(&mut self, instruction: Instruction, span: Span) {
         self.code.instructions.push(instruction);
         self.code.spans.push(span);
-    }
-}
-
-fn ends_with_return(statements: &[Statement]) -> bool {
-    match statements.last() {
-        Some(Statement::Block(statements)) => ends_with_return(statements),
-        last => matches!(last, Some(Statement::Return(..))),
     }
 }
 

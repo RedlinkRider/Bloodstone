@@ -162,7 +162,11 @@ impl<'text> Reader<'text, '_> {
         let Some(TokenKind::Identifier(word)) = self.peek() else {
             return self.unexpected(expected);
         };
-        let types = [("void", TypeName::Void), ("int", TypeName::Int)];
+        let types = [
+            ("void", TypeName::Void),
+            ("bool", TypeName::Bool),
+            ("int", TypeName::Int),
+        ];
         let Some((_, found)) = types.iter().find(|it| it.0.eq_ignore_ascii_case(word)) else {
             return self.fail(&format!("the type {} is not supported yet", quoted(word)));
         };

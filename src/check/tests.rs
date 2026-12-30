@@ -48,8 +48,8 @@ fn only_values_and_calls_remain_with_their_types() {
         id: ExpressionId(id),
         first: ExpressionId(first),
     });
-    assert_eq!(body.statements[0], Statement::Evaluate(first));
-    assert!(matches!(&body.statements[1], Statement::Return(_, Some(root)) if *root == last));
+    assert_eq!(body.block.statements[0], Statement::Evaluate(first));
+    assert!(matches!(&body.block.statements[1], Statement::Return(_, Some(root)) if root == &last));
 }
 
 /// Seen in UZDoom 5.0.4, as the errors in `tests/scripts/errors/check`.

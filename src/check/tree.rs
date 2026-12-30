@@ -1,6 +1,6 @@
 //! Functions whose types are known to fit.
 
-use crate::parse::tree::BinaryOperator;
+use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
 
@@ -8,8 +8,15 @@ use crate::types::{FunctionId, Type};
 /// or calls. The parts of an expression always come before it.
 #[derive(Debug, Default)]
 pub(crate) struct Body {
-    pub(crate) statements: Vec<Statement>,
+    pub(crate) block: Block,
     pub(crate) expressions: Vec<Expression>,
+}
+
+/// Statements with variables of their own.
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(crate) struct Block {
+    pub(crate) statements: Vec<Statement>,
+    pub(crate) start: Span,
     /// The closing bracket.
     pub(crate) end: Span,
 }
@@ -20,10 +27,39 @@ pub(crate) enum Statement {
     Return(Span, Option<Root>),
     /// An expression whose value is not used.
     Evaluate(Root),
-    Block(Vec<Statement>),
-    /// A new variable. They come in the order of their numbers. Without a
-    /// value it starts as 0.
-    Local(Span, Option<Root>),
+    Block(Block),
+    If {
+        /// The conditions in their order, and what runs for the first that holds.
+        arms: Vec<(Root, Block)>,
+        /// What runs if none does.
+        otherwise: Option<Block>,
+    },
+    /// A new variable with its number. Without a value it starts as 0.
+    Local(Span, usize, Option<Root>),
+}
+
+impl Block {
+    /// Whether the block counts as one that always returns.
+    // QUIRK: only its last statement counts, so `return 1; F();` does not,
+    // although its end is never reached. Seen in UZDoom 5.0.4.
+    pub(crate) fn returns(&self) -> bool {
+        self.statements.last().is_some_and(Statement::returns)
+    }
+}
+
+impl Statement {
+    /// Whether the statement counts as one that always returns.
+    pub(crate) fn returns(&self) -> bool {
+        match self {
+            Self::Block(block) => block.returns(),
+            Self::If { arms, otherwise } => {
+                arms.iter().all(|(_, then)| then.returns())
+                    && otherwise.as_ref().is_some_and(Block::returns)
+            }
+            Self::Return(..) => true,
+            Self::Local(..) | Self::Evaluate(_) => false,
+        }
+    }
 }
 
 /// An expression that is not a part of another one.
@@ -43,17 +79,24 @@ pub(crate) struct Expression {
     pub(crate) kind: ExpressionKind,
     /// Missing for a call of a `void` function.
     pub(crate) result: Option<Type>,
+    /// The type that the expression around it needs, if the bits differ.
+    pub(crate) converted: Option<Type>,
     pub(crate) span: Span,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum ExpressionKind {
+    Truth(bool),
     Integer(i32),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
+    Unary(UnaryOperator, ExpressionId),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
+    Logical(LogicalOperator, ExpressionId, ExpressionId),
+    /// The condition and both values.
+    Conditional(ExpressionId, ExpressionId, ExpressionId),
     /// Sets a variable, and has the value that it was set to.
     Assign(usize, ExpressionId),
 }
