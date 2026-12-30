@@ -159,6 +159,69 @@ double large = 1e10;
 int(large)                            // -2147483648
 ```
 
+### An int becomes a uint beside one
+
+A calculation or comparison of an `int` and a `uint` uses two `uint`, so a negative number becomes a very large one. This is also so in C. Shifts are the exception: they follow the value on their left.
+
+```c
+int minus = -1; uint five = 5;
+minus < five                          // false
+minus / five                          // 858993459
+minus >> five                         // -1
+```
+
+### Only two uint make a uint
+
+With a `bool`, a `uint` counts as an `int`. So does a `uint` in `?:` when the other value is no `uint`.
+
+```c
+uint large = -1; bool yes = true;
+yes < large                           // false, as large is -1 here
+double a = yes ? large : 1;           // -1
+double b = yes ? large : 1u;          // 4294967295
+```
+
+### Constants calculate with a sign
+
+A number with `u`, such as `5u`, is a `uint`. But a calculation of two constants gives an `int` in any case, and only `>>` and `<=>` heed the `u`.
+
+```c
+5u > -1                               // true, but five > -1 is false
+4000000000u / 2                       // -147483648
+```
+
+### A constant remembers how it was written
+
+A `double` made of a constant depends on whether the constant was written with `u`, not on its type. So a cast between `int` and `uint` changes the type but not this. A cast of a fraction to `uint` even gives an `int`.
+
+```c
+double a = uint(-1);                  // -1
+double b = int(4000000000u);          // 4000000000
+double c = ~0u;                       // -1
+double d = -1u;                       // 4294967295
+```
+
+### A constant is an int or a double
+
+`const A = 4000000000u;` is the `int` -294967296. So is a name in an `enum`.
+
+### A division follows the type around it
+
+Whether `/` and `%` heed the sign depends on the type of the result, and what uses that result can change it: a cast, a new variable, an argument, a result, and a calculation with a `uint`. Setting a variable that exists turns only a `uint` into an `int`. A calculation that changes a variable, such as `u /= 2`, follows the variable.
+
+```c
+int a = -8; int b = 2;
+uint c = a / b;                       // 2147483644
+c = a / b;                            // 4294967292, which is -4
+c = (a / b) + 0;                      // the same
+```
+
+Bloodstone does not look into a `?:` here, not even into one with a constant condition, as in `uint c = true ? a / b : 1;`. UZDoom gives 2147483644 for that one.
+
+### The order of two uint is a uint
+
+`<=>` gives a `uint` if its values are one. In place of -1 it is then 4294967295, so `(a <=> b) < 0` is never true.
+
 ### A fraction becomes a uint in two ways
 
 Setting a variable that exists converts a `double` as for an `int`, so everything from 2147483648 on becomes that number. A new variable, an argument, a result, one of several results and a cast keep the lower 32 bits instead.
@@ -265,7 +328,7 @@ Size a = 99;                          // allowed, and Large is 300
 
 ### A constant cannot be a bool
 
-`const A = true;` is an error, as are `!5`, `3 && 4` and `bool(5)`. But `1 < 2` is accepted, as 1. Bloodstone also accepts `int(true)`, which UZDoom refuses.
+`const A = true;` is an error, as are `!5`, `3 && 4` and `bool(5)`. But a calculation or comparison of two constants is an `int`, so `1 < 2` is accepted, as 1. For the same reason, `b |= 1 < 2` is an error for a `bool b`. Bloodstone also accepts `int(true)`, which UZDoom refuses.
 
 ### Calls ignore variables
 
@@ -285,7 +348,7 @@ The body is ignored. Known only from the source of UZDoom `b3a66d026a`.
 
 ### A default value is known while loading
 
-The default value of a parameter can be made only of constants. It cannot call a function or use another parameter.
+The default value of a parameter can be made only of constants. It cannot call a function or use another parameter. That of an `int` can be a fraction, which is dropped, but that of a `uint` cannot, not even 2.0.
 
 ```c
 static int A(int a, int b = 5) { return a + b; }     // fine

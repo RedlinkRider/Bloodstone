@@ -434,6 +434,7 @@ impl TypeName<'_> {
             Self::Void | Self::Named(_) => None,
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
+            Self::Uint => Some(Type::Uint),
             Self::Double => Some(Type::Double),
         }
     }

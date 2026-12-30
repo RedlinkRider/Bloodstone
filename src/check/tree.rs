@@ -166,6 +166,8 @@ pub(crate) struct Expression {
 pub(crate) enum ExpressionKind {
     Truth(bool),
     Integer(i32),
+    /// The same bits, but a `double` is made of them without a sign.
+    Unsigned(u32),
     Double(f64),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
@@ -174,7 +176,8 @@ pub(crate) enum ExpressionKind {
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
-    /// Both parts have the same type, or are `int` and `bool`.
+    /// Both parts are a `double`, or neither is. The result tells whether a
+    /// division has a sign, and the parts whether anything else has.
     Binary(BinaryOperator, ExpressionId, ExpressionId),
     Logical(LogicalOperator, ExpressionId, ExpressionId),
     /// The condition and both values.
@@ -182,7 +185,8 @@ pub(crate) enum ExpressionKind {
     /// Sets a variable, and has the value that it was set to.
     Assign(usize, ExpressionId),
     /// Calculates with a variable and sets it to the result, which is the value.
-    /// The other part is a `double` exactly if the variable is.
+    /// The other part is a `double` exactly if the variable is, which also tells
+    /// whether the calculation has a sign.
     Change(usize, BinaryOperator, ExpressionId),
     /// Adds 1 to a variable or subtracts it.
     Step(usize, Step),

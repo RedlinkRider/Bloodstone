@@ -294,3 +294,30 @@ fn a_panic_of_the_host_leaves_nothing_running() {
     assert!(result.is_err());
     assert_eq!(session.call(&function, (1,), &mut ()), Ok(1));
 }
+
+/// A `uint` is a `u32` on both sides, and no `i32`.
+#[test]
+fn numbers_without_a_sign_reach_the_host_and_return() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static uint, uint Split(uint a); \
+         static uint F(uint a) { uint b, c; [b, c] = Split(a); return b / c; } }",
+    )])
+    .unwrap();
+    assert!(program.function::<(i32,), u32>("T", "F").is_err());
+    assert!(program.function::<(u32,), i32>("T", "F").is_err());
+    let function = program.function::<(u32,), u32>("T", "F").unwrap();
+    let mut natives = Natives::new();
+    natives.add("T", "Split", |call: &mut Call<Vec<u32>>, a: u32| {
+        call.host().push(a);
+        Ok((a, 2_u32))
+    });
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+
+    let mut seen = Vec::new();
+    assert_eq!(
+        session.call(&function, (u32::MAX,), &mut seen),
+        Ok(2_147_483_647)
+    );
+    assert_eq!(seen, [u32::MAX]);
+}

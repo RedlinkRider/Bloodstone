@@ -527,10 +527,24 @@ impl<'all, 'text> Checker<'all, 'text> {
         if let Some(constant) = constant {
             expression.kind = constant.converted(needed);
             expression.result = Some(needed);
-        // A `bool` has the same bits as the `int` 0 or 1.
-        } else if expression.result != Some(needed)
-            && (expression.result, needed) != (Some(Type::Bool), Type::Int)
-        {
+            return;
+        }
+        let result = expression.result;
+        if result == Some(needed) {
+            return;
+        }
+        // These have the same bits, and a `bool` is 0 or 1.
+        if needed.is_whole() && result != Some(Type::Double) {
+            // QUIRK(a-division-follows-the-type-around-it): seen in UZDoom 5.0.4.
+            if result != Some(Type::Bool)
+                && matches!(
+                    expression.kind,
+                    ExpressionKind::Binary(..) | ExpressionKind::Convert(_)
+                )
+            {
+                expression.result = Some(needed);
+            }
+        } else {
             expression.converted = Some(needed);
         }
     }
@@ -570,10 +584,14 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn expression(&mut self, expression: &parsed::Expression<'_>, meaning: Meaning) -> Found {
         let span = expression.span;
         match (&expression.kind, meaning) {
-            // A number with `u` counts as an `int` too, as long as there is no
-            // `uint`. Sums of both have the same bits.
-            (parsed::ExpressionKind::Integer { value, .. }, _) => {
-                self.add(ExpressionKind::Integer(*value), Some(Type::Int), span)
+            (parsed::ExpressionKind::Integer { value, unsigned }, _) => {
+                let (kind, result) = if *unsigned {
+                    let value = value.cast_unsigned();
+                    (ExpressionKind::Unsigned(value), Type::Uint)
+                } else {
+                    (ExpressionKind::Integer(*value), Type::Int)
+                };
+                self.add(kind, Some(result), span)
             }
             (_, Meaning::Local(index)) => match self.locals.get(index) {
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
@@ -626,12 +644,18 @@ impl<'all, 'text> Checker<'all, 'text> {
                     return Found::Neither;
                 };
                 self.ask(condition);
-                let result = if self.meet(then, otherwise) {
-                    Type::Double
-                } else if self.are_truths(then, otherwise) {
-                    Type::Bool
-                } else {
-                    Type::Int
+                let is_double = self.meet(then, otherwise);
+                let is_so = self.constant(condition).map(Constant::is_true);
+                let result = match is_so {
+                    _ if is_double => Type::Double,
+                    // QUIRK(constant-conditions-decide-while-loading): the other
+                    // value does not matter. Seen in UZDoom 5.0.4.
+                    Some(true) => self.type_of(then).unwrap_or(Type::Int),
+                    Some(false) => self.type_of(otherwise).unwrap_or(Type::Int),
+                    None if self.are_truths(then, otherwise) => Type::Bool,
+                    None if self.is_unsigned(then) && self.is_unsigned(otherwise) => Type::Uint,
+                    // QUIRK(only-two-uint-make-a-uint): seen in UZDoom 5.0.4.
+                    None => Type::Int,
                 };
                 let kind = ExpressionKind::Conditional(condition, then, otherwise);
                 self.add(kind, Some(result), span)
@@ -715,7 +739,18 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (true, [Some(value)]) = (is_one, &values[..]) else {
             return Found::Neither;
         };
-        if self.constant(*value).is_some() {
+        let is_whole = |it: Type| it.is_whole();
+        // QUIRK(a-constant-remembers-how-it-was-written): a fraction becomes an
+        // `int`. Seen in UZDoom 5.0.4.
+        let is_fraction = matches!(self.constant(*value), Some(Constant::Double(_)));
+        let needed = if is_fraction && needed == Type::Uint {
+            Type::Int
+        } else {
+            needed
+        };
+        if self.constant(*value).is_some()
+            || needed.is_whole() && self.type_of(*value).is_some_and(is_whole)
+        {
             self.convert(*value, needed);
         }
         if self.type_of(*value) == Some(needed) {
@@ -741,6 +776,11 @@ impl<'all, 'text> Checker<'all, 'text> {
                 return None;
             }
             _ if self.is_double(value) => Type::Double,
+            // The number was not written with `u`, as in `-uint(5)`.
+            UnaryOperator::Negate if matches!(self.constant(value), Some(Constant::Int(_))) => {
+                Type::Int
+            }
+            _ if self.is_unsigned(value) => Type::Uint,
             _ => Type::Int,
         };
         Some((ExpressionKind::Unary(operator, value), result))
@@ -770,7 +810,23 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.convert(right, Type::Double);
             }
             self.meet(left, right);
+            let whole = self.whole(operator, left, right);
+            let are_known = [left, right].iter().all(|it| self.constant(*it).is_some());
             let result = match operator {
+                BinaryOperator::Power => Type::Double,
+                // QUIRK(a-constant-cannot-be-a-bool): so this is an `int`. Seen
+                // in UZDoom 5.0.4.
+                BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Like
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual
+                    if are_known =>
+                {
+                    Type::Int
+                }
                 BinaryOperator::Equal
                 | BinaryOperator::NotEqual
                 | BinaryOperator::Like
@@ -779,14 +835,14 @@ impl<'all, 'text> Checker<'all, 'text> {
                 | BinaryOperator::Greater
                 | BinaryOperator::GreaterEqual => Type::Bool,
                 BinaryOperator::BitAnd | BinaryOperator::BitOr | BinaryOperator::BitXor
-                    if are_truths =>
+                    if are_truths && !are_known =>
                 {
                     Type::Bool
                 }
-                BinaryOperator::Order => Type::Int,
-                BinaryOperator::Power => Type::Double,
+                BinaryOperator::Order if is_double => Type::Int,
                 _ if is_double => Type::Double,
-                _ => Type::Int,
+                // QUIRK(the-order-of-two-uint-is-a-uint): seen in UZDoom 5.0.4.
+                _ => whole,
             };
             return Some((ExpressionKind::Binary(operator, left, right), result));
         };
@@ -802,6 +858,41 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.convert(right, Type::Double);
         }
         is_double
+    }
+
+    /// The type of a calculation without any `double`. If it is `uint`, both
+    /// values become one.
+    // QUIRK(an-int-becomes-a-uint-beside-one): so -1 is greater than any other
+    // number there. Seen in UZDoom 5.0.4.
+    fn whole(&mut self, operator: BinaryOperator, left: ExpressionId, right: ExpressionId) -> Type {
+        let parts = [left, right];
+        // QUIRK(constants-calculate-with-a-sign): seen in UZDoom 5.0.4.
+        if parts.iter().all(|it| self.constant(*it).is_some()) {
+            return Type::Int;
+        }
+        let is_shift = matches!(
+            operator,
+            BinaryOperator::ShiftLeft
+                | BinaryOperator::ShiftRight
+                | BinaryOperator::ShiftRightUnsigned
+        );
+        if is_shift {
+            let is_unsigned = self.is_unsigned(left);
+            return if is_unsigned { Type::Uint } else { Type::Int };
+        }
+        let types = parts.map(|it| self.type_of(it));
+        // QUIRK(only-two-uint-make-a-uint): a `bool` makes it an `int`. Seen in
+        // UZDoom 5.0.4.
+        if !types.contains(&Some(Type::Uint)) || !types.iter().flatten().all(|it| it.is_whole()) {
+            return Type::Int;
+        }
+        self.convert(left, Type::Uint);
+        self.convert(right, Type::Uint);
+        Type::Uint
+    }
+
+    fn is_unsigned(&self, id: ExpressionId) -> bool {
+        self.type_of(id) == Some(Type::Uint)
     }
 
     fn is_double(&self, id: ExpressionId) -> bool {
@@ -820,7 +911,14 @@ impl<'all, 'text> Checker<'all, 'text> {
         let value = self.value(value);
         let (local, result) = self.target(target)?;
         let value = value?;
-        self.convert(value, result);
+        // QUIRK(a-fraction-becomes-a-uint-in-two-ways): this is the other one.
+        // Seen in UZDoom 5.0.4.
+        let needed = if result.is_whole() && self.type_of(value) != Some(result) {
+            Type::Int
+        } else {
+            result
+        };
+        self.convert(value, needed);
         Some((ExpressionKind::Assign(local, value), result))
     }
 
@@ -834,7 +932,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let value = self.value(value);
         let (local, result) = self.target(target)?;
         let value = value?;
-        if result == Type::Int
+        if result.is_whole()
             && self.is_double(value)
             && let Found::Value(old) = self.found(target)
         {
@@ -844,7 +942,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             let Found::Value(sum) = self.add(sum, Some(Type::Double), span) else {
                 return None;
             };
-            self.convert(sum, result);
+            self.convert(sum, Type::Int);
             return Some((ExpressionKind::Assign(local, sum), result));
         }
         if result == Type::Double {
@@ -852,6 +950,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(span, NO_BITS);
                 return None;
             }
+            self.convert(value, result);
+        }
+        if result == Type::Uint {
             self.convert(value, result);
         }
         // Only what gives a `bool` again.

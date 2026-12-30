@@ -12,6 +12,8 @@ use crate::types::Type;
 pub(super) enum Constant {
     /// Also a `bool`, as 0 or 1.
     Int(i32),
+    /// A number marked with `u`.
+    Uint(u32),
     Double(f64),
 }
 
@@ -19,6 +21,7 @@ impl Constant {
     pub(super) fn is_true(self) -> bool {
         match self {
             Self::Int(value) => value != 0,
+            Self::Uint(value) => value != 0,
             Self::Double(value) => value != 0.0,
         }
     }
@@ -26,7 +29,7 @@ impl Constant {
     /// The type of the constant if nothing asks for another one.
     pub(super) const fn natural_type(self) -> Type {
         match self {
-            Self::Int(_) => Type::Int,
+            Self::Int(_) | Self::Uint(_) => Type::Int,
             Self::Double(_) => Type::Double,
         }
     }
@@ -34,6 +37,7 @@ impl Constant {
     pub(super) fn int(self) -> i32 {
         match self {
             Self::Int(value) => value,
+            Self::Uint(value) => value.cast_signed(),
             Self::Double(value) => double::to_int(value),
         }
     }
@@ -41,6 +45,7 @@ impl Constant {
     fn double(self) -> f64 {
         match self {
             Self::Int(value) => value.into(),
+            Self::Uint(value) => value.into(),
             Self::Double(value) => value,
         }
     }
@@ -49,7 +54,10 @@ impl Constant {
     pub(super) fn converted(self, needed: Type) -> ExpressionKind {
         match (needed, self) {
             (Type::Bool, _) => ExpressionKind::Truth(self.is_true()),
-            (Type::Int, _) => ExpressionKind::Integer(self.int()),
+            // QUIRK(a-constant-remembers-how-it-was-written): so `int(4000000000u)`
+            // still becomes the `double` 4000000000. Seen in UZDoom 5.0.4.
+            (Type::Int | Type::Uint, Self::Uint(value)) => ExpressionKind::Unsigned(value),
+            (Type::Int | Type::Uint, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
         }
     }
@@ -61,6 +69,7 @@ impl Checker<'_, '_> {
         match self.checked.expressions.get(id.0)?.kind {
             ExpressionKind::Truth(value) => Some(Constant::Int(value.into())),
             ExpressionKind::Integer(value) => Some(Constant::Int(value)),
+            ExpressionKind::Unsigned(value) => Some(Constant::Uint(value)),
             ExpressionKind::Double(value) => Some(Constant::Double(value)),
             _ => None,
         }
@@ -71,9 +80,23 @@ impl Checker<'_, '_> {
     pub(super) fn calculated(&self, kind: &ExpressionKind) -> Option<(Constant, ExpressionId)> {
         match *kind {
             ExpressionKind::Unary(operator, value) => {
-                Some((unary(operator, self.constant(value)?), value))
+                let mut constant = self.constant(value)?;
+                if let (UnaryOperator::Negate, Constant::Uint(_)) = (operator, constant)
+                    && !self.is_unsigned(value)
+                {
+                    constant = Constant::Int(constant.int());
+                }
+                Some((unary(operator, constant), value))
             }
             ExpressionKind::Binary(operator, left, right) => {
+                // QUIRK(constants-calculate-with-a-sign): but this one looks at
+                // the type. Seen in UZDoom 5.0.4.
+                let operator = match operator {
+                    BinaryOperator::ShiftRight if self.is_unsigned(left) => {
+                        BinaryOperator::ShiftRightUnsigned
+                    }
+                    _ => operator,
+                };
                 let result = binary(operator, self.constant(left)?, self.constant(right)?);
                 Some((result?, left))
             }
@@ -127,9 +150,12 @@ fn unary(operator: UnaryOperator, value: Constant) -> Constant {
     match (operator, value) {
         (UnaryOperator::LogicalNot, _) => Constant::Int((!value.is_true()).into()),
         (UnaryOperator::Negate, Constant::Int(value)) => Constant::Int(value.wrapping_neg()),
+        (UnaryOperator::Negate, Constant::Uint(value)) => Constant::Uint(value.wrapping_neg()),
         // Not the negative 0 that a variable gives.
         (UnaryOperator::Negate, Constant::Double(value)) => Constant::Double(0.0 - value),
-        (UnaryOperator::BitNot, Constant::Int(value)) => Constant::Int(!value),
+        (UnaryOperator::BitNot, Constant::Int(_) | Constant::Uint(_)) => {
+            Constant::Int(!value.int())
+        }
         // Bits of a `double` have been refused.
         (UnaryOperator::Plus | UnaryOperator::BitNot, _) => value,
     }
@@ -137,10 +163,12 @@ fn unary(operator: UnaryOperator, value: Constant) -> Constant {
 
 /// Division by 0 has no result.
 fn binary(operator: BinaryOperator, left: Constant, right: Constant) -> Option<Constant> {
-    if let (Constant::Int(left), Constant::Int(right)) = (left, right)
-        && operator != BinaryOperator::Power
-    {
-        return integers(operator, left, right).map(Constant::Int);
+    let is_double = |it| matches!(it, Constant::Double(_));
+    // The order compares them as they were written.
+    if !is_double(left) && !is_double(right) && operator != BinaryOperator::Order {
+        // QUIRK(constants-calculate-with-a-sign): so `5u > -1` is true, but not
+        // `five > -1` with a variable. Seen in UZDoom 5.0.4.
+        return integers(operator, left.int(), right.int()).map(Constant::Int);
     }
     let (left, right) = (left.double(), right.double());
     let result = match operator {
@@ -186,11 +214,11 @@ const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32
         BinaryOperator::BitAnd => left & right,
         BinaryOperator::BitOr => left | right,
         BinaryOperator::BitXor => left ^ right,
-        BinaryOperator::Order => integer::order(left, right),
-        // A power is a `double`.
-        BinaryOperator::Equal | BinaryOperator::Like | BinaryOperator::Power => {
-            (left == right) as i32
-        }
+        // The last two do not come here.
+        BinaryOperator::Equal
+        | BinaryOperator::Like
+        | BinaryOperator::Power
+        | BinaryOperator::Order => (left == right) as i32,
         BinaryOperator::NotEqual => (left != right) as i32,
         BinaryOperator::Less => (left < right) as i32,
         BinaryOperator::LessEqual => (left <= right) as i32,

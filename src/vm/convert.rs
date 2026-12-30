@@ -9,13 +9,14 @@ pub(super) const MAX_VALUES: usize = 8;
 
 /// The arguments of a function, as a tuple of up to eight values.
 ///
-/// An `int` of ZScript is an [`i32`], a `double` is an [`f64`], and a `bool` is
+/// An `int` of ZScript is an [`i32`], a `uint` is a [`u32`], a `double` is an [`f64`], and a `bool` is
 /// a [`bool`]. A single argument is written `(i32,)`, and none is `()`. Only
 /// Bloodstone can implement this trait.
 pub trait Arguments: private::Arguments {}
 
-/// What a function returns: `()` for `void`, [`i32`] for `int`, [`f64`] for
-/// `double`, and [`bool`] for `bool`. Two to eight results are a tuple.
+/// What a function returns: `()` for `void`, [`i32`] for `int`, [`u32`] for
+/// `uint`, [`f64`] for `double`, and [`bool`] for `bool`. Two to eight results
+/// are a tuple.
 ///
 /// Only Bloodstone can implement this trait.
 pub trait Returned: private::Returned {}
@@ -66,6 +67,18 @@ impl private::Value for i32 {
     }
 }
 
+impl private::Value for u32 {
+    const TYPE: Type = Type::Uint;
+
+    fn to_bits(self) -> u64 {
+        self.into()
+    }
+
+    fn from_bits(bits: u64) -> Self {
+        int_from_bits(bits).cast_unsigned()
+    }
+}
+
 impl private::Value for f64 {
     const TYPE: Type = Type::Double;
 
@@ -91,6 +104,7 @@ impl private::Value for bool {
 }
 
 impl Returned for i32 {}
+impl Returned for u32 {}
 impl Returned for f64 {}
 impl Returned for bool {}
 

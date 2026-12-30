@@ -3,7 +3,7 @@
 use super::Checker;
 use super::constant::Constant;
 use crate::error::{Errors, quoted};
-use crate::parse::tree::{ExpressionKind, Root};
+use crate::parse::tree::Root;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::types::Type;
 
@@ -94,9 +94,19 @@ pub(super) fn defaults(
         let Some(body) = program.values.get(function.package) else {
             return Vec::new();
         };
-        let values = function.defaults.iter().map(|value| {
+        let parameters = &function.signature.parameters;
+        let first = parameters.len().saturating_sub(function.defaults.len());
+        let needed = parameters.iter().skip(first);
+        let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
             let mut checker = Checker::new(program, constants, body, errors);
-            checker.known(*value).map(|(value, _)| value)
+            let (constant, _) = checker.known(*value)?;
+            // QUIRK(a-default-value-is-known-while-loading): an `int` can have a
+            // fraction there. Seen in UZDoom 5.0.4.
+            if *needed == Type::Uint && matches!(constant, Constant::Double(_)) {
+                let message = "the default value of a `uint` has to be a whole number";
+                checker.errors.report(checker.span(value.id), message);
+            }
+            Some(constant)
         });
         values.collect()
     });
@@ -117,11 +127,9 @@ impl Checker<'_, '_> {
 
     fn named(mut self, constant: &resolve::Constant<'_>) -> Option<Constant> {
         let (value, result) = self.known(constant.value)?;
-        let expression = self.body.tree.expressions.get(constant.value.id.0);
-        let is_sum = expression.is_some_and(|it| matches!(it.kind, ExpressionKind::Binary(..)));
-        // QUIRK(a-constant-cannot-be-a-bool): but `1 < 2` is accepted, as 1. Seen
-        // in UZDoom 5.0.4.
-        if result == Some(Type::Bool) && !is_sum {
+        // QUIRK(a-constant-cannot-be-a-bool): but `1 < 2` is an `int`. Seen in
+        // UZDoom 5.0.4.
+        if result == Some(Type::Bool) {
             let message = "a constant cannot be a `bool`; use 0 or 1";
             self.errors.report(self.span(constant.value.id), message);
             return None;
@@ -131,6 +139,10 @@ impl Checker<'_, '_> {
             self.errors.report(self.span(constant.value.id), message);
             return None;
         }
-        Some(value)
+        // QUIRK(a-constant-is-an-int-or-a-double): seen in UZDoom 5.0.4.
+        Some(match value {
+            Constant::Uint(_) => Constant::Int(value.int()),
+            _ => value,
+        })
     }
 }

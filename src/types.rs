@@ -7,7 +7,16 @@ pub enum Type {
     /// Kept as 0 or 1.
     Bool,
     Int,
+    /// Has no sign.
+    Uint,
     Double,
+}
+
+impl Type {
+    /// Whether it is an `int` or `uint`, which have the same bits.
+    pub(crate) const fn is_whole(self) -> bool {
+        matches!(self, Self::Int | Self::Uint)
+    }
 }
 
 /// What a function takes and gives.

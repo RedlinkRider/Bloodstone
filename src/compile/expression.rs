@@ -110,6 +110,7 @@ impl Compiler<'_> {
             | ExpressionKind::Change(_, operator, right) => {
                 let constant = match self.body.expressions.get(right.0).map(|it| &it.kind) {
                     Some(&ExpressionKind::Integer(value)) => Some(value),
+                    Some(&ExpressionKind::Unsigned(value)) => Some(value.cast_signed()),
                     Some(&ExpressionKind::Truth(value)) => Some(value.into()),
                     _ => None,
                 };
@@ -167,9 +168,12 @@ impl Compiler<'_> {
                 if let Some(relation) = Relation::of(operator)
                     && !self.is_double(left) =>
             {
+                let is_unsigned = self.compare_unsigned(left, right);
                 let (left, right) = self.operands(left, right);
                 let relation = if when { relation } else { relation.opposite() };
-                self.add_jump(relation.jump(left, right), to, span);
+                let jump = relation.jump(left, right);
+                let jump = if is_unsigned { unsigned(jump) } else { jump };
+                self.add_jump(jump, to, span);
                 return Ok(left);
             }
             _ => self.value(id, expression)?,
@@ -222,6 +226,10 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::LoadInt { to, value })
             }
+            ExpressionKind::Unsigned(value) => {
+                let (to, value) = (self.take()?, value.cast_signed());
+                (to, Instruction::LoadInt { to, value })
+            }
             ExpressionKind::Double(value) => {
                 let to = self.take()?;
                 (to, self.load_double(to, value))
@@ -263,11 +271,18 @@ impl Compiler<'_> {
                 return Ok(to);
             }
             ExpressionKind::Binary(operator, left, right) => {
+                let is_unsigned = match operator {
+                    BinaryOperator::Divide | BinaryOperator::Remainder => {
+                        expression.result == Some(Type::Uint)
+                    }
+                    BinaryOperator::ShiftRight => self.type_of(left) == Some(Type::Uint),
+                    _ => self.compare_unsigned(left, right),
+                };
                 let from = self.place(left);
                 let right = self.right(right);
                 self.release(from);
                 let to = self.take()?;
-                (to, calculate(operator, to, from, right))
+                (to, calculate(operator, to, from, right, is_unsigned))
             }
             ExpressionKind::Change(index, operator, value) => {
                 let variable = self.variable(index);
@@ -278,13 +293,20 @@ impl Compiler<'_> {
                     self.add_double(operator, result, variable, from, span);
                     return self.set(id, variable, result, span);
                 }
+                let is_unsigned = expression.result == Some(Type::Uint);
                 let right = self.right(value);
                 if matches!(self.use_of(id), Use::Nothing) {
-                    self.add(calculate(operator, variable, variable, right), span);
+                    self.add(
+                        calculate(operator, variable, variable, right, is_unsigned),
+                        span,
+                    );
                     return Ok(variable);
                 }
                 let result = self.take()?;
-                self.add(calculate(operator, result, variable, right), span);
+                self.add(
+                    calculate(operator, result, variable, right, is_unsigned),
+                    span,
+                );
                 return self.set(id, variable, result, span);
             }
             ExpressionKind::Step(index, step) => {
@@ -361,9 +383,11 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<Register> {
         let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
-            (Type::Int, Type::Bool) => |to, from| Instruction::IsNotZero { to, from },
+            (Type::Int | Type::Uint, Type::Bool) => |to, from| Instruction::IsNotZero { to, from },
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },
             (Type::Double, Type::Int) => |to, from| Instruction::DoubleToInt { to, from },
+            (Type::Double, Type::Uint) => |to, from| Instruction::DoubleToUint { to, from },
+            (Type::Uint, Type::Double) => |to, from| Instruction::UintToDouble { to, from },
             (Type::Int | Type::Bool, Type::Double) => {
                 |to, from| Instruction::IntToDouble { to, from }
             }
@@ -424,6 +448,16 @@ impl Compiler<'_> {
     fn is_double(&self, id: ExpressionId) -> bool {
         let expression = self.body.expressions.get(id.0);
         expression.and_then(|it| it.converted.or(it.result)) == Some(Type::Double)
+    }
+
+    fn type_of(&self, id: ExpressionId) -> Option<Type> {
+        self.body.expressions.get(id.0)?.result
+    }
+
+    /// Whether two whole numbers are compared without a sign.
+    fn compare_unsigned(&self, left: ExpressionId, right: ExpressionId) -> bool {
+        let types = [left, right].map(|it| self.type_of(it));
+        types.contains(&Some(Type::Uint)) && types.iter().flatten().all(|it| it.is_whole())
     }
 
     fn call(
@@ -523,10 +557,50 @@ enum Right {
     Added(i32),
 }
 
-fn calculate(operator: BinaryOperator, to: Register, from: Register, right: Right) -> Instruction {
+fn calculate(
+    operator: BinaryOperator,
+    to: Register,
+    from: Register,
+    right: Right,
+    is_unsigned: bool,
+) -> Instruction {
     match right {
+        Right::Place(right) if is_unsigned => unsigned(binary(operator, to, from, right)),
         Right::Place(right) => binary(operator, to, from, right),
         Right::Added(value) => Instruction::AddConstantInt { to, from, value },
+    }
+}
+
+/// The same instruction for `uint`. Most of them have no sign in any case.
+const fn unsigned(instruction: Instruction) -> Instruction {
+    match instruction {
+        Instruction::DivInt { to, left, right } => Instruction::DivUint { to, left, right },
+        Instruction::RemInt { to, left, right } => Instruction::RemUint { to, left, right },
+        Instruction::ShrInt { to, left, right } => Instruction::ShrUnsignedInt { to, left, right },
+        Instruction::OrderInt { to, left, right } => Instruction::OrderUint { to, left, right },
+        Instruction::LessInt { to, left, right } => Instruction::LessUint { to, left, right },
+        Instruction::LessEqualInt { to, left, right } => {
+            Instruction::LessEqualUint { to, left, right }
+        }
+        Instruction::JumpIfLessInt {
+            left,
+            right,
+            target,
+        } => Instruction::JumpIfLessUint {
+            left,
+            right,
+            target,
+        },
+        Instruction::JumpIfLessEqualInt {
+            left,
+            right,
+            target,
+        } => Instruction::JumpIfLessEqualUint {
+            left,
+            right,
+            target,
+        },
+        _ => instruction,
     }
 }
 

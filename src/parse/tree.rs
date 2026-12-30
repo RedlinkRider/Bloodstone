@@ -54,6 +54,7 @@ pub(crate) enum TypeName<'text> {
     Void,
     Bool,
     Int,
+    Uint,
     /// `double` or `float`
     Double,
     /// What a script declares
@@ -64,6 +65,7 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
     ("void", TypeName::Void),
     ("bool", TypeName::Bool),
     ("int", TypeName::Int),
+    ("uint", TypeName::Uint),
     ("double", TypeName::Double),
     // QUIRK(float-is-double): seen in UZDoom 5.0.4.
     ("float", TypeName::Double),
@@ -87,7 +89,6 @@ const UNSUPPORTED_TYPES: &[&str] = &[
     "statelabel",
     "string",
     "textureid",
-    "uint",
     "uint16",
     "uint8",
     "ushort",
@@ -247,10 +248,7 @@ pub(crate) struct Expression<'text> {
 pub(crate) enum ExpressionKind<'text> {
     Integer {
         value: i32,
-        #[cfg_attr(
-            not(test),
-            expect(dead_code, reason = "it matters once there is `uint`")
-        )]
+        /// Whether it is a `uint` with these bits.
         unsigned: bool,
     },
     Double(f64),
