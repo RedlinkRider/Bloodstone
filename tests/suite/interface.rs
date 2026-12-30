@@ -1,8 +1,10 @@
 //! What only a host can observe.
 
-use bloodstone::{LoadError, Package, Program, ScriptError};
+use bloodstone::{
+    CallError, FindError, FunctionHandle, LoadError, Package, Program, ScriptError, Session,
+};
 
-fn load(packages: &[(&str, &str)]) -> Result<Program, LoadError> {
+pub(crate) fn load(packages: &[(&str, &str)]) -> Result<Program, LoadError> {
     let packages: Vec<_> = packages
         .iter()
         .map(|(name, text)| Package::new(name, text))
@@ -24,16 +26,6 @@ fn errors_of_all_packages_come_in_their_order() {
 }
 
 #[test]
-fn a_script_without_mistakes_is_refused_as_unsupported() {
-    let error = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap_err();
-
-    assert_eq!(
-        error.to_string(),
-        "rules.zs:1: running scripts is not supported yet"
-    );
-}
-
-#[test]
 fn a_huge_script_is_refused_with_its_name() {
     let text = " ".repeat(16 * 1024 * 1024 + 1);
 
@@ -48,13 +40,12 @@ fn nesting_has_a_limit() {
     let load_nested = |open: &str, levels| {
         let (open, close) = (open.repeat(levels), ")".repeat(levels));
         let text = format!("class A {{ static int F(int a) {{ return {open}1{close}; }} }}");
-        load(&[("deep.zs", &text)]).unwrap_err().to_string()
+        load(&[("deep.zs", &text)]).map_err(|error| error.to_string())
     };
 
     for open in ["(", "F("] {
-        let accepted = load_nested(open, 256);
-        assert_eq!(accepted, "deep.zs:1: running scripts is not supported yet");
-        let refused = load_nested(open, 257);
+        assert!(load_nested(open, 256).is_ok());
+        let refused = load_nested(open, 257).unwrap_err();
         assert_eq!(refused, "deep.zs:1: this expression is nested too deeply");
     }
 }
@@ -83,6 +74,10 @@ fn results_can_be_sent_between_threads() {
     fn check<T: Send + Sync + 'static>() {}
 
     check::<Program>();
+    check::<Session>();
+    check::<FunctionHandle<(i32,), ()>>();
+    check::<FindError>();
+    check::<CallError>();
     check::<LoadError>();
     check::<ScriptError>();
 }

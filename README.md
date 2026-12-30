@@ -9,7 +9,7 @@
 
 Bloodstone is a work-in-progress (but intended to be full-fledged) implementation of [ZScript](https://zdoom.org/wiki/ZScript), the scripting language of the ZDoom family of source ports of video game Doom.
 
-> **Status: just started.** Bloodstone cannot run any script yet.
+> **Status: just started.** Bloodstone runs `static` functions that add, subtract and call each other, and nothing more yet.
 
 Bloodstone is developed with the help of AI tools; see [how they are used](#use-of-ai-tools).
 
@@ -36,6 +36,20 @@ cargo run -- --help
 ```
 
 Bloodstone hosts a command-line interface for manual use.
+
+A program uses the library like this:
+
+```rust
+use bloodstone::{Limits, Package, Program, Session};
+
+let script = "class Numbers { static int Add(int a, int b) { return a + b; } }";
+
+let program = Program::load(&[Package::new("numbers.zs", script)])?;
+let add = program.function::<(i32, i32), i32>("Numbers", "Add")?;
+let mut session = Session::start(&program, Limits::default());
+
+assert_eq!(session.call(&add, (2, 3))?, 5);
+```
 
 ## Contributing
 

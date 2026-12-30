@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, and `compile` produces bytecode. Nothing runs it yet. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts cannot call the host yet. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -72,7 +72,7 @@ Tests use a tiny host of their own with a few functions and objects. If somethin
 
 ## What the host does
 
-A host, such as Redlink, takes five steps. Only the frame of the first is built:
+A host, such as Redlink, takes five steps. Of these, 1, 2 and 5 are built, without included files and without lending a game:
 
 1. **Load.** It hands over the scripts, later also a way to get included files by name, and gets either a checked program or a list of all errors found, each with file and line.
 2. **Find.** It looks up a script's function once, by name and by the Rust types it will pass and receive. If they fit the script, it gets a handle, and later calls need neither a search nor a check of the types.
@@ -80,7 +80,7 @@ A host, such as Redlink, takes five steps. Only the frame of the first is built:
 4. **Start.** It opens a [session](#three-parts) for a running game, with its functions and with limits on time, memory and call depth. Every native function that is missing or has other types is reported here.
 5. **Call.** It passes the handle, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
 
-For the script [rules.zs](../samples/rules.zs), that could look like this. It is a sketch, not working code:
+For the script [rules.zs](../samples/rules.zs), that could look like this. It is a sketch: `Natives`, `Call` and lending `game` do not work yet.
 
 ```rust
 let program = Program::load(&[Package::new("rules.zs", text)])?;
@@ -107,7 +107,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 * **No access by default.** The library opens no files, network connections or programs. Each native function is a door that the host opens, so the host has to check what a script passes to it. Bloodstone checks the types, not whether the values make sense.
 * **Memory stays safe.** [Unsafe code](engineering-standards.md#unsafe-code) is forbidden for now. Bytecode is verified before it runs, and never read from a file.
 * **Loading is limited:** the size of a script, the nesting of expressions, the registers of a function and the number of errors kept.
-* **Running is limited** by the host: instructions, call depth and memory.
+* **Running is limited** by the host: instructions, nested calls and memory. Each has a default. Calls between script functions do not use the stack of the host.
 * **Messages are harmless.** Text from a script is shortened, and its control characters are replaced, before it appears in an error. Otherwise it could send commands to the terminal that shows it.
 
 ## The command-line tool
@@ -122,7 +122,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, only the first instructions of the [bytecode](#bytecode), their verification and their listing are built. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
+Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session without objects. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
 
 ### Three parts
 

@@ -4,7 +4,7 @@ use std::env;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-ZScript for Rust. Bloodstone cannot read or run any script yet.
+ZScript for Rust. This tool has no command for scripts yet.
 
 Usage: bloodstone [OPTION]
 

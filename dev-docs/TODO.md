@@ -15,15 +15,14 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 ## First running script
 
-The goal is the [vertical slice](roadmap.md#now): [add.zs](../samples/add.zs), then [rules.zs](../samples/rules.zs).
+The goal is the [vertical slice](roadmap.md#now): [rules.zs](../samples/rules.zs). [add.zs](../samples/add.zs) runs.
 
 - [ ] Write the small test host that all later tests use.
-- [ ] Build loading, finding and calling, as far as this needs them. See [What the host does](architecture.md#what-the-host-does).
 - [ ] Run [rules.zs](../samples/rules.zs), whose `Hurt` the host provides, in a test.
 
 ## Afterwards
 
-- [ ] With loops: test that an endless one ends with an error at the host's limit. The same for endless recursion.
+- [ ] With loops: test that an endless one ends with an error at the host's limit.
 
 ## To find out in UZDoom
 
@@ -40,5 +39,4 @@ Run a small script for each and record the result as a test, following [Reproduc
 ## Repository
 
 - [ ] Start the [platform test](../.github/workflows/native-target-evaluation.yml) on GitHub once and fix what it finds.
-- [ ] Show in the [README](../README.md) how to use the library, once it can run something.
 - [ ] Write the human guide in [public/docs](../public/docs/README.md).

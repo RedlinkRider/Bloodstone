@@ -1,8 +1,9 @@
 //! Types, and the numbers of classes and functions.
 
-/// The type of a value.
+/// The type of a value. It is `pub` only for the hidden half of public traits:
+/// hosts cannot reach this module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Type {
+pub enum Type {
     Int,
 }
 

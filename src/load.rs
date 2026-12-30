@@ -6,6 +6,7 @@ use crate::error::{Errors, LoadError};
 use crate::parse::parse;
 use crate::resolve::resolve;
 use crate::source::Sources;
+use crate::vm::Program;
 
 /// The script of one mod, or of the game itself.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -23,16 +24,12 @@ impl<'text> Package<'text> {
     }
 }
 
-/// Everything loaded from scripts.
-#[derive(Clone, Debug)]
-pub struct Program(());
-
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now.** Classes, functions, sums and calls
-    /// are read, checked and compiled, and mistakes in them reported, but
-    /// nothing can run the result yet.
+    /// For now they can contain classes with `static` functions that take and
+    /// give `int`, add, subtract and call each other. Anything else is an error
+    /// that says so.
     ///
     /// # Errors
     ///
@@ -78,8 +75,7 @@ impl Program {
             let span = function.map(|it| it.name.span).unwrap_or_default();
             errors.report(span, format!("a fault in Bloodstone: {problem}"));
         }
-        errors.report(Default::default(), "running scripts is not supported yet");
         errors.finish(&sources)?;
-        Ok(Self(()))
+        Ok(Self::new(resolved.index, bytecode, sources))
     }
 }
