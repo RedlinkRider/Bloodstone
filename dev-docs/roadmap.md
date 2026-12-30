@@ -17,6 +17,8 @@ A small game can keep its rules in Bloodstone. The owner still decides [when a v
 - **A real game:** a small trial in Redlink, so that the interface for hosts has met one.
 - **Safety:** no known script crashes or hangs Bloodstone, or takes gigabytes of memory. The [bugs](#bugs) below that concern this are fixed.
 
+Before the version is cut, a workflow on GitHub has to create the [Release](versioning/README.md#version-step) of each version when its tag is pushed: run the checks, take the text from the changelog and link the comparison. The version badge then returns to the README.
+
 Not needed: text and collections, scripts of others, actors, scopes and versions, more speed, and publishing on crates.io.
 
 ## Then
