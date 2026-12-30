@@ -3,6 +3,7 @@
 //! Most of them are only a script in `tests/scripts`.
 
 mod cli;
+mod collect;
 mod damaged;
 mod interface;
 mod natives;

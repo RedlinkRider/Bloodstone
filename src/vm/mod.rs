@@ -1,5 +1,6 @@
 //! The last stage: running bytecode.
 
+mod collect;
 mod convert;
 mod natives;
 mod objects;

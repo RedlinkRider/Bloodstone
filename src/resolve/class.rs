@@ -21,7 +21,7 @@ const MAX_PARENTS: usize = 128;
 const MAX_FIELDS: usize = 1 << u16::BITS;
 
 /// The class that every class without a parent has as its parent.
-const ROOT: &str = "Object";
+pub(crate) const ROOT: &str = "Object";
 
 #[derive(Debug)]
 pub(super) struct Class {

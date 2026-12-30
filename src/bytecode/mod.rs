@@ -535,7 +535,7 @@ impl Bytecode {
     }
 
     /// A class, its parent, and so on up to the first.
-    fn lineage(&self, class: ClassId) -> impl Iterator<Item = ClassId> {
+    pub(crate) fn lineage(&self, class: ClassId) -> impl Iterator<Item = ClassId> {
         successors(Some(class), |it| self.classes.get(it.index())?.parent)
     }
 

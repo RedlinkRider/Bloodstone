@@ -124,7 +124,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session without objects. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
+Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session with objects that only scripts know. Structs, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
 
 ### Three parts
 
@@ -175,13 +175,13 @@ void Rules.Attack(int r0, int r1)
 ### Objects and cleanup
 
 * **Ownership is split.** For a monster with the game's `health` and a mod's `rage`, Bloodstone owns the object's identity, its class and `rage`, and the host owns `health`. An object that only scripts know needs nothing from the host. Each access to a native field crosses the interface.
-* **An object is an ID**: a place in a table, and a count of how often that place was reused, so an old ID never finds a newer object.
-* **Destroying and freeing are two steps**, as scripts can tell them apart. After `Destroy()`, a reference read from a field or an array is null. According to zdoom-agent-docs, a local variable still reaches the object until the function ends. `Destroy()` therefore only marks the object, and its place is freed later.
+* **An object is an ID**: a place in a table, and a count of how often that place was reused, so an old ID never finds a newer object. Only the host's IDs need that count, because a place is freed only between calls and no script refers to it then. Registers and fields hold just the place.
+* **Destroying and freeing are two steps**, as scripts can tell them apart. After `Destroy()`, a reference read from a field or an array is null. A local variable still reaches the object, as seen in UZDoom 5.0.4. `Destroy()` therefore only marks the object, and its place is freed later.
 * **A garbage collector is needed**, because scripts create objects with `new` and never have to free them. Counting references is not enough: two objects that refer to each other would stay forever.
-* **It runs only between calls.** UZDoom also collects between frames and tics, never inside a script. No registers have to be searched then, which removes a large source of mistakes. Within one call, the host's memory limit applies.
-* **Start with the simplest kind:** mark everything that can be reached, then free the rest. That is a few hundred lines, not a project of its own. Spreading the work over several frames is a far larger step, taken only if measured pauses ask for it.
-* **The collector can run scripts.** UZDoom destroys an unreachable object before freeing it, and that calls its `OnDestroy`. Which objects die is settled first, then the scripts run, and memory is freed last.
-* **The host names the objects it refers to**, or they would be freed. A forgotten one is a bug, but it gives a null reference and never damaged memory.
+* **It runs only between calls**, when the host calls `Session::collect`. UZDoom also collects between frames and tics, never inside a script. No registers have to be searched then, which removes a large source of mistakes. Within one call, the host's memory limit applies.
+* **It is the simplest kind:** it marks everything that can be reached, then frees the rest. That took about 100 lines. Spreading the work over several frames is a far larger step, taken only if measured pauses ask for it.
+* **The collector can run scripts.** UZDoom destroys an unreachable object before freeing it, and that calls its `OnDestroy`. Which objects die is settled first, then the scripts run, the oldest object first, and the memory is freed in the next round. An `OnDestroy` can fail. The host gets that error, the object counts as destroyed, and the others follow in the next round.
+* **The host names the objects it refers to** with `Session::keep`, or they would be freed. A forgotten one is a bug, but it gives a null reference and never damaged memory.
 
 ### Saving
 

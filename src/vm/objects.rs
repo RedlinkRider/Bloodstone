@@ -1,5 +1,6 @@
 //! The objects that scripts have created, and their fields.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::run::Stop;
@@ -12,6 +13,10 @@ use crate::types::ClassId;
 /// its fields through functions of the script. Functions take and give an
 /// `Option<Object>`, which is `None` for `null`. It works only in the
 /// [session](crate::Session) that it comes from.
+///
+/// Whatever the host does not [keep](crate::Session::keep) can be gone after the
+/// next [`collect`](crate::Session::collect). It counts as `null` then, and never
+/// as another object.
 ///
 /// Its class is not known to Rust, as scripts declare classes long after the host
 /// was compiled. An object of a wrong class is therefore an error at the call.
@@ -38,6 +43,8 @@ pub struct Object {
     /// The number of its [`Objects`].
     session: u64,
     number: u32,
+    /// Places are used again, but this number never is.
+    born: u64,
 }
 
 /// All objects of a session.
@@ -50,7 +57,17 @@ pub struct Objects {
     /// Another one in each session, so that none takes the objects of another.
     session: u64,
     /// The first place is never used.
-    places: Vec<Entry>,
+    pub(super) places: Vec<Entry>,
+    /// The places of objects that are gone.
+    free: Vec<u32>,
+    /// How many objects were ever created.
+    created: u64,
+    /// The objects that the host keeps, and how often.
+    pub(super) kept: BTreeMap<u32, usize>,
+    /// How much memory those take that were in use at the last collection.
+    pub(super) used: usize,
+    /// Whether some unused objects were not destroyed then.
+    pub(super) is_unfinished: bool,
     /// How much memory all of them take.
     bytes: usize,
 }
@@ -61,14 +78,22 @@ impl Default for Objects {
         Self {
             session: NEXT.fetch_add(1, Ordering::Relaxed),
             places: Vec::new(),
+            free: Vec::new(),
+            created: 0,
+            kept: BTreeMap::new(),
+            used: 0,
+            is_unfinished: false,
             bytes: 0,
         }
     }
 }
 
 #[derive(Debug)]
-struct Entry {
+pub(super) struct Entry {
     class: ClassId,
+    /// Counts all objects from 1, so that the oldest has the lowest. It is 0 if
+    /// the place is free.
+    born: u64,
     fields: Box<[u64]>,
 }
 
@@ -80,6 +105,11 @@ const OBJECT_BYTES: usize = size_of::<Entry>() + 16;
 /// all others.
 const IS_DESTROYED: usize = 0;
 
+/// The memory of an object with this many fields.
+const fn bytes(fields: usize) -> usize {
+    fields.saturating_mul(size_of::<u64>()) + OBJECT_BYTES
+}
+
 impl Objects {
     pub(super) const fn bytes(&self) -> usize {
         self.bytes
@@ -87,17 +117,22 @@ impl Objects {
 
     /// The object with a number for the host. 0 has none.
     pub(super) fn object(&self, number: u32) -> Option<Object> {
-        let session = self.session;
-        (number != 0).then_some(Object { session, number })
+        let (session, born) = (self.session, self.born(number));
+        let object = Object {
+            session,
+            number,
+            born,
+        };
+        (born != 0).then_some(object)
     }
 
-    /// The number of an object that the host passes.
+    /// The number of an object that the host passes. One that is gone is `null`.
     pub(super) fn number(&self, object: Object) -> Result<u32, CallErrorKind> {
-        if object.session == self.session {
-            Ok(object.number)
-        } else {
-            Err(CallErrorKind::OtherSession)
+        if object.session != self.session {
+            return Err(CallErrorKind::OtherSession);
         }
+        let is_there = self.born(object.number) == object.born;
+        Ok(if is_there { object.number } else { 0 })
     }
 
     /// Creates an object with this many fields, unless it takes more memory
@@ -108,23 +143,67 @@ impl Objects {
         fields: usize,
         available: usize,
     ) -> Result<i32, Stop> {
-        let bytes = fields.saturating_mul(size_of::<u64>()) + OBJECT_BYTES;
+        let bytes = bytes(fields);
         if bytes > available {
             return Err(Stop::Memory);
         }
         if self.places.is_empty() {
             self.places.push(Entry {
                 class,
+                born: 0,
                 fields: Box::default(),
             });
         }
-        let number = i32::try_from(self.places.len()).map_err(|_| Stop::Memory)?;
-        self.places.push(Entry {
+        self.created += 1;
+        let entry = Entry {
             class,
+            born: self.created,
             fields: vec![0; fields].into(),
-        });
+        };
+        let free = self.free.pop();
+        let number = free.map_or(self.places.len(), |it| it as usize);
+        let result = i32::try_from(number).map_err(|_| Stop::Memory)?;
+        match self.places.get_mut(number) {
+            Some(place) => *place = entry,
+            None => self.places.push(entry),
+        }
         self.bytes += bytes;
-        Ok(number)
+        Ok(result)
+    }
+
+    /// Makes room for another object. Nothing may refer to this one.
+    pub(super) fn free(&mut self, number: u32) {
+        let place = self.places.get_mut(number as usize);
+        if let Some(entry) = place.filter(|it| it.born != 0) {
+            entry.born = 0;
+            self.bytes -= bytes(std::mem::take(&mut entry.fields).len());
+            self.free.push(number);
+        }
+    }
+
+    /// Which of all objects it was, or 0 if there is none.
+    pub(super) fn born(&self, number: u32) -> u64 {
+        self.places.get(number as usize).map_or(0, |it| it.born)
+    }
+
+    pub(super) fn is_destroyed(&self, number: u32) -> bool {
+        let entry = self.places.get(number as usize);
+        let mark = entry.and_then(|it| it.fields.get(IS_DESTROYED));
+        mark.is_some_and(|it| *it != 0)
+    }
+
+    /// Marks an object as destroyed, whatever its `OnDestroy` did.
+    pub(super) fn set_destroyed(&mut self, number: u32) {
+        let entry = self.places.get_mut(number as usize);
+        if let Some(mark) = entry.and_then(|it| it.fields.get_mut(IS_DESTROYED)) {
+            *mark = 1;
+        }
+    }
+
+    pub(super) fn bytes_of(&self, number: u32) -> usize {
+        let entry = self.places.get(number as usize);
+        let entry = entry.filter(|it| it.born != 0);
+        entry.map_or(0, |it| bytes(it.fields.len()))
     }
 
     pub(super) fn class(&self, object: u32) -> Result<ClassId, Stop> {
@@ -169,3 +248,6 @@ const fn missing(object: u32) -> Stop {
         Stop::Broken
     }
 }
+
+#[cfg(test)]
+mod tests;

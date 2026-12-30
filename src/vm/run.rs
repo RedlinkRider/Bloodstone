@@ -114,6 +114,10 @@ impl Machine {
         &self.shared.objects
     }
 
+    pub(super) const fn objects_mut(&mut self) -> &mut Objects {
+        &mut self.shared.objects
+    }
+
     /// Checks that objects from the host have the classes that a script expects.
     pub(super) fn expect(
         &self,

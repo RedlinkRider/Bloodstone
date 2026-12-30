@@ -17,7 +17,7 @@ use crate::types::{ClassId, Field, FunctionId, Signature, Type};
 use access::Access;
 use body::{resolve_body, resolve_values};
 use class::Class;
-pub(crate) use class::Member;
+pub(crate) use class::{Member, ROOT};
 use overriding::Kind;
 
 /// All classes, functions and constants, in the order of the packages and their text.

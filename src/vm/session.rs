@@ -5,10 +5,12 @@ use std::fmt::{self, Debug, Display, Formatter};
 
 use super::convert::{Arguments, Returned};
 use super::natives::{Call, LinkError, Natives, Run};
+use super::objects::Object;
 use super::program::{FunctionHandle, Loaded, Program};
 use super::run::{Failure, Linked, MAX_TRACED, Machine, Stop};
 use crate::error::shown_place;
 use crate::escape::escaped;
+use crate::resolve::ROOT;
 
 /// The scripts of one running game. `H` is the host's own data, which its
 /// [native functions](Natives) use.
@@ -57,12 +59,17 @@ impl<H> Session<H> {
         arguments: A,
         host: &mut H,
     ) -> Result<R, CallError> {
+        self.start_call(host).call(function, arguments)
+    }
+
+    /// Gets ready for a call from outside, which may use all that the limits allow.
+    fn start_call<'a>(&'a mut self, host: &'a mut H) -> Call<'a, H> {
         self.machine.clear();
         self.machine.shared.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
         self.machine.max_host_depth = self.limits.nested_host_calls;
         self.machine.max_memory = self.limits.memory;
-        let mut call = Call {
+        Call {
             machine: &mut self.machine,
             linked: Linked {
                 program: &self.program,
@@ -70,8 +77,97 @@ impl<H> Session<H> {
             },
             base: 0,
             host,
+        }
+    }
+
+    /// Keeps an object, and with it all objects that its fields refer to, until
+    /// it is [released](Self::release) as often. Anything else is gone once
+    /// [`collect`](Self::collect) finds it. `None` changes nothing, and neither
+    /// does an object that is gone already.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the object belongs to another session.
+    pub fn keep(&mut self, object: Option<Object>) -> Result<(), CallError> {
+        let kept = object.map_or(Ok(()), |it| self.machine.objects_mut().keep(it));
+        kept.map_err(CallError::of)
+    }
+
+    /// Takes back one [`keep`](Self::keep). `None` and an object that is not kept
+    /// change nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the object belongs to another session.
+    pub fn release(&mut self, object: Option<Object>) -> Result<(), CallError> {
+        let released = object.map_or(Ok(()), |it| self.machine.objects_mut().release(it));
+        released.map_err(CallError::of)
+    }
+
+    /// Destroys the objects that nothing needs any more, and frees the memory of
+    /// those destroyed before.
+    ///
+    /// Call this regularly, for example once for each frame of the game. It does
+    /// nothing until scripts have created about as much as is in use. Without it,
+    /// scripts that create objects run out of memory at some point. An object is
+    /// needed if the host [keeps](Self::keep) it, or if a field of one that is
+    /// needed refers to it.
+    ///
+    /// Each object is destroyed as with `Destroy()`, the oldest first. So its
+    /// `OnDestroy` can run, which gets access to `host`. Dropping the session
+    /// runs none.
+    ///
+    /// ```
+    /// use bloodstone::{Limits, Natives, Object, Package, Program, Session};
+    ///
+    /// let script = "class Imp { static Imp Spawn() { return new(); } }";
+    /// let program = Program::load(&[Package::new("imp.zs", script)])?;
+    /// let spawn = program.function::<(), Option<Object>>("Imp", "Spawn")?;
+    /// let mut session = Session::start(&program, &Natives::new(), Limits::default())?;
+    ///
+    /// let imp = session.call(&spawn, (), &mut ())?;
+    /// session.keep(imp)?;
+    /// for _frame in 0..1000 {
+    ///     // The game goes on, and the imp stays.
+    ///     session.collect(&mut ())?;
+    /// }
+    /// session.release(imp)?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails if an `OnDestroy` fails. That object counts as destroyed anyway,
+    /// and the next call goes on with the others. The [limits](Limits) hold for
+    /// all of them together.
+    pub fn collect(&mut self, host: &mut H) -> Result<(), CallError> {
+        if !self.machine.objects().is_due(self.limits.memory) {
+            return Ok(());
+        }
+        let program = self.program.clone();
+        let loaded = program.loaded();
+        let mut dying = self.machine.objects_mut().sweep(&loaded.bytecode);
+        let class = loaded.index.find_class(ROOT);
+        let destroy = class.and_then(|it| loaded.index.find_function(it, "Destroy"));
+        let Some(destroy) = destroy else {
+            return Ok(());
         };
-        call.call(function, arguments)
+        let Call {
+            machine,
+            linked,
+            host,
+            ..
+        } = self.start_call(host);
+        while let Some(number) = dying.pop() {
+            // Nothing happens if another `OnDestroy` has destroyed it since.
+            if let Err(failure) = machine.call(linked, destroy, 0, &[number.into()], host) {
+                let objects = machine.objects_mut();
+                objects.set_destroyed(number);
+                objects.is_unfinished = true;
+                return Err(CallError::located(loaded, failure));
+            }
+        }
+        Ok(())
     }
 }
 

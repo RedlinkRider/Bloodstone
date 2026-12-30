@@ -5,6 +5,7 @@ use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
 use super::convert::{Arguments, MAX_VALUES, Returned, signature};
+use super::objects::Object;
 use super::program::{FunctionHandle, Loaded, described};
 use super::run::{Linked, Machine};
 use super::session::{CallError, CallErrorKind};
@@ -161,6 +162,26 @@ impl<H> Call<'_, H> {
     /// The data that the host lent to [`Session::call`](crate::Session::call).
     pub const fn host(&mut self) -> &mut H {
         self.host
+    }
+
+    /// Keeps an object, like [`Session::keep`](crate::Session::keep).
+    ///
+    /// # Errors
+    ///
+    /// Fails if the object belongs to another session.
+    pub fn keep(&mut self, object: Option<Object>) -> Result<(), CallError> {
+        let kept = object.map_or(Ok(()), |it| self.machine.objects_mut().keep(it));
+        kept.map_err(CallError::of)
+    }
+
+    /// Releases an object, like [`Session::release`](crate::Session::release).
+    ///
+    /// # Errors
+    ///
+    /// Fails if the object belongs to another session.
+    pub fn release(&mut self, object: Option<Object>) -> Result<(), CallError> {
+        let released = object.map_or(Ok(()), |it| self.machine.objects_mut().release(it));
+        released.map_err(CallError::of)
     }
 
     /// Calls a script function before the native function returns. The scripts
