@@ -3,7 +3,7 @@
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{
-    BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, LogicalOperator, Root,
+    BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, LogicalOperator, Root, Step,
     UnaryOperator,
 };
 use crate::source::Span;
@@ -46,6 +46,24 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Power, 14, BinaryOperator::Power),
 ];
 
+/// The signs that calculate with a variable and set it to the result.
+const CHANGES: &[(Sign, BinaryOperator)] = &[
+    (Sign::PlusAssign, BinaryOperator::Add),
+    (Sign::MinusAssign, BinaryOperator::Subtract),
+    (Sign::TimesAssign, BinaryOperator::Multiply),
+    (Sign::DivideAssign, BinaryOperator::Divide),
+    (Sign::ModuloAssign, BinaryOperator::Remainder),
+    (Sign::ShiftLeftAssign, BinaryOperator::ShiftLeft),
+    (Sign::ShiftRightAssign, BinaryOperator::ShiftRight),
+    (
+        Sign::UnsignedShiftRightAssign,
+        BinaryOperator::ShiftRightUnsigned,
+    ),
+    (Sign::AndAssign, BinaryOperator::BitAnd),
+    (Sign::OrAssign, BinaryOperator::BitOr),
+    (Sign::XorAssign, BinaryOperator::BitXor),
+];
+
 /// The operators before a value, which bind more tightly than all others.
 const UNARY_OPERATORS: &[(Sign, UnaryOperator)] = &[
     (Sign::LogicalNot, UnaryOperator::LogicalNot),
@@ -58,24 +76,31 @@ const UNARY_OPERATORS: &[(Sign, UnaryOperator)] = &[
 #[derive(Clone, Copy)]
 enum Infix {
     Assign,
+    Change(BinaryOperator),
     /// `? value :`, which stands between the condition and the last value.
     Conditional(ExpressionId),
     Logical(LogicalOperator),
     Binary(BinaryOperator, u8),
 }
 
+/// An operator before a value.
+enum Prefix {
+    Unary(UnaryOperator),
+    Step(Step),
+}
+
 impl Infix {
     /// Whether this operator applies before `next`, which stands behind it.
     const fn comes_before(self, next: Self) -> bool {
         // Assignments and conditions are read from the right.
-        let is_from_left = !matches!(self, Self::Assign | Self::Conditional(_));
+        let is_from_left = !matches!(self.level(), 1 | 2);
         self.level() > next.level() || self.level() == next.level() && is_from_left
     }
 
     /// How tightly the operator binds.
     const fn level(self) -> u8 {
         match self {
-            Self::Assign => 1,
+            Self::Assign | Self::Change(_) => 1,
             Self::Conditional(_) => 2,
             Self::Logical(LogicalOperator::Or) => 3,
             Self::Logical(LogicalOperator::And) => 4,
@@ -112,6 +137,7 @@ impl<'text> Reader<'text, '_> {
             {
                 let kind = match infix {
                     Infix::Assign => ExpressionKind::Assign(left, value),
+                    Infix::Change(operator) => ExpressionKind::Change(operator, left, value),
                     Infix::Conditional(then) => ExpressionKind::Conditional(left, then, value),
                     Infix::Logical(operator) => ExpressionKind::Logical(operator, left, value),
                     Infix::Binary(operator, _) => ExpressionKind::Binary(operator, left, value),
@@ -141,11 +167,18 @@ impl<'text> Reader<'text, '_> {
                 Ok(Some(Infix::Logical(LogicalOperator::And)))
             }
             Some(TokenKind::Sign(Sign::LogicalOr)) => Ok(Some(Infix::Logical(LogicalOperator::Or))),
-            Some(TokenKind::Sign(sign)) => match BINARY_OPERATORS.iter().find(|it| it.0 == sign) {
-                Some(&(_, level, operator)) => Ok(Some(Infix::Binary(operator, level))),
-                None if can_follow_expression(sign) => Ok(None),
-                None => self.unsupported(),
-            },
+            Some(TokenKind::Sign(sign)) => {
+                if let Some(&(_, level, operator)) = BINARY_OPERATORS.iter().find(|it| it.0 == sign)
+                {
+                    Ok(Some(Infix::Binary(operator, level)))
+                } else if let Some(&(_, operator)) = CHANGES.iter().find(|it| it.0 == sign) {
+                    Ok(Some(Infix::Change(operator)))
+                } else if can_follow_expression(sign) {
+                    Ok(None)
+                } else {
+                    self.unsupported()
+                }
+            }
             Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot | Keyword::Is)) => {
                 self.unsupported()
             }
@@ -156,21 +189,30 @@ impl<'text> Reader<'text, '_> {
     /// Reads a value with the operators before it.
     fn operand(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
         let mut before = Vec::new();
-        while let Some(TokenKind::Sign(sign)) = self.peek()
-            && let Some(&(_, operator)) = UNARY_OPERATORS.iter().find(|it| it.0 == sign)
-        {
-            before.push((operator, self.span()));
+        while let Some(TokenKind::Sign(sign)) = self.peek() {
+            let prefix = if let Some(adds) = step(sign) {
+                let is_before = true;
+                Prefix::Step(Step { adds, is_before })
+            } else if let Some(&(_, operator)) = UNARY_OPERATORS.iter().find(|it| it.0 == sign) {
+                Prefix::Unary(operator)
+            } else {
+                break;
+            };
+            before.push((prefix, self.span()));
             self.advance();
         }
         let mut value = self.value(body, depth)?;
-        for (operator, start) in before.into_iter().rev() {
-            let kind = ExpressionKind::Unary(operator, value);
+        for (prefix, start) in before.into_iter().rev() {
+            let kind = match prefix {
+                Prefix::Unary(operator) => ExpressionKind::Unary(operator, value),
+                Prefix::Step(step) => ExpressionKind::Step(step, value),
+            };
             value = add(body, kind, self.span_from(start));
         }
         Ok(value)
     }
 
-    /// Reads a value with the calls and members behind it.
+    /// Reads a value with the calls, members, `++` and `--` behind it.
     fn value(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
         let start = self.span();
         let kind = match self.peek() {
@@ -189,9 +231,6 @@ impl<'text> Reader<'text, '_> {
                 return self.calls_and_members(body, depth, start, inner);
             }
             Some(TokenKind::Keyword(word)) if can_start_expression(word) => {
-                return self.unsupported();
-            }
-            Some(TokenKind::Sign(Sign::Increment | Sign::Decrement)) => {
                 return self.unsupported();
             }
             _ => match self.peek_name() {
@@ -216,6 +255,12 @@ impl<'text> Reader<'text, '_> {
                 ExpressionKind::Member(value, self.name("a name after `.`")?)
             } else if self.accept(Sign::LeftRound) {
                 ExpressionKind::Call(value, self.arguments(body, depth)?)
+            } else if let Some(TokenKind::Sign(sign)) = self.peek()
+                && let Some(adds) = step(sign)
+            {
+                self.advance();
+                let is_before = false;
+                ExpressionKind::Step(Step { adds, is_before }, value)
             } else {
                 return Ok(value);
             };
@@ -246,6 +291,15 @@ fn add<'text>(body: &mut Body<'text>, kind: ExpressionKind<'text>, span: Span) -
     let id = ExpressionId(body.expressions.len());
     body.expressions.push(Expression { kind, span });
     id
+}
+
+/// Whether a sign adds 1 or subtracts it, if it does either.
+const fn step(sign: Sign) -> Option<bool> {
+    match sign {
+        Sign::Increment => Some(true),
+        Sign::Decrement => Some(false),
+        _ => None,
+    }
 }
 
 /// Whether a sign ends an expression. All others are operators.

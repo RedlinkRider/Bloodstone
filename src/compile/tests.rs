@@ -183,12 +183,26 @@ fn a_loop_without_a_condition_only_jumps() {
 }
 
 #[test]
+fn a_variable_is_changed_in_its_register() {
+    let expected = [
+        "add.int r0 = r0 + 1",
+        "mul.int r0 = r0 * r1",
+        "add.int r0 = r0 - 3",
+        "move r2 = r0",
+        "add.int r0 = r0 - 1",
+        "return r2",
+    ];
+    assert_eq!(instructions("a++; a *= b; a -= 3; return a--;"), expected);
+}
+
+#[test]
 fn constants_are_calculated_while_loading() {
     let expected = ["add.int r2 = r0 + 7", "return r2"];
     assert_eq!(instructions("return a + (1 + 2 * 3);"), expected);
     // Nothing remains of the part that is not needed.
     let expected = ["load.int r2 = 1", "return r2"];
     assert_eq!(instructions("return -G(a, Zero()) || !0;"), expected);
+    assert_eq!(instructions("return (a += Zero()) || !0;"), expected);
 }
 
 #[test]

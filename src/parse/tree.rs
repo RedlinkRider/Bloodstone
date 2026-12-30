@@ -173,6 +173,10 @@ pub(crate) enum ExpressionKind<'text> {
     Conditional(ExpressionId, ExpressionId, ExpressionId),
     /// `variable = value`
     Assign(ExpressionId, ExpressionId),
+    /// `variable += value`, or with another operator
+    Change(BinaryOperator, ExpressionId, ExpressionId),
+    /// `++` or `--`
+    Step(Step, ExpressionId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -211,6 +215,14 @@ pub(crate) enum UnaryOperator {
     BitNot,
     /// `+`, which changes nothing
     Plus,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Step {
+    /// Whether it adds 1 or subtracts it.
+    pub(crate) adds: bool,
+    /// Whether it stands before the variable, and so gives its new value.
+    pub(crate) is_before: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

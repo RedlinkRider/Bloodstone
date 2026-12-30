@@ -1,6 +1,6 @@
 //! Functions whose types are known to fit.
 
-use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
+use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
 
@@ -123,4 +123,8 @@ pub(crate) enum ExpressionKind {
     Conditional(ExpressionId, ExpressionId, ExpressionId),
     /// Sets a variable, and has the value that it was set to.
     Assign(usize, ExpressionId),
+    /// Calculates with a variable and sets it to the result, which is the value.
+    Change(usize, BinaryOperator, ExpressionId),
+    /// Adds 1 to a variable or subtracts it.
+    Step(usize, Step),
 }

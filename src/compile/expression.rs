@@ -106,7 +106,8 @@ impl Compiler<'_> {
                 self.set_use(then, Use::Chosen { otherwise, end });
                 Some((id, otherwise, end))
             }
-            ExpressionKind::Binary(operator, _, right) => {
+            ExpressionKind::Binary(operator, _, right)
+            | ExpressionKind::Change(_, operator, right) => {
                 let constant = match self.body.expressions.get(right.0).map(|it| &it.kind) {
                     Some(&ExpressionKind::Integer(value)) => Some(value),
                     Some(&ExpressionKind::Truth(value)) => Some(value.into()),
@@ -249,6 +250,38 @@ impl Compiler<'_> {
                 self.release(from);
                 let to = self.take()?;
                 (to, calculate(operator, to, from, right))
+            }
+            ExpressionKind::Change(index, operator, value) => {
+                let variable = self.variable(index);
+                let right = self.right(value);
+                if matches!(self.use_of(id), Use::Nothing) {
+                    self.add(calculate(operator, variable, variable, right), span);
+                    return Ok(variable);
+                }
+                let result = self.take()?;
+                self.add(calculate(operator, result, variable, right), span);
+                let (to, from) = (variable, result);
+                self.add(Instruction::Move { to, from }, span);
+                return Ok(result);
+            }
+            ExpressionKind::Step(index, step) => {
+                let variable = self.variable(index);
+                // Before the variable, it gives the variable itself, which is
+                // read later: `++x + x++` is 5 if `x` was 1.
+                let place = if step.is_before || matches!(self.use_of(id), Use::Nothing) {
+                    variable
+                } else {
+                    let to = self.take()?;
+                    self.add(Instruction::Move { to, from: variable }, span);
+                    to
+                };
+                let instruction = Instruction::AddConstantInt {
+                    to: variable,
+                    from: variable,
+                    value: if step.adds { 1 } else { -1 },
+                };
+                self.add(instruction, span);
+                return Ok(place);
             }
             ExpressionKind::Call(function, ref arguments) => {
                 return self.call(function, arguments, span);

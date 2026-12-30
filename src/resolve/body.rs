@@ -186,7 +186,9 @@ impl<'text> Scope<'_, 'text> {
                 | ExpressionKind::Binary(..)
                 | ExpressionKind::Logical(..)
                 | ExpressionKind::Conditional(..)
-                | ExpressionKind::Assign(..),
+                | ExpressionKind::Assign(..)
+                | ExpressionKind::Change(..)
+                | ExpressionKind::Step(..),
                 _,
             ) => Meaning::Value,
         };

@@ -51,6 +51,22 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
                 [condition, then, otherwise].map(|it| shown(body, *it));
             format!("({condition} ? {then} : {otherwise})")
         }
+        ExpressionKind::Change(operator, target, value) => {
+            format!(
+                "({} {operator:?}= {})",
+                shown(body, *target),
+                shown(body, *value)
+            )
+        }
+        ExpressionKind::Step(step, target) => {
+            let sign = if step.adds { "++" } else { "--" };
+            let target = shown(body, *target);
+            if step.is_before {
+                format!("({sign}{target})")
+            } else {
+                format!("({target}{sign})")
+            }
+        }
         ExpressionKind::Assign(target, value) => {
             format!("({} = {})", shown(body, *target), shown(body, *value))
         }
@@ -235,7 +251,8 @@ fn an_expression_comes_after_its_parts() {
             ExpressionKind::Integer { .. } | ExpressionKind::Truth(_) | ExpressionKind::Name(_) => {
                 Vec::new()
             }
-            ExpressionKind::Unary(_, value) => vec![*value],
+            ExpressionKind::Unary(_, value) | ExpressionKind::Step(_, value) => vec![*value],
+            ExpressionKind::Change(_, target, value) => vec![*target, *value],
             ExpressionKind::Conditional(condition, then, otherwise) => {
                 vec![*condition, *then, *otherwise]
             }
@@ -296,6 +313,16 @@ fn comparisons_and_conditions_bind_less_than_sums() {
         ),
         ("a >>> 1 << 2 >> 3", "(((a >>> 1) << 2) >> 3)"),
         ("a <>= b < c", "((a <>= b) < c)"),
+        ("a += b = c -= 1", "(a Add= (b = (c Subtract= 1)))"),
+        (
+            "a <<= b ? c : d >>>= e",
+            "(a ShiftLeft= ((b ? c : d) ShiftRightUnsigned= e))",
+        ),
+        (
+            "a++ + ++b - --c-- ** 2",
+            "(((a++) + (++b)) - ((--(c--)) ** 2))",
+        ),
+        ("-a++ - -b--.c", "(-(a++) - -(b--).c)"),
         ("- -a ** ~+b - -1", "((--a ** ~+b) - -1)"),
         ("a ? b : c ? d : e", "(a ? b : (c ? d : e))"),
         ("a ? b ? 1 : 2 : 3", "(a ? (b ? 1 : 2) : 3)"),

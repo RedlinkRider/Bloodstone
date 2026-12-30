@@ -8,7 +8,7 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use parsed::{BinaryOperator, TypeName, UnaryOperator};
+use parsed::{BinaryOperator, Step, TypeName, UnaryOperator};
 use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
@@ -411,7 +411,16 @@ impl Checker<'_, '_> {
                 self.add(kind, Some(result), span)
             }
             (parsed::ExpressionKind::Assign(target, value), _) => {
-                self.assign(*target, *value, span)
+                let kind = self.assign(*target, *value);
+                self.add_found(kind, span)
+            }
+            (parsed::ExpressionKind::Change(operator, target, value), _) => {
+                let kind = self.change(*operator, *target, *value, span);
+                self.add_found(kind, span)
+            }
+            (parsed::ExpressionKind::Step(step, target), _) => {
+                let kind = self.step(*step, *target, span);
+                self.add_found(kind, span)
             }
             (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
                 Found::Neither
@@ -447,27 +456,91 @@ impl Checker<'_, '_> {
         &mut self,
         target: parsed::ExpressionId,
         value: parsed::ExpressionId,
-        span: Span,
-    ) -> Found {
+    ) -> Option<(ExpressionKind, Type)> {
         let value = self.value(value);
-        let Some(&Meaning::Local(local)) = self.body.meanings.get(target.0) else {
-            if !matches!(self.found(target), Found::Neither) {
-                let message = "only a variable can be set to a value";
-                self.errors.report(self.span(target), message);
-            }
-            return Found::Neither;
-        };
-        match (self.locals.get(local), value) {
-            (Some(&Some(result)), Some(value)) => {
-                self.convert(value, result);
-                self.add(ExpressionKind::Assign(local, value), Some(result), span)
-            }
-            _ => Found::Neither,
+        let (local, result) = self.target(target)?;
+        let value = value?;
+        self.convert(value, result);
+        Some((ExpressionKind::Assign(local, value), result))
+    }
+
+    fn change(
+        &mut self,
+        operator: BinaryOperator,
+        target: parsed::ExpressionId,
+        value: parsed::ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let value = self.value(value);
+        let (local, result) = self.target(target)?;
+        let value = value?;
+        // Only what gives a `bool` again.
+        if result == Type::Bool
+            && (self.type_of(value) != Some(Type::Bool)
+                || !matches!(
+                    operator,
+                    BinaryOperator::BitAnd | BinaryOperator::BitOr | BinaryOperator::BitXor
+                ))
+        {
+            let message = "a `bool` can only be changed by `&=`, `|=` or `^=` with another `bool`";
+            self.errors.report(span, message);
+            return None;
         }
+        Some((ExpressionKind::Change(local, operator, value), result))
+    }
+
+    fn step(
+        &mut self,
+        step: Step,
+        target: parsed::ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let (local, result) = self.target(target)?;
+        if result == Type::Bool {
+            let message = "`++` and `--` cannot change a `bool`";
+            self.errors.report(span, message);
+            return None;
+        }
+        Some((ExpressionKind::Step(local, step), result))
+    }
+
+    /// The variable that an expression sets, and its type.
+    fn target(&mut self, id: parsed::ExpressionId) -> Option<(usize, Type)> {
+        let mut variable = id;
+        // QUIRK: `++x` is the variable itself, so `++x = 5` sets it, while
+        // `x++ = 5` is an error. Seen in UZDoom 5.0.4.
+        while let Some(&parsed::ExpressionKind::Step(step, inner)) = self
+            .body
+            .tree
+            .expressions
+            .get(variable.0)
+            .map(|it| &it.kind)
+            && step.is_before
+        {
+            variable = inner;
+        }
+        if let Some(&Meaning::Local(local)) = self.body.meanings.get(variable.0) {
+            // It is missing if its declaration has an error.
+            let result = self.locals.get(local).copied().flatten();
+            return result.map(|result| (local, result));
+        }
+        if !matches!(self.found(id), Found::Neither) {
+            let message = "only a variable can be set to a value";
+            self.errors.report(self.span(id), message);
+        }
+        None
     }
 
     fn type_of(&self, id: ExpressionId) -> Option<Type> {
         self.checked.expressions.get(id.0)?.result
+    }
+
+    /// Adds an expression unless something is wrong with it.
+    fn add_found(&mut self, kind: Option<(ExpressionKind, Type)>, span: Span) -> Found {
+        match kind {
+            Some((kind, result)) => self.add(kind, Some(result), span),
+            None => Found::Neither,
+        }
     }
 
     fn result_of(&self, operator: BinaryOperator, left: ExpressionId, right: ExpressionId) -> Type {

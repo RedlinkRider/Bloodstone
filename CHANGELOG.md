@@ -4,7 +4,7 @@
 
 ### Added
 
-- Loading, finding and calling script functions: `Program::load`, `Program::function` and `Session::call`. Scripts can contain classes with `static` functions that take and give `int` and `bool`, have variables, calculate, compare, decide with `if`, repeat with `while`, `until`, `do` and `for`, and call each other.
+- Loading, finding and calling script functions: `Program::load`, `Program::function` and `Session::call`. Scripts can contain classes with `static` functions that take and give `int` and `bool`, have variables, calculate with all operators of `int`, compare, decide with `if`, repeat with `while`, `until`, `do` and `for`, and call each other.
 - `Natives`, the functions that a game offers to scripts, with access to its own data. Missing ones and ones with other types are reported when a session starts. They can call scripts again with `Call::call`.
 - Errors with file, line and exact place for mistakes in scripts, and for everything not supported yet. `Excerpt` draws one for a terminal: the line of the script with a mark under the faulty part, as the command `bloodstone check` does.
 - The bytecode of a script as text: `Program::listing`, `Program::function_listing` and the command `bloodstone bytecode`.

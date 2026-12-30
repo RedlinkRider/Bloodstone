@@ -58,7 +58,8 @@ impl Checker<'_, '_> {
                 | ExpressionKind::Binary(_, first, _)
                 | ExpressionKind::Logical(_, first, _)
                 | ExpressionKind::Conditional(first, ..)
-                | ExpressionKind::Assign(_, first) => *first,
+                | ExpressionKind::Assign(_, first)
+                | ExpressionKind::Change(_, _, first) => *first,
                 ExpressionKind::Call(_, arguments) => match arguments.first() {
                     Some(first) => *first,
                     None => break,
