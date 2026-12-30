@@ -366,6 +366,10 @@ class Imp
 }
 ```
 
+### Protected shuts a struct
+
+A `protected` field of a struct cannot be used at all, not even by the functions of the struct itself. With `private`, they can.
+
 ### Only fields forget a destroyed object
 
 A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.

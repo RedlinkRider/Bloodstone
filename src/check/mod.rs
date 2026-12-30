@@ -436,6 +436,14 @@ impl<'all, 'text> Checker<'all, 'text> {
     /// Checks an expression whose value is not used.
     fn evaluated(&mut self, root: parsed::Root) -> Option<Root> {
         let first = self.expressions(root);
+        if let Found::Value(id) = self.found(root.id)
+            && let Some(expression) = self.checked.expressions.get_mut(id.0)
+            && matches!(expression.result, Some(Type::Struct(_)))
+            && let ExpressionKind::Field(object, _) = expression.kind
+        {
+            // There is nothing to read, but its object may come from a call.
+            (expression.kind, expression.result) = (ExpressionKind::Owner(object), None);
+        }
         match self.found(root.id) {
             Found::Value(id) | Found::Nothing(id) => Some(Root { id, first }),
             Found::Function(..) | Found::Neither => None,
@@ -1120,7 +1128,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         Some(value)
     }
 
-    /// An expression that can be a struct.
+    /// An expression whose member is needed. It can be a struct.
     fn owner(&mut self, id: parsed::ExpressionId) -> Option<ExpressionId> {
         match self.found(id) {
             Found::Value(id) => Some(id),

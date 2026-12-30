@@ -42,6 +42,19 @@ class Maker
 	static void EndWaste(int count) { while (count-- > 0) { let it = new(\"Waste\"); it.Destroy(); } }
 	static Node Clinging(int id) { Node it = new(\"Clinging\"); it.Id = id; return it; }
 }
+struct Pair { int number; Node left, right; }
+struct Pairs { Pair first; int number; Pair second; }
+class Holder : Node
+{
+	int before; Pairs pairs; int after; Node last;
+	static Node Hold(Node a, Node b, Node c, Node d, Node last)
+	{
+		Holder it = new(); it.last = last;
+		it.pairs.first.left = a; it.pairs.first.right = b;
+		it.pairs.second.left = c; it.pairs.second.right = d;
+		return it;
+	}
+}
 ";
 
 #[derive(Default)]
@@ -144,6 +157,20 @@ fn what_nothing_needs_dies_and_the_oldest_comes_first() {
 }
 
 /// Never as another one that got its place.
+#[test]
+fn a_struct_in_an_object_keeps_what_it_holds() {
+    let mut running = Running::new(Limits::default());
+    let all: Vec<_> = (1..=5).map(|it| running.make(it, None)).collect();
+    let values = (all[0], all[1], all[2], all[3], all[4]);
+    let holder: Option<Object> = running.call("Holder.Hold", values);
+    running.make(6, None);
+    running.session.keep(holder).unwrap();
+
+    assert_eq!(running.collect(), [6]);
+    running.session.release(holder).unwrap();
+    assert_eq!(running.collect(), [1, 2, 3, 4, 5, 0]);
+}
+
 #[test]
 fn an_object_that_is_gone_counts_as_null() {
     let mut running = Running::new(Limits::default());

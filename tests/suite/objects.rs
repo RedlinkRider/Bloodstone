@@ -60,6 +60,53 @@ impl Game {
     }
 }
 
+/// A struct belongs to its package and those after it, where one of the same
+/// name can hide it. It can also hide a class of an earlier package.
+#[test]
+fn structs_are_seen_like_constants() {
+    let first = "struct S { int a; } class C { int x; } class A { S it; }";
+    let second = "struct S { int a, b; } struct C { S one; S two; }
+        extend struct S { int c; }
+        class B
+        {
+            A old; S it; C both; int last;
+            static int Run()
+            {
+                B b = new(\"B\"); b.old = new(\"A\");
+                b.old.it.a = 1; b.it.c = 20; b.both.one.c = 300; b.both.two.c = 4000; b.last = 50000;
+                return b.old.it.a + b.it.c + b.both.one.c + b.both.two.c + b.last;
+            }
+        }";
+    let program = load(&[("a.zs", first), ("b.zs", second)]).unwrap();
+    let run = program.function::<(), i32>("B", "Run").unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+    assert_eq!(session.call(&run, (), &mut ()).unwrap(), 54321);
+
+    let error = load(&[("a.zs", "class A { T it; }"), ("b.zs", "struct T {}")]).unwrap_err();
+    assert_eq!(error.to_string(), "a.zs:1: unknown type `T`");
+    // An extension in another package is ignored, like that of a class.
+    let used = "extend struct S { int z; } class D { S it; int F() { return it.z; } }";
+    let error = load(&[("a.zs", first), ("b.zs", used)]).unwrap_err();
+    let message = "b.zs:1: the struct `S` has no member `z`";
+    assert_eq!(error.to_string(), message);
+}
+
+/// There is nothing at the place of such a field, which is the end of the object.
+#[test]
+fn a_struct_without_fields_can_be_named() {
+    let script = "struct Empty { static int Four() { return 4; } }
+        class A
+        {
+            Empty it;
+            static int Run() { A a = new(); a.it; return a.it.Four(); }
+            static void Nothing() { A a; a.it; }
+        }";
+    let mut game = Game::new(script, &Natives::new());
+    assert_eq!(game.call::<_, i32>("A.Run", ()).unwrap(), 4);
+    // Naming it reads nothing. UZDoom 5.0.4 does the same.
+    game.call::<_, ()>("A.Nothing", ()).unwrap();
+}
+
 /// Extensions and mixins stay within their package.
 #[test]
 fn parts_of_classes_belong_to_one_package() {

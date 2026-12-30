@@ -151,6 +151,26 @@ impl Checker<'_, '_> {
         self.add_found(kind, span)
     }
 
+    /// A field of the struct that an expression names. As the struct lies within
+    /// an object, that is a field of the object further on.
+    fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
+        let expression = self.checked.expressions.get_mut(holder.0);
+        let expression = expression.zip(inner.result);
+        let Some((expression, result)) = expression else {
+            return Found::Neither;
+        };
+        if let ExpressionKind::Field(_, field) = &mut expression.kind {
+            *field = Field {
+                // Objects with too many fields have been reported.
+                index: field.index.saturating_add(inner.index),
+                ..inner
+            };
+        }
+        expression.result = Some(result);
+        expression.span = span;
+        Found::Value(holder)
+    }
+
     /// Reports a function that the class of the script cannot use, and tells
     /// whether it can.
     fn can_use(&mut self, function: &Function<'_>, span: Span) -> bool {
@@ -207,12 +227,14 @@ impl Checker<'_, '_> {
 
     /// A function that a call names behind an object.
     pub(super) fn method(&mut self, object: parsed::ExpressionId, name: Name<'_>) -> Found {
-        let object = self.value(object);
+        let object = self.owner(object);
         let Some((object, found)) = object.and_then(|it| Some((it, self.type_of(it)?))) else {
             return Found::Neither;
         };
         let member = match found {
-            Type::Object(class) => self.program.index.member_named(class, name.text),
+            Type::Object(class) | Type::Struct(class) => {
+                self.program.index.member_named(class, name.text)
+            }
             _ => None,
         };
         let Some(Member::Function(id)) = member else {
@@ -248,14 +270,14 @@ impl Checker<'_, '_> {
         name: Name<'_>,
         span: Span,
     ) -> Found {
-        let Some(object) = self.value(object) else {
+        let Some(object) = self.owner(object) else {
             return Found::Neither;
         };
         let Some(found) = self.type_of(object) else {
             return Found::Neither;
         };
         let text = quoted(name.text);
-        let Type::Object(class) = found else {
+        let (Type::Object(class) | Type::Struct(class)) = found else {
             let message = format!("{} has no member {text}", self.described(found));
             self.errors.report(name.span, message);
             return Found::Neither;
@@ -263,6 +285,9 @@ impl Checker<'_, '_> {
         let message = match self.program.index.member_named(class, name.text) {
             Some(Member::Field(field)) => {
                 match (self.program.index).field_refusal(class, name.text, self.class) {
+                    None if matches!(found, Type::Struct(_)) => {
+                        return self.inner_field(object, field, span);
+                    }
                     None => return self.field(Some(object), field, span),
                     Some(refusal) => refusal,
                 }
@@ -285,6 +310,16 @@ impl Checker<'_, '_> {
 
     /// The variable or field that an expression sets, and its type.
     pub(super) fn target(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
+        let found = self.settable(id);
+        if matches!(found, Some((_, Type::Struct(_)))) {
+            let message = "a struct cannot be set as a whole, only its fields";
+            self.errors.report(self.span(id), message);
+            return None;
+        }
+        found
+    }
+
+    fn settable(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
         let (mut variable, expressions) = (id, &self.body.tree.expressions);
         // QUIRK(a-step-before-a-variable-is-the-variable): so `++x = 5` sets it,
         // while `x++ = 5` is an error. Seen in UZDoom 5.0.4.
