@@ -63,6 +63,41 @@ impl Bytecode {
             Instruction::SubInt { to, left, right } => {
                 writeln!(out, "sub.int   r{} = r{} - r{}", to.0, left.0, right.0)
             }
+            Instruction::MulInt { to, left, right } => {
+                writeln!(out, "mul.int   r{} = r{} * r{}", to.0, left.0, right.0)
+            }
+            Instruction::DivInt { to, left, right } => {
+                writeln!(out, "div.int   r{} = r{} / r{}", to.0, left.0, right.0)
+            }
+            Instruction::RemInt { to, left, right } => {
+                writeln!(out, "rem.int   r{} = r{} % r{}", to.0, left.0, right.0)
+            }
+            Instruction::PowInt { to, left, right } => {
+                writeln!(out, "pow.int   r{} = r{} ** r{}", to.0, left.0, right.0)
+            }
+            Instruction::ShlInt { to, left, right } => {
+                writeln!(out, "shl.int   r{} = r{} << r{}", to.0, left.0, right.0)
+            }
+            Instruction::ShrInt { to, left, right } => {
+                writeln!(out, "shr.int   r{} = r{} >> r{}", to.0, left.0, right.0)
+            }
+            Instruction::ShrUnsignedInt { to, left, right } => {
+                writeln!(out, "shr.int   r{} = r{} >>> r{}", to.0, left.0, right.0)
+            }
+            Instruction::AndInt { to, left, right } => {
+                writeln!(out, "and.int   r{} = r{} & r{}", to.0, left.0, right.0)
+            }
+            Instruction::OrInt { to, left, right } => {
+                writeln!(out, "or.int    r{} = r{} | r{}", to.0, left.0, right.0)
+            }
+            Instruction::XorInt { to, left, right } => {
+                writeln!(out, "xor.int   r{} = r{} ^ r{}", to.0, left.0, right.0)
+            }
+            Instruction::OrderInt { to, left, right } => {
+                writeln!(out, "order.int r{} = r{} <>= r{}", to.0, left.0, right.0)
+            }
+            Instruction::NegInt { to, from } => writeln!(out, "neg.int   r{} = -r{}", to.0, from.0),
+            Instruction::NotInt { to, from } => writeln!(out, "not.int   r{} = ~r{}", to.0, from.0),
             Instruction::EqualInt { to, left, right } => {
                 writeln!(out, "equal.int r{} = r{} == r{}", to.0, left.0, right.0)
             }

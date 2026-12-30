@@ -25,6 +25,7 @@ mod compile;
 mod error;
 mod escape;
 mod excerpt;
+mod integer;
 mod load;
 mod names;
 mod parse;

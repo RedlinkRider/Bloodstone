@@ -179,6 +179,8 @@ pub enum CallErrorKind {
     /// The values of the functions took more memory than the [limits](Limits)
     /// allow.
     TooMuchMemory,
+    /// The script divided a number by 0, or asked what is left of that.
+    DivisionByZero,
     /// A function of the host gave an error, made by [`CallError::new`].
     Host,
     /// A fault in Bloodstone.
@@ -222,6 +224,7 @@ impl CallError {
             Stop::Depth => Self::of(CallErrorKind::TooManyNestedCalls),
             Stop::HostDepth => Self::of(CallErrorKind::TooManyNestedHostCalls),
             Stop::Memory => Self::of(CallErrorKind::TooMuchMemory),
+            Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
             Stop::Host(error) => *error,
             Stop::Broken => Self::of(CallErrorKind::Internal),
         };
@@ -291,6 +294,7 @@ impl Display for CallError {
             CallErrorKind::TooManyNestedCalls => "too many nested calls",
             CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
+            CallErrorKind::DivisionByZero => "a number is divided by 0",
             CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",
         };

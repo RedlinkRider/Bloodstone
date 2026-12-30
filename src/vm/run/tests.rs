@@ -242,6 +242,51 @@ fn comparisons_tell_the_order_of_two_numbers() {
 }
 
 #[test]
+fn numbers_are_calculated() {
+    let (to, left, right, from) = (Register(2), Register(0), Register(1), Register(0));
+    for (instruction, expected) in [
+        (Instruction::MulInt { to, left, right }, -14),
+        (Instruction::DivInt { to, left, right }, -3),
+        (Instruction::RemInt { to, left, right }, -1),
+        (Instruction::PowInt { to, left, right }, 49),
+        (Instruction::ShlInt { to, left, right }, -28),
+        (Instruction::ShrInt { to, left, right }, -2),
+        (
+            Instruction::ShrUnsignedInt { to, left, right },
+            1_073_741_822,
+        ),
+        (Instruction::AndInt { to, left, right }, 0),
+        (Instruction::OrInt { to, left, right }, -5),
+        (Instruction::XorInt { to, left, right }, -5),
+        (Instruction::OrderInt { to, left, right }, -1),
+        (Instruction::NegInt { to, from }, 7),
+        (Instruction::NotInt { to, from }, 6),
+    ] {
+        assert_eq!(result_of(instruction, -7, 2), expected, "{instruction:?}");
+    }
+    let multiply = Instruction::MulInt { to, left, right };
+    assert_eq!(result_of(multiply, 65_536, 65_537), 65_536);
+    assert_eq!(
+        result_of(Instruction::NegInt { to, from }, i32::MIN, 0),
+        i32::MIN
+    );
+}
+
+#[test]
+fn division_by_0_ends_the_call() {
+    let (to, left, right) = (Register(0), Register(0), Register(1));
+    for instruction in [
+        Instruction::DivInt { to, left, right },
+        Instruction::RemInt { to, left, right },
+    ] {
+        let end = Instruction::ReturnValue { from: to };
+        let program = assembled(2, 2, vec![instruction, end]);
+        let result = call(&mut machine(), &program, &[1, 0]);
+        assert_eq!(result, Err(Stop::DivisionByZero));
+    }
+}
+
+#[test]
 fn every_number_but_0_is_true() {
     let (to, from, value, target) = (Register(2), Register(0), Register(0), 3);
     for (instruction, expected) in [

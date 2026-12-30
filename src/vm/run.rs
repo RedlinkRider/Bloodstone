@@ -5,6 +5,7 @@ use super::natives::{Call, Run};
 use super::program::Program;
 use super::session::CallError;
 use crate::bytecode::{Code, Instruction, MAX_REGISTERS, Register};
+use crate::integer;
 use crate::types::FunctionId;
 
 /// Why a call ended early.
@@ -18,6 +19,8 @@ pub(super) enum Stop {
     HostDepth,
     /// The values of the running calls took more memory than allowed.
     Memory,
+    /// A number was divided by 0.
+    DivisionByZero,
     /// A function of the host gave this error.
     Host(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
@@ -249,6 +252,56 @@ fn run_function(
             Instruction::SubInt { to, left, right } => {
                 let difference = int(registers, left).wrapping_sub(int(registers, right));
                 set_int(registers, to, difference);
+            }
+            Instruction::MulInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, left.wrapping_mul(right));
+            }
+            Instruction::DivInt { to, left, right } => {
+                let result = integer::divide(int(registers, left), int(registers, right));
+                set_int(registers, to, result.ok_or(Stop::DivisionByZero)?);
+            }
+            Instruction::RemInt { to, left, right } => {
+                let result = integer::remainder(int(registers, left), int(registers, right));
+                set_int(registers, to, result.ok_or(Stop::DivisionByZero)?);
+            }
+            Instruction::PowInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, integer::power(left, right));
+            }
+            Instruction::ShlInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, integer::shift_left(left, right));
+            }
+            Instruction::ShrInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, integer::shift_right(left, right));
+            }
+            Instruction::ShrUnsignedInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, integer::shift_right_unsigned(left, right));
+            }
+            Instruction::AndInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, left & right);
+            }
+            Instruction::OrInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, left | right);
+            }
+            Instruction::XorInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, left ^ right);
+            }
+            Instruction::OrderInt { to, left, right } => {
+                let (left, right) = (int(registers, left), int(registers, right));
+                set_int(registers, to, integer::order(left, right));
+            }
+            Instruction::NegInt { to, from } => {
+                set_int(registers, to, int(registers, from).wrapping_neg());
+            }
+            Instruction::NotInt { to, from } => {
+                set_int(registers, to, !int(registers, from));
             }
             Instruction::EqualInt { to, left, right } => {
                 let is_so = int(registers, left) == int(registers, right);

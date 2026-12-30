@@ -47,6 +47,10 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "scripts can only add and subtract yet")
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -65,6 +69,73 @@ pub(crate) enum Instruction {
         to: Register,
         left: Register,
         right: Register,
+    },
+    MulInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    // These two end the call if `right` is 0.
+    DivInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    RemInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    PowInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    ShlInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    ShrInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Fills up with zeros, not with the sign.
+    ShrUnsignedInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    AndInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    OrInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    XorInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Sets `to` to -1, 0 or 1 if `left` is less, equal or greater.
+    OrderInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    NegInt {
+        to: Register,
+        from: Register,
+    },
+    /// Turns every bit around.
+    NotInt {
+        to: Register,
+        from: Register,
     },
     // These set `to` to 1 if it is so, otherwise to 0.
     EqualInt {
@@ -156,6 +227,19 @@ impl Instruction {
             | Self::Move { to, .. }
             | Self::AddInt { to, .. }
             | Self::SubInt { to, .. }
+            | Self::MulInt { to, .. }
+            | Self::DivInt { to, .. }
+            | Self::RemInt { to, .. }
+            | Self::PowInt { to, .. }
+            | Self::ShlInt { to, .. }
+            | Self::ShrInt { to, .. }
+            | Self::ShrUnsignedInt { to, .. }
+            | Self::AndInt { to, .. }
+            | Self::OrInt { to, .. }
+            | Self::XorInt { to, .. }
+            | Self::OrderInt { to, .. }
+            | Self::NegInt { to, .. }
+            | Self::NotInt { to, .. }
             | Self::EqualInt { to, .. }
             | Self::NotEqualInt { to, .. }
             | Self::LessInt { to, .. }

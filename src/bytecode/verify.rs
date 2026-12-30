@@ -34,10 +34,23 @@ impl Bytecode {
             let is_valid = match *instruction {
                 Instruction::LoadInt { to, .. } => exists(to),
                 Instruction::Move { to, from }
+                | Instruction::NegInt { to, from }
+                | Instruction::NotInt { to, from }
                 | Instruction::IsZero { to, from }
                 | Instruction::IsNotZero { to, from } => exists(to) && exists(from),
                 Instruction::AddInt { to, left, right }
                 | Instruction::SubInt { to, left, right }
+                | Instruction::MulInt { to, left, right }
+                | Instruction::DivInt { to, left, right }
+                | Instruction::RemInt { to, left, right }
+                | Instruction::PowInt { to, left, right }
+                | Instruction::ShlInt { to, left, right }
+                | Instruction::ShrInt { to, left, right }
+                | Instruction::ShrUnsignedInt { to, left, right }
+                | Instruction::AndInt { to, left, right }
+                | Instruction::OrInt { to, left, right }
+                | Instruction::XorInt { to, left, right }
+                | Instruction::OrderInt { to, left, right }
                 | Instruction::EqualInt { to, left, right }
                 | Instruction::NotEqualInt { to, left, right }
                 | Instruction::LessInt { to, left, right }

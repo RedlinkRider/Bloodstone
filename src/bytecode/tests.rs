@@ -141,6 +141,70 @@ fn conditions(to: Register, left: Register, right: Register, target: u32) -> Vec
     ]
 }
 
+/// The instructions that calculate, with these registers.
+fn calculations(to: Register, left: Register, right: Register) -> Vec<Instruction> {
+    vec![
+        Instruction::MulInt { to, left, right },
+        Instruction::DivInt { to, left, right },
+        Instruction::RemInt { to, left, right },
+        Instruction::PowInt { to, left, right },
+        Instruction::ShlInt { to, left, right },
+        Instruction::ShrInt { to, left, right },
+        Instruction::ShrUnsignedInt { to, left, right },
+        Instruction::AndInt { to, left, right },
+        Instruction::OrInt { to, left, right },
+        Instruction::XorInt { to, left, right },
+        Instruction::OrderInt { to, left, right },
+        Instruction::NegInt { to, from: left },
+        Instruction::NotInt { to, from: left },
+    ]
+}
+
+#[test]
+fn the_listing_shows_calculations() {
+    let mut instructions = calculations(R2, R0, R1);
+    instructions.push(Instruction::ReturnValue { from: R2 });
+    let bytecode = program(3, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  mul.int   r2 = r0 * r1
+   1  a.zs:1  div.int   r2 = r0 / r1
+   2  a.zs:1  rem.int   r2 = r0 % r1
+   3  a.zs:1  pow.int   r2 = r0 ** r1
+   4  a.zs:1  shl.int   r2 = r0 << r1
+   5  a.zs:1  shr.int   r2 = r0 >> r1
+   6  a.zs:1  shr.int   r2 = r0 >>> r1
+   7  a.zs:1  and.int   r2 = r0 & r1
+   8  a.zs:1  or.int    r2 = r0 | r1
+   9  a.zs:1  xor.int   r2 = r0 ^ r1
+  10  a.zs:1  order.int r2 = r0 <>= r1
+  11  a.zs:1  neg.int   r2 = -r0
+  12  a.zs:1  not.int   r2 = ~r0
+  13  a.zs:1  return    r2
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_calculations_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
+    assert!(calculations(R1, R0, R1).iter().all(|it| is_valid(*it)));
+    let faulty = [
+        &calculations(R2, R0, R0)[..],
+        &calculations(R0, R2, R0),
+        &calculations(R0, R0, R2)[..11],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+}
+
 #[test]
 fn the_listing_shows_conditions() {
     let bytecode = program(3, &conditions(R2, R0, R1, 7));
