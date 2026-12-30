@@ -15,8 +15,10 @@ class Baron : Imp
 
 class Monster
 {
+	const SIZE = 6;
 	int Health;
 	virtual int Damage() { return 1; }
+	virtual Monster Pick(int a) { return self; }
 	virtual int Heal(int amount = 5, int times = 2) { return amount * times; }
 	virtual Monster Itself() { return self; }
 	virtual int, int Several() { return 1, 2; }
@@ -126,6 +128,11 @@ class Checks
 		Log log = new("Log");
 		Test.Equal(it.Heal(log.Say(2), imp.Heal(times: log.Say(4), amount: log.Say(3))), 608);
 		Test.Equal(log.Digits, 234);
+		// Neither the call nor its argument runs.
+		Test.Equal(it.Pick(log.Say(5)).SIZE, 6);
+		Test.Equal(log.Digits, 234);
+		Test.Equal(it.Pick(log.Say(5)).Damage(), 1);
+		Test.Equal(log.Digits, 2345);
 		// The variable is read last, so this is the function of the `Imp`.
 		Test.Equal(it.Heal((it = imp).Health), 702);
 	}

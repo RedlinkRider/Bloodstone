@@ -274,7 +274,7 @@ fn a_virtual_function_of_null_is_an_error_at_its_place() {
     let program = program(
         "virtual int F(int a) { return a; }\n\
          static int Divide(int a) { return 1 / a; }\n\
-         static int First(int a) { T none; return none.F(\nDivide(a)); }",
+         static int First(int a) { T some = new(\"T\"), none; return none.F(\nDivide(a)); }",
     );
     let first = program.function::<(i32,), i32>("T", "First").unwrap();
     let mut session = started(&program, Limits::default());
