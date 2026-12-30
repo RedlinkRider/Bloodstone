@@ -3,6 +3,7 @@
 mod access;
 mod body;
 mod class;
+mod mixin;
 mod overriding;
 
 use std::collections::btree_map::Entry;
@@ -18,6 +19,7 @@ use access::Access;
 use body::{resolve_body, resolve_values};
 use class::Class;
 pub(crate) use class::{Member, ROOT};
+use mixin::Mixins;
 use overriding::Kind;
 
 /// All classes, functions and constants, in the order of the packages and their text.
@@ -26,15 +28,16 @@ pub(crate) struct Resolved<'text> {
     pub(crate) index: Index,
     pub(crate) functions: Vec<Function<'text>>,
     pub(crate) constants: Vec<Constant<'text>>,
-    /// The values of the constants and parameters of each package.
+    /// The values of the constants and parameters of each package, and behind
+    /// them those of each use of a mixin.
     pub(crate) values: Vec<Body<'text>>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Constant<'text> {
     pub(crate) name: Name<'text>,
-    /// The package, whose values contain `value`.
-    pub(crate) package: usize,
+    /// Which values of the program contain `value`.
+    pub(crate) values: usize,
     /// Missing for one outside of the classes.
     pub(crate) class: Option<ClassId>,
     pub(crate) value: Root,
@@ -56,19 +59,30 @@ pub(crate) struct Index {
     constants: BTreeMap<(NameId, usize), ConstantId>,
     /// The same for enumerations.
     enumerations: BTreeSet<(NameId, usize)>,
+    /// The names of the mixins with their package.
+    mixins: BTreeSet<(NameId, usize)>,
+}
+
+/// Where a part of a class belongs.
+#[derive(Clone, Copy, Debug)]
+struct Home {
+    class: ClassId,
+    package: usize,
+    /// Which values of the program are those of its constants and parameters.
+    values: usize,
 }
 
 #[derive(Debug)]
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) class: ClassId,
-    pub(crate) package: usize,
+    /// Which values of the program contain its default values.
+    pub(crate) values: usize,
     /// Starts with the object if it is a method.
     pub(crate) signature: Signature,
     /// Those in the brackets, without the object.
     pub(crate) parameters: Vec<Name<'text>>,
-    /// The values of the last parameters, which a call may leave out. They are
-    /// among those of the package.
+    /// The values of the last parameters, which a call may leave out.
     pub(crate) defaults: Vec<Root>,
     /// Missing if the host implements the function.
     pub(crate) body: Option<Body<'text>>,
@@ -149,44 +163,64 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     let mut values = Vec::new();
     // The types of members need all classes, and those of functions also the
     // enumerations.
-    let mut packages = Vec::new();
-    let mut extensions = Vec::new();
+    let mut declared = Vec::new();
+    let mut parts = Vec::new();
+    let mut globals = Vec::new();
+    let mut mixins = Mixins::default();
+    let packages = trees.len();
+    let mut taken = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
-        refuse_parts(&tree, errors);
+        refuse_structs(&tree, errors);
         for name in &tree.enumerations {
             let id = resolved.index.names.add(name.text);
             if !resolved.index.enumerations.insert((id, package)) {
                 already_exists("name", *name, errors);
             }
         }
-        let classes = tree.classes.into_iter().filter_map(|class| {
-            let id = resolved.index.declare_class(&class, package, errors)?;
-            Some((id, class))
-        });
-        packages.push((classes.collect::<Vec<_>>(), tree.constants));
-        let parts = tree.extensions.into_iter().filter_map(|part| {
-            let id = resolved.index.extended_class(&part, package)?;
+        mixins.start_package(tree.mixins, package, &mut resolved.index, errors);
+        let mut classes = Vec::new();
+        for class in tree.classes {
+            if let Some(id) = resolved.index.declare_class(&class, package, errors) {
+                declared.push((id, class.name, class.parent));
+                classes.push((id, class));
+            }
+        }
+        let index = &resolved.index;
+        let extensions = tree.extensions.into_iter().filter_map(|part| {
+            let id = index.extended_class(&part, package)?;
             Some((id, part))
         });
-        extensions.push(parts.collect::<Vec<_>>());
-        values.push(tree.values);
+        for (class, part) in classes.into_iter().chain(extensions) {
+            let home = Home {
+                class,
+                package,
+                values: package,
+            };
+            for &name in &part.mixins {
+                // Those of all packages come first.
+                let first = packages;
+                parts.extend(mixins.take(name, home, first, &mut taken, index, errors));
+            }
+            parts.push((home, part));
+        }
+        globals.push(tree.constants);
+        values.push((package, tree.values));
     }
-    let classes = packages.iter().flat_map(|(classes, _)| classes);
-    resolved.index.link_parents(classes.clone(), errors);
-    for (id, class) in classes.clone().chain(extensions.iter().flatten()) {
-        for name in &class.enumerations {
+    values.append(&mut taken);
+    resolved.index.link_parents(&declared, errors);
+    for (home, part) in &parts {
+        for name in &part.enumerations {
             let member = Member::Enumeration;
-            resolved.index.add_member(*id, *name, member, errors);
+            resolved.index.add_member(home.class, *name, member, errors);
         }
     }
-    let class_names: Vec<_> = classes.map(|(id, class)| (*id, class.name)).collect();
+    let class_names: Vec<_> = declared.iter().map(|it| (it.0, it.1)).collect();
     let mut fields = Vec::new();
-    let packages = packages.into_iter().zip(extensions).enumerate();
-    for (package, ((classes, constants), extensions)) in packages {
-        for (id, class) in classes.into_iter().chain(extensions) {
-            fields.extend(class.fields.iter().map(|it| (id, it.name)));
-            resolved.declare_members(id, class, package, &mut bodies, errors);
-        }
+    for (home, part) in parts {
+        fields.extend(part.fields.iter().map(|it| (home.class, it.name)));
+        resolved.declare_members(home, part, &mut bodies, errors);
+    }
+    for (package, constants) in globals.into_iter().enumerate() {
         for constant in constants {
             resolved.declare_constant(constant, package, errors);
         }
@@ -214,25 +248,18 @@ fn unsupported(modifier: Modifier) -> String {
     format!("`{}` is not supported yet", modifier.word())
 }
 
-/// Reports parts of classes, and structs, which can be read but not used yet.
-fn refuse_parts(tree: &Tree<'_>, errors: &mut Errors) {
-    let mut refuse = |name: Name<'_>, what: &str| {
-        let message = format!("{what} {} is not supported yet", quoted(name.text));
+/// Reports structs, which can be read but not used yet.
+fn refuse_structs(tree: &Tree<'_>, errors: &mut Errors) {
+    let mut refuse = |name: Name<'_>| {
+        let message = format!("the struct {} is not supported yet", quoted(name.text));
         errors.report(name.span, message);
     };
-    let mixins = tree.mixins.iter().inspect(|it| {
-        refuse(it.class.name, "the mixin");
-    });
-    let classes = mixins.map(|it| &it.class).collect::<Vec<_>>();
-    let written = tree.classes.iter().chain(&tree.extensions);
-    for class in classes.into_iter().chain(written) {
+    let mixins = tree.mixins.iter().map(|it| &it.class);
+    for class in mixins.chain(&tree.classes).chain(&tree.extensions) {
         for part in std::iter::once(class).chain(&class.structs) {
             if part.is_struct {
-                refuse(part.name, "the struct");
+                refuse(part.name);
             }
-        }
-        for mixin in &class.mixins {
-            refuse(*mixin, "the mixin");
         }
     }
 }
@@ -278,13 +305,17 @@ impl<'text> Resolved<'text> {
     /// functions.
     fn declare_members(
         &mut self,
-        id: ClassId,
+        home: Home,
         class: tree::Class<'text>,
-        package: usize,
         bodies: &mut Vec<Option<Unresolved<'text>>>,
         errors: &mut Errors,
     ) {
         refuse_unsupported(&class, errors);
+        let Home {
+            class: id,
+            package,
+            values,
+        } = home;
         for function in class.functions {
             let name = function.name;
             let member = Member::Function(FunctionId::new(self.functions.len()));
@@ -300,7 +331,7 @@ impl<'text> Resolved<'text> {
             self.functions.push(Function {
                 name,
                 class: id,
-                package,
+                values,
                 defaults: defaults(&function, errors),
                 signature,
                 parameters: function.parameters.iter().map(|it| it.name).collect(),
@@ -335,7 +366,7 @@ impl<'text> Resolved<'text> {
             if self.index.add_member(id, constant.name, member, errors) {
                 self.constants.push(Constant {
                     name: constant.name,
-                    package,
+                    values,
                     class: Some(id),
                     value: constant.value,
                     is_enumerator: constant.is_enumerator,
@@ -362,7 +393,9 @@ impl<'text> Resolved<'text> {
         let is_class = class.is_some_and(|it| it.package == package);
         match self.index.constants.entry((name, package)) {
             Entry::Vacant(entry)
-                if !is_class && !self.index.enumerations.contains(&(name, package)) =>
+                if !is_class
+                    && !self.index.enumerations.contains(&(name, package))
+                    && !self.index.mixins.contains(&(name, package)) =>
             {
                 entry.insert(ConstantId(self.constants.len()));
             }
@@ -370,7 +403,7 @@ impl<'text> Resolved<'text> {
         }
         self.constants.push(Constant {
             name: constant.name,
-            package,
+            values: package,
             class: None,
             value: constant.value,
             is_enumerator: constant.is_enumerator,

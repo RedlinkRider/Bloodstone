@@ -18,7 +18,7 @@ pub(crate) struct Tree<'text> {
 }
 
 /// `const name = value;`, or one of the names in an enumeration.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Constant<'text> {
     pub(crate) name: Name<'text>,
     /// Among the values of the package.
@@ -34,16 +34,17 @@ pub(crate) struct Name<'text> {
 }
 
 /// Members that classes can take in with `mixin name;`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Mixin<'text> {
     pub(crate) class: Class<'text>,
     /// The values of its own constants and parameters.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no mixin is used yet"))]
     pub(crate) values: Body<'text>,
+    /// How much text it is, in bytes.
+    pub(crate) length: usize,
 }
 
 /// A class or struct, or a part of one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Class<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) is_struct: bool,
@@ -60,7 +61,7 @@ pub(crate) struct Class<'text> {
 }
 
 /// A variable of each object of a class.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Field<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) type_name: TypeName<'text>,
@@ -108,7 +109,7 @@ impl Modifier {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) modifiers: Modifiers,
@@ -180,7 +181,7 @@ impl TypeName<'_> {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Parameter<'text> {
     pub(crate) type_name: TypeName<'text>,
     pub(crate) name: Name<'text>,
@@ -195,7 +196,7 @@ pub(crate) struct Parameter<'text> {
 /// An expression refers to its parts by number, and they always come before
 /// it. A later stage can therefore go through the list once from the start,
 /// and no script can nest so deeply that this uses up the stack.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Body<'text> {
     pub(crate) block: Block<'text>,
     pub(crate) expressions: Vec<Expression<'text>>,
@@ -203,7 +204,7 @@ pub(crate) struct Body<'text> {
 
 /// Statements between curly brackets. How deeply they nest is limited, so the
 /// stages can go through them with functions that call themselves.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Block<'text> {
     pub(crate) statements: Vec<Statement<'text>>,
     /// The opening bracket.
@@ -212,7 +213,7 @@ pub(crate) struct Block<'text> {
     pub(crate) end: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Statement<'text> {
     Block(Block<'text>),
     /// Variables declared together. There is at least one.
@@ -257,7 +258,7 @@ pub(crate) enum Statement<'text> {
 }
 
 /// A condition and what runs if it holds.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Arm<'text> {
     pub(crate) condition: Root,
     /// A single statement counts as a block, also for its variables.
@@ -266,7 +267,7 @@ pub(crate) struct Arm<'text> {
 
 /// `while`, `until` or `do`. A `for` is a block with its variables and then a
 /// loop.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Loop<'text> {
     /// The word that starts the loop.
     pub(crate) start: Span,
@@ -282,7 +283,7 @@ pub(crate) struct Loop<'text> {
 }
 
 /// A variable of a function.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Local<'text> {
     /// Missing for `let`, which takes the type of the value.
     pub(crate) type_name: Option<TypeName<'text>>,
@@ -309,13 +310,13 @@ impl Root {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ExpressionId(pub(crate) usize);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Expression<'text> {
     pub(crate) kind: ExpressionKind<'text>,
     pub(crate) span: Span,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum ExpressionKind<'text> {
     Integer {
         value: i32,

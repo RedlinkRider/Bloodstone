@@ -116,10 +116,15 @@ pub(crate) struct Errors {
 }
 
 impl Errors {
-    /// Adds an error. Text that comes from a script has to be [`quoted`].
+    /// Adds an error, unless it is known already, as with a mixin that stands in
+    /// several classes. Text that comes from a script has to be [`quoted`].
     pub(crate) fn report(&mut self, span: Span, message: impl Into<String>) {
+        let error = (span, message.into());
+        if self.found.contains(&error) {
+            return;
+        }
         if self.found.len() < MAX_ERRORS {
-            self.found.push((span, message.into()));
+            self.found.push(error);
         } else {
             self.left_out += 1;
         }

@@ -80,24 +80,36 @@ pub(super) fn resolve_body<'text>(
     }
 }
 
-/// Resolves the values of the constants and parameters of all packages.
+/// Resolves the values of all constants and parameters. Each group comes with its
+/// package.
 pub(super) fn resolve_values<'text>(
-    values: Vec<tree::Body<'text>>,
+    values: Vec<(usize, tree::Body<'text>)>,
     program: &Resolved<'text>,
     names: &mut Names,
     errors: &mut Errors,
 ) -> Vec<Body<'text>> {
-    let mut constants = program.constants.iter().enumerate().peekable();
-    let mut functions = program.functions.iter().peekable();
-    let values = values.into_iter().enumerate().map(|(package, tree)| {
+    let mut constants = vec![Vec::new(); values.len()];
+    for (index, constant) in program.constants.iter().enumerate() {
+        if let Some(group) = constants.get_mut(constant.values) {
+            group.push((ConstantId(index), constant));
+        }
+    }
+    let mut functions = vec![Vec::new(); values.len()];
+    for function in &program.functions {
+        if let Some(group) = functions.get_mut(function.values) {
+            group.push(function);
+        }
+    }
+    let groups = values.into_iter().zip(constants).zip(functions);
+    let values = groups.map(|(((package, tree), constants), functions)| {
         let mut scope = Scope::new(&tree, package, &program.index, names, errors);
-        while let Some((index, constant)) = constants.next_if(|(_, it)| it.package == package) {
-            scope.defined = Some(ConstantId(index));
+        for (id, constant) in constants {
+            scope.defined = Some(id);
             scope.class = constant.class;
             scope.root(constant.value);
         }
         scope.defined = None;
-        while let Some(function) = functions.next_if(|it| it.package == package) {
+        for function in functions {
             scope.class = Some(function.class);
             let defaults = function.defaults.iter();
             defaults.for_each(|value| scope.root(*value));

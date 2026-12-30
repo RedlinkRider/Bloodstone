@@ -74,7 +74,7 @@ impl Index {
                 return None;
             }
         }
-        if self.enumerations.contains(&(name, package)) {
+        if self.enumerations.contains(&(name, package)) || self.mixins.contains(&(name, package)) {
             already_exists("name", class.name, errors);
         }
         self.classes.push(Class {
@@ -108,16 +108,16 @@ impl Index {
 
     /// Finds the parents of all classes. Afterwards no row of parents is too
     /// long or leads back to its start.
-    pub(super) fn link_parents<'a, 'text: 'a>(
+    pub(super) fn link_parents(
         &mut self,
-        declared: impl Iterator<Item = &'a (ClassId, tree::Class<'text>)> + Clone,
+        declared: &[(ClassId, Name<'_>, Option<Name<'_>>)],
         errors: &mut Errors,
     ) {
         let root = self.find_class(ROOT);
         let mut parents = vec![None; self.classes.len()];
-        for (id, class) in declared.clone() {
-            let parent = match class.parent {
-                None => root.filter(|it| it != id),
+        for &(id, _, parent) in declared {
+            let parent = match parent {
+                None => root.filter(|it| *it != id),
                 Some(name) => self.parent_named(name, errors),
             };
             if let Some(place) = parents.get_mut(id.index()) {
@@ -126,8 +126,8 @@ impl Index {
         }
         // How many parents each class has, once that is known.
         let mut depths: Vec<Option<usize>> = vec![None; parents.len()];
-        for (start, class) in declared {
-            let mut row = vec![*start];
+        for &(start, name, _) in declared {
+            let mut row = vec![start];
             // One more than the longest row that is allowed.
             while let Some(last) = row.last()
                 && row.len() <= MAX_PARENTS + 1
@@ -140,7 +140,7 @@ impl Index {
             let known = last.and_then(|it| depths.get(it.index()).copied().flatten());
             let depth = known.unwrap_or(0) + row.len();
             if depth > MAX_PARENTS {
-                let message = if row.iter().skip(1).any(|it| it == start) {
+                let message = if row.iter().skip(1).any(|it| *it == start) {
                     "this class is its own parent".to_owned()
                 } else if last.is_some_and(|it| row.contains(&it)) {
                     // Only classes above it are, which get the error.
@@ -148,7 +148,7 @@ impl Index {
                 } else {
                     format!("a class can have at most {MAX_PARENTS} classes above it")
                 };
-                errors.report(class.name.span, message);
+                errors.report(name.span, message);
                 // This opens the circle, and spares the classes below it the error.
                 if let Some(place) = parents.get_mut(start.index()) {
                     *place = None;

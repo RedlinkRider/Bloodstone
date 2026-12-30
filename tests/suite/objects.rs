@@ -60,6 +60,30 @@ impl Game {
     }
 }
 
+/// Extensions and mixins stay within their package.
+#[test]
+fn parts_of_classes_belong_to_one_package() {
+    let first = "class A { int x; } mixin class M { int y; } class B { mixin M; }";
+    let extension = "extend class A { int z; missing G() { return w; } }";
+    let ignored = load(&[("a.zs", first), ("b.zs", extension)]).unwrap();
+    assert!(!ignored.listing().to_string().contains("A.G"));
+
+    let used = "class C { static int F(A a) { return a.z; } }";
+    let error = load(&[("a.zs", first), ("b.zs", extension), ("c.zs", used)]).unwrap_err();
+    assert!(error.to_string().starts_with("c.zs:1: "), "{error}");
+    let error = load(&[("a.zs", first), ("b.zs", "class D { mixin M; }")]).unwrap_err();
+    assert_eq!(error.to_string(), "b.zs:1: unknown mixin `M`");
+    // The same name can mean another one there, and constants see their package.
+    let first = format!("{first} const One = 1;");
+    let second = "mixin class M { const Two = One * 2; int F(int a = Two) { return a; } }
+        const One = 4;
+        class D { mixin M; static int Run() { D it = new(\"D\"); return it.F(); } }";
+    let program = load(&[("a.zs", &first), ("b.zs", second)]).unwrap();
+    let run = program.function::<(), i32>("D", "Run").unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+    assert_eq!(session.call(&run, (), &mut ()).unwrap(), 8);
+}
+
 #[test]
 fn objects_go_to_the_host_and_back() {
     let mut game = Game::new(MONSTERS, &Natives::new());

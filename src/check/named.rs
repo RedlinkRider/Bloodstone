@@ -38,7 +38,7 @@ pub(super) fn constants(
                 waiting.pop();
                 continue;
             };
-            let body = program.values.get(constant.package);
+            let body = program.values.get(constant.values);
             match *state {
                 Progress::New => {
                     *state = Progress::Waiting;
@@ -96,7 +96,7 @@ pub(super) fn defaults(
     errors: &mut Errors,
 ) -> Vec<Vec<Option<Constant>>> {
     let functions = program.functions.iter().map(|function| {
-        let body = program.values.get(function.package);
+        let body = program.values.get(function.values);
         let Some(body) = body.filter(|_| function.defaults_from.is_none()) else {
             return Vec::new();
         };

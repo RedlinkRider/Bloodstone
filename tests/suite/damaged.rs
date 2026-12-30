@@ -157,6 +157,29 @@ fn long_rows_of_parents() {
     assert_eq!(error.to_string(), format!("row.zs:1: {message}"));
 }
 
+/// Each class gets a copy. The limit is one for all packages.
+#[test]
+fn much_text_from_mixins() {
+    let sum = vec!["1"; 40_000].join(" + ");
+    let mixin = format!("mixin class M {{ int F() {{ return {sum}; }} }}\n");
+    let scripts = |first: usize, second: usize| {
+        let script = |letter: &str, count: usize| {
+            let class = |index| format!("class {letter}{index} {{ mixin M; }}\n");
+            format!("{mixin}{}", (0..count).map(class).collect::<String>())
+        };
+        let (first, second) = (script("A", first), script("B", second));
+        load(&[("a.zs", &first), ("b.zs", &second)])
+    };
+
+    // One has 160 KB.
+    scripts(13, 13).unwrap();
+    let message = "the mixins add too much text to the classes";
+    let error = scripts(13, 14).unwrap_err();
+    assert_eq!(error.to_string(), format!("b.zs:15: {message}"));
+    let error = scripts(20_000, 0).unwrap_err();
+    assert_eq!(error.to_string(), format!("a.zs:28: {message}"));
+}
+
 /// The limit counts the fields of the parents, however many classes share them.
 /// One of them is `bDestroyed`.
 #[test]

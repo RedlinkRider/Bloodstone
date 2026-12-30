@@ -55,10 +55,19 @@ impl<'text> Reader<'text, '_> {
                     class.map(|it| tree.extensions.push(it))
                 }
                 TokenKind::Keyword(Keyword::Mixin) => {
+                    let start = self.span();
                     self.advance();
                     let mut values = Body::default();
                     let class = self.class(Form::Mixin, &mut values);
-                    class.map(|class| tree.mixins.push(Mixin { class, values }))
+                    let Span { start, end } = self.span_from(start);
+                    let length = (end - start) as usize;
+                    class.map(|class| {
+                        tree.mixins.push(Mixin {
+                            class,
+                            values,
+                            length,
+                        });
+                    })
                 }
                 TokenKind::Keyword(Keyword::Const) => {
                     let constant = self.constant(&mut tree.values);

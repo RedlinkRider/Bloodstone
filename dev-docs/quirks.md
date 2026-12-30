@@ -344,6 +344,15 @@ stubborn.Calls                        // 4
 
 `extend class Imp { int rage; }` adds to the class `Imp` of the same package. If the package has no such class, the whole extension is dropped without a word, even if another package has one. The first sign of the mistake is that `rage` is unknown elsewhere.
 
+### An unused mixin is not checked
+
+What stands in a `mixin class` means nothing until a class takes it in. Without one, it can name types and variables that do not exist, and only its grammar has to be right.
+
+```c
+mixin class Counted { int Count() { return missing; } }     // fine
+class Imp { mixin Counted; }                                // now it is an error
+```
+
 ### Only fields forget a destroyed object
 
 A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.
@@ -518,6 +527,7 @@ Scripts are untrusted, so Bloodstone refuses extremes that would endanger the ho
 * Expressions may be nested 256 levels deep. UZDoom read 3,000. Long sums have no limit.
 * A script file may have 16 MiB.
 * A class can have at most 128 classes above it, `Object` included. UZDoom accepted 2,000.
+* All uses of mixins together may add 4 MiB of text to the classes. The largest of UZDoom's own scripts has 0.05 MB.
 * Calls may leave out a million arguments with a default value, in all scripts together. UZDoom ran a script with 1,050,000. Its own scripts have fewer than 19,000 calls.
 * The host limits [instructions, nested calls and memory](architecture.md#security) while running.
 

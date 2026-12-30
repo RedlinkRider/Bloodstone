@@ -20,8 +20,12 @@ fn errors_are_sorted_limited_and_counted() {
         end: whole.end,
     };
     errors.report(second_line, "second");
-    for _ in 0..MAX_ERRORS + 1 {
-        errors.report(whole, "first");
+    for index in 0..MAX_ERRORS + 1 {
+        errors.report(whole, format!("first {index}"));
+        // The same one again does not count.
+        if index == 0 {
+            errors.report(whole, "first 0");
+        }
     }
 
     let error = errors.finish(&sources).unwrap_err();
@@ -29,7 +33,7 @@ fn errors_are_sorted_limited_and_counted() {
     assert_eq!(error.errors().len(), MAX_ERRORS);
     assert_eq!(error.left_out(), 2);
     let shown = error.to_string();
-    assert!(shown.starts_with("bad\\u{1b}.zs:1: first\n"));
+    assert!(shown.starts_with("bad\\u{1b}.zs:1: first 0\n"));
     assert!(shown.ends_with("\nbad\\u{1b}.zs:2: second\nand 2 more"));
 }
 
