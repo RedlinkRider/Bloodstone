@@ -22,14 +22,10 @@ confidence-threshold = 0.8
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# A Git dependency has no version number, but `sources` demands a commit.
-allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# A Git dependency must name an exact commit, not a branch or tag.
-required-git-spec = "rev"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# Add the ZScript parser's repository here together with the dependency.
+# crates.io accepts no Git dependencies, so there must be none.
 allow-git = []
