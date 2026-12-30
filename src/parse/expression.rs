@@ -2,7 +2,10 @@
 
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, Root};
+use super::tree::{
+    BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, LogicalOperator, Root,
+    UnaryOperator,
+};
 use crate::source::Span;
 
 /// How deeply brackets and arguments may be nested. Reading them uses the
@@ -12,26 +15,49 @@ const MAX_DEPTH: usize = 256;
 
 /// The operators between two values, with how tightly they bind. Those that
 /// bind the same are read from the left.
+///
+/// Mind that `&`, `^` and `|` bind more tightly than comparisons in ZScript, not
+/// less as in C.
 const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
+    (Sign::Equal, 5, BinaryOperator::Equal),
+    (Sign::NotEqual, 5, BinaryOperator::NotEqual),
+    (Sign::Less, 6, BinaryOperator::Less),
+    (Sign::LessEqual, 6, BinaryOperator::LessEqual),
+    (Sign::Greater, 6, BinaryOperator::Greater),
+    (Sign::GreaterEqual, 6, BinaryOperator::GreaterEqual),
     (Sign::Plus, 12, BinaryOperator::Add),
     (Sign::Minus, 12, BinaryOperator::Subtract),
 ];
 
+/// The operators before a value, which bind more tightly than all others.
+const UNARY_OPERATORS: &[(Sign, UnaryOperator)] = &[(Sign::LogicalNot, UnaryOperator::LogicalNot)];
+
 /// An operator between two values.
 #[derive(Clone, Copy)]
 enum Infix {
-    /// Binds the least, and is read from the right.
     Assign,
+    /// `? value :`, which stands between the condition and the last value.
+    Conditional(ExpressionId),
+    Logical(LogicalOperator),
     Binary(BinaryOperator, u8),
 }
 
 impl Infix {
     /// Whether this operator applies before `next`, which stands behind it.
     const fn comes_before(self, next: Self) -> bool {
-        match (self, next) {
-            (Self::Assign, _) => false,
-            (Self::Binary(..), Self::Assign) => true,
-            (Self::Binary(_, level), Self::Binary(_, next)) => level >= next,
+        // Assignments and conditions are read from the right.
+        let is_from_left = !matches!(self, Self::Assign | Self::Conditional(_));
+        self.level() > next.level() || self.level() == next.level() && is_from_left
+    }
+
+    /// How tightly the operator binds.
+    const fn level(self) -> u8 {
+        match self {
+            Self::Assign => 1,
+            Self::Conditional(_) => 2,
+            Self::Logical(LogicalOperator::Or) => 3,
+            Self::Logical(LogicalOperator::And) => 4,
+            Self::Binary(_, level) => level,
         }
     }
 }
@@ -58,22 +84,28 @@ impl<'text> Reader<'text, '_> {
         loop {
             let mut start = self.span();
             let mut value = self.operand(body, depth)?;
-            let next = self.infix()?;
+            let mut next = self.infix()?;
             while let Some((infix, left, left_start)) =
                 waiting.pop_if(|(before, ..)| next.is_none_or(|next| before.comes_before(next)))
             {
                 let kind = match infix {
                     Infix::Assign => ExpressionKind::Assign(left, value),
+                    Infix::Conditional(then) => ExpressionKind::Conditional(left, then, value),
+                    Infix::Logical(operator) => ExpressionKind::Logical(operator, left, value),
                     Infix::Binary(operator, _) => ExpressionKind::Binary(operator, left, value),
                 };
                 start = left_start;
                 value = add(body, kind, self.span_from(start));
             }
-            let Some(infix) = next else {
+            let Some(infix) = &mut next else {
                 return Ok(value);
             };
-            waiting.push((infix, value, start));
             self.advance();
+            if let Infix::Conditional(then) = infix {
+                *then = self.operators(body, depth + 1)?;
+                self.expect(Sign::Colon, "`:`")?;
+            }
+            waiting.push((*infix, value, start));
         }
     }
 
@@ -81,6 +113,12 @@ impl<'text> Reader<'text, '_> {
     fn infix(&mut self) -> Parsed<Option<Infix>> {
         match self.peek() {
             Some(TokenKind::Sign(Sign::Assign)) => Ok(Some(Infix::Assign)),
+            // The value in the middle is not read yet.
+            Some(TokenKind::Sign(Sign::Question)) => Ok(Some(Infix::Conditional(ExpressionId(0)))),
+            Some(TokenKind::Sign(Sign::LogicalAnd)) => {
+                Ok(Some(Infix::Logical(LogicalOperator::And)))
+            }
+            Some(TokenKind::Sign(Sign::LogicalOr)) => Ok(Some(Infix::Logical(LogicalOperator::Or))),
             Some(TokenKind::Sign(sign)) => match BINARY_OPERATORS.iter().find(|it| it.0 == sign) {
                 Some(&(_, level, operator)) => Ok(Some(Infix::Binary(operator, level))),
                 None if can_follow_expression(sign) => Ok(None),
@@ -93,13 +131,32 @@ impl<'text> Reader<'text, '_> {
         }
     }
 
-    /// Reads a value with the calls and members behind it.
+    /// Reads a value with the operators before it.
     fn operand(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
+        let mut before = Vec::new();
+        while let Some(TokenKind::Sign(sign)) = self.peek()
+            && let Some(&(_, operator)) = UNARY_OPERATORS.iter().find(|it| it.0 == sign)
+        {
+            before.push((operator, self.span()));
+            self.advance();
+        }
+        let mut value = self.value(body, depth)?;
+        for (operator, start) in before.into_iter().rev() {
+            let kind = ExpressionKind::Unary(operator, value);
+            value = add(body, kind, self.span_from(start));
+        }
+        Ok(value)
+    }
+
+    /// Reads a value with the calls and members behind it.
+    fn value(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
         let start = self.span();
         let kind = match self.peek() {
             Some(TokenKind::Integer { value, unsigned }) => {
                 ExpressionKind::Integer { value, unsigned }
             }
+            Some(TokenKind::Keyword(Keyword::True)) => ExpressionKind::Truth(true),
+            Some(TokenKind::Keyword(Keyword::False)) => ExpressionKind::Truth(false),
             Some(TokenKind::Sign(Sign::LeftRound)) => {
                 self.advance();
                 let inner = self.operators(body, depth + 1)?;
@@ -177,6 +234,7 @@ const fn can_follow_expression(sign: Sign) -> bool {
             | Sign::RightSquare
             | Sign::LeftCurly
             | Sign::RightCurly
+            | Sign::Colon
             | Sign::Comma
             | Sign::Semicolon
             | Sign::Hash
@@ -191,12 +249,10 @@ const fn can_start_expression(word: Keyword) -> bool {
         word,
         Keyword::AlignOf
             | Keyword::Class
-            | Keyword::False
             | Keyword::Function
             | Keyword::Null
             | Keyword::NullPtr
             | Keyword::SizeOf
             | Keyword::Super
-            | Keyword::True
     )
 }

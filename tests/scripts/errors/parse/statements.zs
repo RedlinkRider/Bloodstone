@@ -7,9 +7,11 @@ class Statements
 	static int Vector() { return (1, 2); } // ERROR: a vector is not supported yet
 	static int Product() { return 1 * 2; } // ERROR: `*` is not supported yet
 	static int Negative() { return -1; } // ERROR: `-` is not supported yet
-	static int Truth() { return true; } // ERROR: `true` is not supported yet
+	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
+	static void NoCondition() { if true; } // ERROR: expected `(` after `if`, found `true`
+	static void NoBranch(int a) { if (a) else a = 1; } // ERROR: `else` is not supported yet
 	static int NoArgument() { return F(1,,2); } // ERROR: leaving out an argument is not supported yet
-	static int Named() { return F(a: 1); } // ERROR: `:` is not supported yet
+	static int Named() { return F(a: 1); } // ERROR: expected `,` or `)`, found `:`
 	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
 	static int NoMember() { return a.1; } // ERROR: a fractional number is not supported yet
 	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`

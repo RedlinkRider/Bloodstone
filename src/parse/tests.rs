@@ -1,5 +1,7 @@
 use super::parse;
-use super::tree::{BinaryOperator, Block, Body, ExpressionId, ExpressionKind, Statement, Tree};
+use super::tree::{
+    BinaryOperator, Block, Body, ExpressionId, ExpressionKind, Statement, Tree, UnaryOperator,
+};
 use crate::error::Errors;
 use crate::source::{Sources, Span};
 
@@ -27,13 +29,35 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             let arguments: Vec<_> = arguments.iter().map(|&it| shown(body, it)).collect();
             format!("{}[{}]", shown(body, *function), arguments.join(", "))
         }
+        ExpressionKind::Truth(truth) => truth.to_string(),
+        ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
+            format!("!{}", shown(body, *value))
+        }
+        ExpressionKind::Logical(operator, left, right) => {
+            format!(
+                "({} {operator:?} {})",
+                shown(body, *left),
+                shown(body, *right)
+            )
+        }
+        ExpressionKind::Conditional(condition, then, otherwise) => {
+            let [condition, then, otherwise] =
+                [condition, then, otherwise].map(|it| shown(body, *it));
+            format!("({condition} ? {then} : {otherwise})")
+        }
         ExpressionKind::Assign(target, value) => {
             format!("({} = {})", shown(body, *target), shown(body, *value))
         }
         ExpressionKind::Binary(operator, left, right) => {
             let sign = match operator {
-                BinaryOperator::Add => '+',
-                BinaryOperator::Subtract => '-',
+                BinaryOperator::Add => "+",
+                BinaryOperator::Subtract => "-",
+                BinaryOperator::Equal => "==",
+                BinaryOperator::NotEqual => "!=",
+                BinaryOperator::Less => "<",
+                BinaryOperator::LessEqual => "<=",
+                BinaryOperator::Greater => ">",
+                BinaryOperator::GreaterEqual => ">=",
             };
             format!("({} {sign} {})", shown(body, *left), shown(body, *right))
         }
@@ -69,7 +93,9 @@ fn outline(text: &str) -> Vec<String> {
 
 fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>) {
     let at = |span: Span| &text[span.start as usize..span.end as usize];
-    assert_eq!([at(block.start), at(block.end)], ["{", "}"]);
+    if at(block.start) == "{" {
+        assert_eq!(at(block.end), "}");
+    }
     for statement in &block.statements {
         let line = match statement {
             Statement::Block(inner) => {
@@ -90,6 +116,17 @@ fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>
                     )
                 });
                 shown.collect::<Vec<_>>().join(", ")
+            }
+            Statement::If { arms, otherwise } => {
+                for arm in arms {
+                    lines.push(format!("if {}", shown(body, arm.condition.id)));
+                    self::block(body, &arm.then, text, lines);
+                }
+                if let Some(otherwise) = otherwise {
+                    lines.push("else".to_owned());
+                    self::block(body, otherwise, text, lines);
+                }
+                "end".to_owned()
             }
             Statement::Return(span, value) => {
                 assert!(at(*span).eq_ignore_ascii_case("return"));
@@ -161,13 +198,20 @@ fn unusual_forms_are_accepted() {
 
 #[test]
 fn an_expression_comes_after_its_parts() {
-    let text = "class A { int F() { return (a - B.F(1, c)) + 2; } }";
+    let text = "class A { int F() { return (a - B.F(1, c)) + 2 == !d ? e && 1 : f = true; } }";
     let mut tree = tree(text);
     let body = tree.classes[0].functions.remove(0).body.unwrap();
 
     for (index, expression) in body.expressions.iter().enumerate() {
         let parts = match &expression.kind {
-            ExpressionKind::Integer { .. } | ExpressionKind::Name(_) => Vec::new(),
+            ExpressionKind::Integer { .. } | ExpressionKind::Truth(_) | ExpressionKind::Name(_) => {
+                Vec::new()
+            }
+            ExpressionKind::Unary(_, value) => vec![*value],
+            ExpressionKind::Conditional(condition, then, otherwise) => {
+                vec![*condition, *then, *otherwise]
+            }
+            ExpressionKind::Logical(_, left, right) => vec![*left, *right],
             ExpressionKind::Member(object, _) => vec![*object],
             ExpressionKind::Call(function, arguments) => {
                 [&[*function], arguments.as_slice()].concat()
@@ -203,11 +247,50 @@ fn variables_are_declared_and_set() {
 }
 
 #[test]
-fn a_long_sum_is_accepted() {
+fn comparisons_and_conditions_bind_less_than_sums() {
+    for (text, expected) in [
+        ("1 < 2 + 3 == 4 > 5", "((1 < (2 + 3)) == (4 > 5))"),
+        ("a <= b != c >= d", "((a <= b) != (c >= d))"),
+        ("a || b && c || d", "((a Or (b And c)) Or d)"),
+        ("a == b && !c", "((a == b) And !c)"),
+        ("!!a.b(1) + 2", "(!!a.b[1] + 2)"),
+        ("a ? b : c ? d : e", "(a ? b : (c ? d : e))"),
+        ("a ? b ? 1 : 2 : 3", "(a ? (b ? 1 : 2) : 3)"),
+        ("a || b ? c = 1 : 2", "((a Or b) ? (c = 1) : 2)"),
+        ("a = b ? 1 : c = 2", "(a = ((b ? 1 : c) = 2))"),
+    ] {
+        assert_eq!(returned(text), format!("return {expected}"));
+    }
+}
+
+#[test]
+fn an_else_belongs_to_the_last_if() {
+    let text =
+        "class A { void F() { if (a) if (b) 1; else 2; if (a) ; else if (b) { 3; } else 4; } }";
+    let expected = [
+        "if a", "if b", "1", "else", "2", "end", "end", "if a", "if b", "3", "else", "4", "end",
+    ];
+    assert_eq!(outline(text)[2..], expected);
+}
+
+#[test]
+fn a_long_expression_is_accepted() {
     let text = format!(
         "class A {{ int F() {{ return 1{}; }} }}",
         " + 1".repeat(100_000)
     );
 
+    assert_eq!(tree(&text).classes.len(), 1);
+    for part in ["!", "a = ", "a ? 1 : ", "a || "] {
+        let text = format!(
+            "class A {{ int F() {{ return {}1; }} }}",
+            part.repeat(100_000)
+        );
+        assert_eq!(tree(&text).classes.len(), 1);
+    }
+    let text = format!(
+        "class A {{ void F() {{ {} ; }} }}",
+        "if (a) ; else ".repeat(100_000)
+    );
     assert_eq!(tree(&text).classes.len(), 1);
 }

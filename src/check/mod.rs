@@ -101,6 +101,10 @@ impl Checker<'_, '_> {
             parsed::Statement::Locals(locals) => {
                 locals.first().map(|it| it.name.span).unwrap_or_default()
             }
+            parsed::Statement::If { arms, .. } => {
+                let condition = arms.first().map(|arm| self.span(arm.condition.id));
+                condition.unwrap_or_default()
+            }
             parsed::Statement::Return(span, _) => *span,
             parsed::Statement::Evaluate(value) => self.span(value.id),
         }
@@ -151,7 +155,8 @@ impl Checker<'_, '_> {
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            parsed::Statement::Locals(_) => None,
+            // `if` has been refused already.
+            parsed::Statement::Locals(_) | parsed::Statement::If { .. } => None,
             parsed::Statement::Evaluate(root) => {
                 let first = self.expressions(root);
                 match self.found(root.id) {
@@ -229,9 +234,8 @@ impl Checker<'_, '_> {
             (parsed::ExpressionKind::Assign(target, value), _) => {
                 self.assign(*target, *value, span)
             }
-            (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
-                Found::Neither
-            }
+            // The rest is a part of a call, or has been refused already.
+            _ => Found::Neither,
         }
     }
 
@@ -323,6 +327,10 @@ impl Checker<'_, '_> {
 fn returns(statement: &parsed::Statement<'_>) -> bool {
     match statement {
         parsed::Statement::Block(block) => block.statements.last().is_some_and(returns),
+        parsed::Statement::If { arms, otherwise } => {
+            let returns = |block: &Block<'_>| block.statements.last().is_some_and(returns);
+            arms.iter().all(|arm| returns(&arm.then)) && otherwise.as_ref().is_some_and(returns)
+        }
         parsed::Statement::Return(..) => true,
         parsed::Statement::Locals(_) | parsed::Statement::Evaluate(_) => false,
     }

@@ -2,7 +2,7 @@
 
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{Block, Body, Local, Statement};
+use super::tree::{Arm, Block, Body, Local, Statement};
 use crate::source::Span;
 
 /// How deeply statements may be nested, as each level uses the stack of the
@@ -50,6 +50,7 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Keyword(Keyword::Static)) => {
                 return self.fail("`static` cannot stand in a function yet");
             }
+            Some(TokenKind::Keyword(Keyword::If)) => return self.condition(body, depth),
             Some(TokenKind::Keyword(Keyword::Let)) => self.locals(body)?,
             Some(TokenKind::Keyword(word)) if starts_statement(word) => {
                 return self.unsupported();
@@ -66,6 +67,49 @@ impl<'text> Reader<'text, '_> {
         };
         self.expect(Sign::Semicolon, "`;`")?;
         Ok(statement)
+    }
+
+    /// Reads an `if` with everything that belongs to it.
+    fn condition(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<Statement<'text>> {
+        let (mut arms, mut otherwise) = (Vec::new(), None);
+        // A long row of `else if` is a list and does not nest.
+        while self.accept_keyword(Keyword::If) {
+            self.expect(Sign::LeftRound, "`(` after `if`")?;
+            let condition = self.expression(body)?;
+            self.expect(Sign::RightRound, "`)`")?;
+            let then = self.branch(body, depth + 1)?;
+            arms.push(Arm { condition, then });
+            if !self.accept_keyword(Keyword::Else) {
+                break;
+            }
+            if self.peek() != Some(TokenKind::Keyword(Keyword::If)) {
+                otherwise = Some(self.branch(body, depth + 1)?);
+                break;
+            }
+        }
+        Ok(Statement::If { arms, otherwise })
+    }
+
+    /// Reads a block or a single statement, which then counts as one.
+    fn branch(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<Block<'text>> {
+        if self.is_at(Sign::LeftCurly) {
+            return self.block(body, depth);
+        }
+        if depth > MAX_DEPTH {
+            return self.fail("this statement is nested too deeply");
+        }
+        let start = self.span();
+        let statements = if self.accept(Sign::Semicolon) {
+            Vec::new()
+        } else {
+            vec![self.statement(body, depth)?]
+        };
+        let end = self.span_from(start);
+        Ok(Block {
+            statements,
+            start,
+            end,
+        })
     }
 
     /// Reads what follows `return`, which stands at `span`.

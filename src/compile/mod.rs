@@ -200,7 +200,8 @@ impl<'all> Compiler<'all> {
                 let to = self.take()?;
                 let instruction = match operator {
                     BinaryOperator::Add => Instruction::AddInt { to, left, right },
-                    BinaryOperator::Subtract => Instruction::SubInt { to, left, right },
+                    // Comparisons have been refused already.
+                    _ => Instruction::SubInt { to, left, right },
                 };
                 (to, instruction)
             }

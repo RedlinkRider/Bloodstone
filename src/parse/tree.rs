@@ -71,9 +71,24 @@ pub(crate) enum Statement<'text> {
     Block(Block<'text>),
     /// Variables declared together. There is at least one.
     Locals(Vec<Local<'text>>),
+    If {
+        /// The conditions in their order, each after an `else` but the first.
+        /// There is at least one.
+        arms: Vec<Arm<'text>>,
+        /// What follows the last `else`.
+        otherwise: Option<Block<'text>>,
+    },
     Return(Span, Option<Root>),
     /// An expression whose value is not used, such as a call.
     Evaluate(Root),
+}
+
+/// A condition and what runs if it holds.
+#[derive(Debug)]
+pub(crate) struct Arm<'text> {
+    pub(crate) condition: Root,
+    /// A single statement counts as a block, also for its variables.
+    pub(crate) then: Block<'text>,
 }
 
 /// A variable of a function.
@@ -120,12 +135,31 @@ pub(crate) enum ExpressionKind<'text> {
         )]
         unsigned: bool,
     },
+    /// `true` or `false`
+    Truth(bool),
     Name(&'text str),
     /// `object.name`
     Member(ExpressionId, Name<'text>),
     /// `function(arguments)`
     Call(ExpressionId, Vec<ExpressionId>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the later stages cannot decide yet")
+    )]
+    Unary(UnaryOperator, ExpressionId),
+    /// Evaluates the second part only if the first one does not settle it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the later stages cannot decide yet")
+    )]
+    Logical(LogicalOperator, ExpressionId, ExpressionId),
+    /// `condition ? value : value`
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the later stages cannot decide yet")
+    )]
+    Conditional(ExpressionId, ExpressionId, ExpressionId),
     /// `variable = value`
     Assign(ExpressionId, ExpressionId),
 }
@@ -134,4 +168,22 @@ pub(crate) enum ExpressionKind<'text> {
 pub(crate) enum BinaryOperator {
     Add,
     Subtract,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum UnaryOperator {
+    /// `!`
+    LogicalNot,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum LogicalOperator {
+    And,
+    Or,
 }

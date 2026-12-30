@@ -5,7 +5,10 @@ use std::collections::BTreeMap;
 use super::{Body, Index, Meaning, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
-use crate::parse::tree::{self, Block, ExpressionId, ExpressionKind, Name, Root, Statement};
+use crate::parse::tree::{
+    self, BinaryOperator, Block, ExpressionId, ExpressionKind, LogicalOperator, Name, Root,
+    Statement, UnaryOperator,
+};
 use crate::source::Span;
 use crate::types::ClassId;
 
@@ -93,6 +96,17 @@ impl<'text> Scope<'_, 'text> {
                         self.declare(local.name);
                     }
                 }
+                Statement::If { arms, otherwise } => {
+                    for arm in arms {
+                        let condition = self.tree.expressions.get(arm.condition.id.0);
+                        if let Some(condition) = condition {
+                            self.unsupported("`if`", condition.span);
+                        }
+                        self.root(arm.condition);
+                        self.block(&arm.then);
+                    }
+                    otherwise.iter().for_each(|it| self.block(it));
+                }
                 Statement::Return(_, None) => {}
                 Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }
@@ -167,6 +181,25 @@ impl<'text> Scope<'_, 'text> {
                 }
                 Meaning::Value
             }
+            (ExpressionKind::Truth(truth), _) => {
+                self.unsupported(&format!("`{truth}`"), expression.span)
+            }
+            (ExpressionKind::Unary(UnaryOperator::LogicalNot, _), _) => {
+                self.unsupported("`!`", expression.span)
+            }
+            (ExpressionKind::Logical(operator, ..), _) => {
+                let sign = match operator {
+                    LogicalOperator::And => "`&&`",
+                    LogicalOperator::Or => "`||`",
+                };
+                self.unsupported(sign, expression.span)
+            }
+            (ExpressionKind::Conditional(..), _) => self.unsupported("`?`", expression.span),
+            (ExpressionKind::Binary(operator, ..), _)
+                if !matches!(operator, BinaryOperator::Add | BinaryOperator::Subtract) =>
+            {
+                self.unsupported("a comparison", expression.span)
+            }
             (
                 ExpressionKind::Integer { .. }
                 | ExpressionKind::Binary(..)
@@ -175,6 +208,13 @@ impl<'text> Scope<'_, 'text> {
             ) => Meaning::Value,
         };
         self.set_meaning(id, meaning);
+    }
+
+    /// What the later stages have no meaning for yet.
+    fn unsupported(&mut self, what: &str, span: Span) -> Meaning {
+        let message = format!("{what} is not supported yet");
+        self.errors.report(span, message);
+        Meaning::Unknown
     }
 
     /// A name that stands for a value.
