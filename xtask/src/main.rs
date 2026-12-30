@@ -6,6 +6,7 @@
 mod commit_size;
 mod docs;
 mod layers;
+mod quirks;
 mod snapshot;
 mod stats;
 
@@ -30,6 +31,7 @@ type ReadingCheck = fn(&Path) -> Result<Vec<String>, String>;
 const READING_CHECKS: &[(&str, ReadingCheck)] = &[
     ("documents", docs::check),
     ("order of the stages", layers::check),
+    ("quirks", quirks::check),
 ];
 
 /// The half of the checks that runs what it builds.

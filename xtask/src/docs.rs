@@ -240,7 +240,7 @@ fn is_rule(line: &str) -> bool {
             .any(|mark| line.trim_start_matches(mark).is_empty())
 }
 
-fn heading(line: &str) -> Option<&str> {
+pub(crate) fn heading(line: &str) -> Option<&str> {
     let text = line.trim_start_matches('#');
     let level = line.len() - text.len();
     ((1..=6).contains(&level) && text.starts_with(' ')).then(|| text.trim())
@@ -248,7 +248,7 @@ fn heading(line: &str) -> Option<&str> {
 
 /// The anchor GitHub gives a heading: the shown text in lower case, spaces as
 /// hyphens, and no other punctuation than hyphens and underscores.
-fn slug(heading: &str) -> String {
+pub(crate) fn slug(heading: &str) -> String {
     let mut shown = String::new();
     let mut rest = heading;
     while let Some((before, after)) = rest.split_once("](") {

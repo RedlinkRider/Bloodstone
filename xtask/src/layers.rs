@@ -2,7 +2,7 @@
 //! does not enforce between modules of one crate.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Modules that every stage may use. They use no stage themselves.
 const SHARED: &[&str] = &[
@@ -23,6 +23,16 @@ const JOINING: &[&str] = &["lib", "load", "main"];
 /// found, each with its file and line.
 pub(crate) fn check(root: &Path) -> Result<Vec<String>, String> {
     let mut problems = Vec::new();
+    for (file, text) in library_files(root)? {
+        problems.extend(check_file(&file, &text));
+    }
+    Ok(problems)
+}
+
+/// The library's Rust files in order, named from the workspace root, with
+/// their text.
+pub(crate) fn library_files(root: &Path) -> Result<Vec<(PathBuf, String)>, String> {
+    let mut files = Vec::new();
     let mut folders = vec![root.join("src")];
     while let Some(folder) = folders.pop() {
         let failed = |error| format!("could not read {}: {error}", folder.display());
@@ -33,13 +43,12 @@ pub(crate) fn check(root: &Path) -> Result<Vec<String>, String> {
             } else if path.extension().is_some_and(|it| it == "rs") {
                 let text = fs::read_to_string(&path)
                     .map_err(|error| format!("could not read {}: {error}", path.display()))?;
-                let file = path.strip_prefix(root).unwrap_or(&path);
-                problems.extend(check_file(file, &text));
+                files.push((path.strip_prefix(root).unwrap_or(&path).to_owned(), text));
             }
         }
     }
-    problems.sort();
-    Ok(problems)
+    files.sort();
+    Ok(files)
 }
 
 /// Checks one file, named from the workspace root.

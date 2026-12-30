@@ -260,7 +260,7 @@ Bloodstone's parser builds on the work of Jessica Russell (Gutawer). Crediting h
 2. Find the answer by running a small script in UZDoom or by reading its [source](#sources). Public documentation, such as the ZDoom wiki, is only a hint and has to be confirmed there.
 3. Write it down in our own words, as a test and, where useful, a sentence of documentation. Record the UZDoom commit it came from.
 4. Design the code from that description, in Bloodstone's own structures. Never work through UZDoom's code line by line.
-5. Record every oddity in [Quirks of ZScript](quirks.md), whether the code keeps it or not. Mark the code that keeps it with a comment such as `// QUIRK(loops-never-count-as-returning): ...`, on the line above. The name is that of the entry, and the comment says how it was observed.
+5. Record every oddity in [Quirks of ZScript](quirks.md), whether the code keeps it or not. Mark the code that keeps it with a comment such as `// QUIRK(loops-never-count-as-returning): ...`, on the line above. The name is that of the entry, and the comment says how it was observed. `cargo xtask check` compares both.
 6. Record every known deviation there too, or in the [roadmap](roadmap.md#bugs) if it is a fault.
 7. Never invent a restriction. Before adding a check that refuses a script, find out that UZDoom refuses it too. "It looks invalid" is not a reason. The exception is what Bloodstone cannot process safely, such as endless recursion; say so in a comment.
 
