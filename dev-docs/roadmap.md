@@ -8,14 +8,13 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Call scripts from native functions** (~250). They nest within a small limit of their own, because this uses the stack of the host. With it come [test scripts](../tests/scripts) that check themselves.
 - [ ] **Show the bytecode** (~100). The [command](architecture.md#showing-it) that prints the listing or writes it to a file.
 
 ## Then
 
 Each step widens the slice and brings the syntax it needs to the parser.
 
-- [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function, with an option for each limit of a session: instructions, nested calls and memory.
+- [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function, with an option for each limit of a session: instructions, nested calls of both kinds and memory.
 - [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).

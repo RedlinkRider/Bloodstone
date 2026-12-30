@@ -1,14 +1,15 @@
+use super::super::program::Program;
 use super::{Failure, Linked, Machine, Stop, int_from_bits, int_to_bits};
 use crate::bytecode::{Bytecode, Code, Function, Instruction, Register};
 use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
 use crate::parse::parse;
-use crate::resolve::resolve;
+use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
 use crate::types::{FunctionId, Signature};
 
-fn compiled(functions: &str) -> Bytecode {
+fn compiled(functions: &str) -> Program {
     let text = format!("class T {{ {functions} }}");
     let mut sources = Sources::default();
     let whole = sources.add("a.zs", &text).unwrap();
@@ -19,7 +20,7 @@ fn compiled(functions: &str) -> Bytecode {
     let bytecode = compile(&resolved, &bodies, &mut errors);
     errors.finish(&sources).unwrap();
     bytecode.verify().unwrap();
-    bytecode
+    Program::new(resolved.index, bytecode, sources)
 }
 
 fn machine() -> Machine {
@@ -32,18 +33,18 @@ fn machine() -> Machine {
 }
 
 /// Calls the first function, without any functions of a host.
-fn run(machine: &mut Machine, bytecode: &Bytecode, arguments: &[u64]) -> Result<u64, Failure> {
+fn run(machine: &mut Machine, program: &Program, arguments: &[u64]) -> Result<u64, Failure> {
     let linked = Linked {
-        bytecode,
+        program,
         natives: &[],
     };
-    machine.call(linked, FunctionId::new(0), arguments, &mut ())
+    machine.call(linked, FunctionId::new(0), 0, arguments, &mut ())
 }
 
 /// The same with numbers.
-fn call(machine: &mut Machine, bytecode: &Bytecode, arguments: &[i32]) -> Result<i32, Stop> {
+fn call(machine: &mut Machine, program: &Program, arguments: &[i32]) -> Result<i32, Stop> {
     let arguments: Vec<_> = arguments.iter().copied().map(int_to_bits).collect();
-    let result = run(machine, bytecode, &arguments);
+    let result = run(machine, program, &arguments);
     result.map(int_from_bits).map_err(|failure| failure.stop)
 }
 
@@ -93,7 +94,7 @@ fn a_failure_tells_what_was_running() {
     let failure = run(&mut machine(), &bytecode, &[]).unwrap_err();
 
     let running = failure.running.iter().map(|&(function, instruction)| {
-        let function = bytecode.function(function).unwrap();
+        let function = bytecode.loaded().bytecode.function(function).unwrap();
         (function.full_name(), instruction)
     });
     // F loads 1 before it calls G.
@@ -203,6 +204,7 @@ fn faulty_bytecode_is_an_error() {
                 }),
             }],
         };
-        assert_eq!(call(&mut machine(), &bytecode, &[]), Err(Stop::Broken));
+        let program = Program::new(Index::default(), bytecode, Sources::default());
+        assert_eq!(call(&mut machine(), &program, &[]), Err(Stop::Broken));
     }
 }

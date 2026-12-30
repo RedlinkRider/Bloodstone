@@ -2,8 +2,9 @@
 
 use super::convert::MAX_ARGUMENTS;
 use super::natives::{Call, Run};
+use super::program::Program;
 use super::session::CallError;
-use crate::bytecode::{Bytecode, Code, Instruction, MAX_REGISTERS, Register};
+use crate::bytecode::{Code, Instruction, MAX_REGISTERS, Register};
 use crate::types::FunctionId;
 
 /// Why a call ended early.
@@ -13,6 +14,8 @@ pub(super) enum Stop {
     Instructions,
     /// More calls were nested than allowed.
     Depth,
+    /// More functions of the host were nested than allowed.
+    HostDepth,
     /// The values of the running calls took more memory than allowed.
     Memory,
     /// A function of the host gave this error.
@@ -22,7 +25,7 @@ pub(super) enum Stop {
 }
 
 /// How many running functions a [`Failure`] names.
-const MAX_TRACED: usize = 100;
+pub(super) const MAX_TRACED: usize = 100;
 
 /// Why and where a call ended early.
 #[derive(Debug)]
@@ -35,10 +38,10 @@ pub(super) struct Failure {
     pub(super) left_out: usize,
 }
 
-/// Bytecode together with the functions of the host that it calls.
+/// A program together with the functions of the host that it calls.
 pub(super) struct Linked<'a, H> {
-    pub(super) bytecode: &'a Bytecode,
-    /// One for each function of the bytecode, missing if it is a script's.
+    pub(super) program: &'a Program,
+    /// One for each function of the program, missing if it is a script's.
     pub(super) natives: &'a [Option<Run<H>>],
 }
 
@@ -63,6 +66,10 @@ pub(super) struct Machine {
     /// How many instructions may still run.
     pub(super) instructions_left: u64,
     pub(super) max_depth: usize,
+    /// How many functions of the host are running. Unlike those of scripts,
+    /// they use the stack of the host.
+    host_depth: usize,
+    pub(super) max_host_depth: usize,
     /// In bytes, for the registers of all running calls.
     pub(super) max_memory: usize,
 }
@@ -81,39 +88,47 @@ struct Frame {
 type Window = [u64; MAX_REGISTERS];
 
 impl Machine {
+    /// Forgets the calls that a panic of the host left running.
+    pub(super) fn clear(&mut self) {
+        self.frames.clear();
+        self.host_depth = 0;
+    }
+
     /// Runs a script function until it returns, and gives its result, or 0 if
-    /// it is `void`. The arguments have to fit its parameters.
+    /// it is `void`. The arguments have to fit its parameters. Its registers
+    /// start at `base`; what stands there and behind is lost.
     ///
-    /// Afterwards no call is left running, even if it failed.
+    /// Afterwards only the calls from before are running, even if it failed.
     pub(super) fn call<H>(
         &mut self,
         linked: Linked<'_, H>,
         function: FunctionId,
+        base: usize,
         arguments: &[u64],
         host: &mut H,
     ) -> Result<u64, Failure> {
-        // They are left over if a function of the host panicked.
-        self.frames.clear();
-        let result = self.enter(function, 0).and_then(|()| {
-            let places = self.registers.iter_mut();
+        let before = self.frames.len();
+        let result = self.enter(function, base).and_then(|()| {
+            let places = self.registers.iter_mut().skip(base);
             places.zip(arguments).for_each(|(to, from)| *to = *from);
-            self.run(linked, host)
+            self.run(linked, before, host)
         });
-        let result = result.and_then(|()| self.registers.first().copied().ok_or(Stop::Broken));
-        result.map_err(|stop| self.abandon(stop))
+        let result = result.and_then(|()| self.registers.get(base).copied().ok_or(Stop::Broken));
+        result.map_err(|stop| self.abandon(stop, before))
     }
 
-    /// Ends all running calls.
-    fn abandon(&mut self, stop: Stop) -> Failure {
-        let innermost = self.frames.iter().rev().take(MAX_TRACED);
+    /// Ends all running calls but the first `before`.
+    fn abandon(&mut self, stop: Stop, before: usize) -> Failure {
+        let ended = self.frames.get(before..).unwrap_or_default();
+        let innermost = ended.iter().rev().take(MAX_TRACED);
         let failure = Failure {
             stop,
             running: innermost
                 .map(|frame| (frame.function, frame.next.saturating_sub(1)))
                 .collect(),
-            left_out: self.frames.len().saturating_sub(MAX_TRACED),
+            left_out: ended.len().saturating_sub(MAX_TRACED),
         };
-        self.frames.clear();
+        self.frames.truncate(before);
         failure
     }
 
@@ -137,14 +152,13 @@ impl Machine {
         Ok(())
     }
 
-    /// Runs until the outermost function returns. Its result is left in its
-    /// first register.
-    fn run<H>(&mut self, linked: Linked<'_, H>, host: &mut H) -> Result<(), Stop> {
-        while let Some(frame) = self.frames.last_mut() {
-            let function = linked
-                .bytecode
-                .function(frame.function)
-                .ok_or(Stop::Broken)?;
+    /// Runs until only the first `before` calls are left. The result of the
+    /// last function to return is left in its first register.
+    fn run<H>(&mut self, linked: Linked<'_, H>, before: usize, host: &mut H) -> Result<(), Stop> {
+        let bytecode = &linked.program.loaded().bytecode;
+        while self.frames.len() > before {
+            let frame = self.frames.last_mut().ok_or(Stop::Broken)?;
+            let function = bytecode.function(frame.function).ok_or(Stop::Broken)?;
             let code = function.code.as_ref().ok_or(Stop::Broken)?;
             let registers = self.registers.get_mut(frame.base..);
             let window = registers.and_then(<[u64]>::first_chunk_mut);
@@ -182,7 +196,21 @@ impl Machine {
         let registers = self.registers.iter().skip(base);
         let places = arguments.iter_mut();
         places.zip(registers).for_each(|(to, from)| *to = *from);
-        let result = native(&mut Call { host }, &arguments);
+        if self.host_depth >= self.max_host_depth {
+            return Err(Stop::HostDepth);
+        }
+        let (running, host_depth) = (self.frames.len(), self.host_depth);
+        self.host_depth += 1;
+        let mut call = Call {
+            machine: self,
+            linked,
+            base,
+            host,
+        };
+        let result = native(&mut call, &arguments);
+        // More are left if the host caught its own panic.
+        self.frames.truncate(running);
+        self.host_depth = host_depth;
         let result = result.map_err(|error| Stop::Host(Box::new(error)))?;
         if let Some(register) = self.registers.get_mut(base) {
             *register = result;

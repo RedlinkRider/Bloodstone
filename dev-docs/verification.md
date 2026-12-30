@@ -45,6 +45,17 @@ A script in `tests/scripts/errors` announces every error it should give, at the 
 return 1 $ 2; // ERROR: unexpected character `$`
 ```
 
+A script in `tests/scripts/run`, in any folder below it, has a class `Checks` whose `Run` checks everything by itself. The first check that fails, or a script without any, fails the test:
+
+```c
+class Checks
+{
+	static void Run() { Test.Equal(2 + 3, 5); }
+}
+```
+
+`Test.Equal` is declared in [test.zs](../tests/scripts/test.zs), and the test program provides it. The same script runs in UZDoom if it gets a class `Test` that prints the comparison instead, and a `StaticEventHandler` that calls `Checks.Run()`.
+
 Tests in Rust belong in `tests/suite` when a script cannot show the behavior, such as the public interface, limits, damaged input and the command line.
 
 ## Comparing with UZDoom

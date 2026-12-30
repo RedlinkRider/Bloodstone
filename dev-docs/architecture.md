@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts can call the host, but it cannot call scripts from there yet. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts and the host can call each other. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -107,7 +107,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 * **No access by default.** The library opens no files, network connections or programs. Each native function is a door that the host opens, so the host has to check what a script passes to it. Bloodstone checks the types, not whether the values make sense.
 * **Memory stays safe.** [Unsafe code](engineering-standards.md#unsafe-code) is forbidden for now. Bytecode is verified before it runs, and never read from a file.
 * **Loading is limited:** the size of a script, the nesting of expressions, the registers of a function and the number of errors kept.
-* **Running is limited** by the host: instructions, nested calls and memory. Each has a default. Calls between script functions do not use the stack of the host.
+* **Running is limited** by the host: instructions, nested calls and memory. Each has a default. Calls between script functions do not use the stack of the host. Native functions that call scripts again do, so these have a smaller limit of their own.
 * **Messages are harmless.** Text from a script is shortened, and its control characters are replaced, before it appears in an error. Otherwise it could send commands to the terminal that shows it.
 
 ## The command-line tool

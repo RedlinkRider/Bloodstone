@@ -4,9 +4,9 @@ use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
 use super::convert::{Arguments, Returned};
-use super::natives::{LinkError, Natives, Run};
-use super::program::{FunctionHandle, Program};
-use super::run::{Failure, Linked, Machine, Stop};
+use super::natives::{Call, LinkError, Natives, Run};
+use super::program::{FunctionHandle, Loaded, Program};
+use super::run::{Failure, Linked, MAX_TRACED, Machine, Stop};
 use crate::error::{escaped, shown_place};
 
 /// The scripts of one running game. `H` is the host's own data, which its
@@ -53,48 +53,21 @@ impl<H> Session<H> {
         arguments: A,
         host: &mut H,
     ) -> Result<R, CallError> {
-        if !self.program.is(&function.program) {
-            return Err(CallError::of(CallErrorKind::OtherProgram));
-        }
+        self.machine.clear();
         self.machine.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
+        self.machine.max_host_depth = self.limits.nested_host_calls;
         self.machine.max_memory = self.limits.memory;
-        let linked = Linked {
-            bytecode: &self.program.loaded().bytecode,
-            natives: &self.natives,
+        let mut call = Call {
+            machine: &mut self.machine,
+            linked: Linked {
+                program: &self.program,
+                natives: &self.natives,
+            },
+            base: 0,
+            host,
         };
-        let bits = arguments.to_bits();
-        let result = self.machine.call(linked, function.id, bits.as_ref(), host);
-        result
-            .map(R::from_bits)
-            .map_err(|failure| self.error(failure))
-    }
-
-    fn error(&self, failure: Failure) -> CallError {
-        let loaded = self.program.loaded();
-        let places = failure.running.iter().filter_map(|&(id, instruction)| {
-            let function = loaded.bytecode.function(id)?;
-            let span = function.code.as_ref()?.spans.get(instruction).copied();
-            let (file, line) = loaded.sources.locate(span.unwrap_or_default());
-            Some(CallPlace {
-                function: function.full_name(),
-                file: file.to_owned(),
-                line,
-            })
-        });
-        let trace = places.collect();
-        let error = match failure.stop {
-            Stop::Instructions => CallError::of(CallErrorKind::TooManyInstructions),
-            Stop::Depth => CallError::of(CallErrorKind::TooManyNestedCalls),
-            Stop::Memory => CallError::of(CallErrorKind::TooMuchMemory),
-            Stop::Host(error) => *error,
-            Stop::Broken => CallError::of(CallErrorKind::Internal),
-        };
-        CallError {
-            trace,
-            left_out: failure.left_out,
-            ..error
-        }
+        call.call(function, arguments)
     }
 }
 
@@ -118,6 +91,7 @@ impl<H> Debug for Session<H> {
 pub struct Limits {
     instructions: u64,
     nested_calls: usize,
+    nested_host_calls: usize,
     memory: usize,
 }
 
@@ -145,6 +119,20 @@ impl Limits {
         }
     }
 
+    /// How many functions of the host may be running at the same time, each
+    /// called by a script that the one before [called](Call::call). The default
+    /// is 100.
+    ///
+    /// Unlike the calls between scripts, these use the stack of the host. If it
+    /// overflows, the whole program ends, so raise this with care.
+    #[must_use]
+    pub const fn with_nested_host_calls(self, nested_host_calls: usize) -> Self {
+        Self {
+            nested_host_calls,
+            ..self
+        }
+    }
+
     /// How many bytes the values of all running functions may take. The
     /// default is 64 MiB. Nothing runs with less than 2 KiB.
     #[must_use]
@@ -158,6 +146,7 @@ impl Default for Limits {
         Self {
             instructions: 100_000_000,
             nested_calls: 20_000,
+            nested_host_calls: 100,
             memory: 64 * 1024 * 1024,
         }
     }
@@ -183,6 +172,9 @@ pub enum CallErrorKind {
     TooManyInstructions,
     /// More functions called each other than the [limits](Limits) allow.
     TooManyNestedCalls,
+    /// More functions of the host called each other through scripts than the
+    /// [limits](Limits) allow.
+    TooManyNestedHostCalls,
     /// The values of the functions took more memory than the [limits](Limits)
     /// allow.
     TooMuchMemory,
@@ -212,13 +204,40 @@ impl CallError {
         }
     }
 
-    const fn of(kind: CallErrorKind) -> Self {
+    pub(super) const fn of(kind: CallErrorKind) -> Self {
         Self {
             kind,
             message: String::new(),
             trace: Vec::new(),
             left_out: 0,
         }
+    }
+
+    /// The error for a failure, with the places in the scripts. If the host
+    /// passed on the error of a call within, its places come first.
+    pub(super) fn located(program: &Loaded, failure: Failure) -> Self {
+        let mut error = match failure.stop {
+            Stop::Instructions => Self::of(CallErrorKind::TooManyInstructions),
+            Stop::Depth => Self::of(CallErrorKind::TooManyNestedCalls),
+            Stop::HostDepth => Self::of(CallErrorKind::TooManyNestedHostCalls),
+            Stop::Memory => Self::of(CallErrorKind::TooMuchMemory),
+            Stop::Host(error) => *error,
+            Stop::Broken => Self::of(CallErrorKind::Internal),
+        };
+        let places = failure.running.iter().filter_map(|&(id, instruction)| {
+            let function = program.bytecode.function(id)?;
+            let span = function.code.as_ref()?.spans.get(instruction).copied();
+            let (file, line) = program.sources.locate(span.unwrap_or_default());
+            Some(CallPlace {
+                function: function.full_name(),
+                file: file.to_owned(),
+                line,
+            })
+        });
+        error.trace.extend(places);
+        error.left_out += failure.left_out + error.trace.len().saturating_sub(MAX_TRACED);
+        error.trace.truncate(MAX_TRACED);
+        error
     }
 
     /// What kind of error it is.
@@ -269,6 +288,7 @@ impl Display for CallError {
             CallErrorKind::OtherProgram => "the function belongs to another program",
             CallErrorKind::TooManyInstructions => "the call takes too long",
             CallErrorKind::TooManyNestedCalls => "too many nested calls",
+            CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
             CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",

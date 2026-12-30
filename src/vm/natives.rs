@@ -5,8 +5,9 @@ use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
 use super::convert::{Arguments, MAX_ARGUMENTS, Returned, signature};
-use super::program::{Loaded, described};
-use super::session::CallError;
+use super::program::{FunctionHandle, Loaded, described};
+use super::run::{Linked, Machine};
+use super::session::{CallError, CallErrorKind};
 use crate::error::{Errors, LoadError, ScriptError};
 use crate::types::Signature;
 
@@ -145,6 +146,10 @@ impl<H> Debug for Natives<H> {
 
 /// What a native function gets besides its arguments.
 pub struct Call<'a, H> {
+    pub(super) machine: &'a mut Machine,
+    pub(super) linked: Linked<'a, H>,
+    /// Where the registers of the next script function start.
+    pub(super) base: usize,
     pub(super) host: &'a mut H,
 }
 
@@ -152,6 +157,54 @@ impl<H> Call<'_, H> {
     /// The data that the host lent to [`Session::call`](crate::Session::call).
     pub const fn host(&mut self) -> &mut H {
         self.host
+    }
+
+    /// Calls a script function before the native function returns. The scripts
+    /// get access to the same host, so read its data again afterwards.
+    ///
+    /// The [limits](crate::Limits) count everything within the outermost call
+    /// together.
+    ///
+    /// ```
+    /// use bloodstone::{Call, FunctionHandle, Natives};
+    ///
+    /// struct Game {
+    ///     health: i32,
+    ///     on_death: FunctionHandle<(), ()>,
+    /// }
+    ///
+    /// let mut natives = Natives::new();
+    /// natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount: i32| {
+    ///     let game = call.host();
+    ///     game.health = game.health.saturating_sub(amount);
+    ///     if game.health <= 0 {
+    ///         let on_death = game.on_death.clone();
+    ///         call.call(&on_death, ())?;
+    ///     }
+    ///     Ok(())
+    /// });
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Fails like [`Session::call`](crate::Session::call). The native function
+    /// can pass the error on with `?`, or go on without the result.
+    pub fn call<A: Arguments, R: Returned>(
+        &mut self,
+        function: &FunctionHandle<A, R>,
+        arguments: A,
+    ) -> Result<R, CallError> {
+        let program = self.linked.program;
+        if !program.is(&function.program) {
+            return Err(CallError::of(CallErrorKind::OtherProgram));
+        }
+        let bits = arguments.to_bits();
+        let (id, base) = (function.id, self.base);
+        let machine = &mut self.machine;
+        let result = machine.call(self.linked, id, base, bits.as_ref(), self.host);
+        result
+            .map(R::from_bits)
+            .map_err(|failure| CallError::located(program.loaded(), failure))
     }
 }
 

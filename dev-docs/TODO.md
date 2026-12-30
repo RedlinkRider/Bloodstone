@@ -17,7 +17,7 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 The goal is the [vertical slice](roadmap.md#now). [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run.
 
-- [ ] Write the small test host with `Test.Equal`, for test scripts that check themselves.
+- [ ] Show the bytecode of both with the [command-line tool](architecture.md#showing-it).
 
 ## Afterwards
 
