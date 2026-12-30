@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 /// Modules that every stage may use. They use no stage themselves.
-const SHARED: &[&str] = &["error", "names", "source", "types"];
+const SHARED: &[&str] = &["bytecode", "error", "names", "source", "types"];
 
 /// The stages in their order. Each may use those before it.
 const STAGES: &[&str] = &["parse", "resolve", "check"];

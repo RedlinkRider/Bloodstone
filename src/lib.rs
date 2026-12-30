@@ -7,6 +7,11 @@
 
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "the compile stage will produce it")
+)]
+mod bytecode;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the compile stage will read the result")
 )]
 mod check;

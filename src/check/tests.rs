@@ -36,7 +36,7 @@ fn only_values_and_calls_remain_with_their_types() {
         (&ExpressionKind::Integer(1), Some(Type::Int)),
         (&difference, Some(Type::Int)),
         (
-            &ExpressionKind::Call(FunctionId(0), vec![ExpressionId(2)]),
+            &ExpressionKind::Call(FunctionId::new(0), vec![ExpressionId(2)]),
             None,
         ),
         (&ExpressionKind::Parameter(0), Some(Type::Int)),

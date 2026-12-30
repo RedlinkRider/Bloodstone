@@ -142,7 +142,7 @@ pub(crate) fn quoted(text: &str) -> String {
 
 /// Replaces control characters, and the invisible ones that change the
 /// direction of text, by their code.
-fn escaped(characters: impl Iterator<Item = char>) -> String {
+pub(crate) fn escaped(characters: impl Iterator<Item = char>) -> String {
     let mut result = String::new();
     for character in characters {
         match character {

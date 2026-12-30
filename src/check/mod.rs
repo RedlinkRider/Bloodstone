@@ -148,7 +148,7 @@ impl Checker<'_, '_> {
     }
 
     fn call(&mut self, id: FunctionId, arguments: &[parsed::ExpressionId], span: Span) -> Found {
-        let Some(function) = self.program.functions.get(id.0) else {
+        let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
         let expected = function.signature.parameters.len();

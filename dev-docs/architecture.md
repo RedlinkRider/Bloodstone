@@ -122,7 +122,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-None of this is built yet. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
+Of this, only the instructions of the [bytecode](#bytecode), their verification and their listing are built. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
 
 ### Three parts
 
@@ -141,12 +141,13 @@ One program can serve several sessions, and a saved game holds a session, never 
 
 No standard exists that would fit: each virtual machine has its own, and one from another project would bring its engine and its rules. Ours is private to Bloodstone. It exists only in memory, is made anew at each load, is never read from a file, and may change at any time.
 
-* **Instructions are values of a Rust `enum`**, such as `AddInt { to, a, b }`. Nothing has to be decoded, and the compiler insists that every kind is handled. Aim for 8 bytes each.
+* **Instructions are values of a Rust `enum`**, such as `AddInt { to, left, right }`. Nothing has to be decoded, and the compiler insists that every kind is handled. Each takes 8 bytes.
 * **Registers instead of a stack.** Each call has numbered places for its values, which usually takes fewer instructions than moving everything on and off a stack.
+* **Calls share registers.** The caller puts the arguments into its last registers, and the called function sees the same places as its first ones, so nothing is copied. The result is left in the first of them.
 * **Types are settled before running.** Each instruction is made for one type, so the virtual machine never asks what a register holds. This also keeps [a just-in-time compiler](#do-we-need-a-just-in-time-compiler) possible.
 * **Two kinds of register:** 64 plain bits for numbers, names and object IDs, and one for text. A vector takes several registers in a row. Safe Rust can do this.
 * **Every instruction knows its source line**, kept beside the bytecode rather than in it.
-* **Register numbers and jumps are checked once**, before the bytecode first runs.
+* **Register numbers, calls and jumps are checked once**, before the bytecode first runs. A failure there is a fault in Bloodstone, not in a script.
 
 Bytecode helps with Rust's ownership rules, but does not solve them. An instruction names registers and IDs instead of holding references, so it borrows data only while it runs, and nothing stays borrowed when a script calls the host. What makes objects safe is their [IDs](#objects-and-cleanup).
 
@@ -160,10 +161,10 @@ bloodstone bytecode rules.zs Rules.Attack --output attack.txt
 ```
 
 ```text
-Rules.Attack(int damage, int armor)
-  0  rules.zs:8  sub.int  r2 = r0 - r1
-  1  rules.zs:8  call     Rules.Hurt(r2)
-  2  rules.zs:9  return
+void Rules.Attack(int r0, int r1)
+   0  rules.zs:8  sub.int   r2 = r0 - r1
+   1  rules.zs:8  native    Rules.Hurt(r2)
+   2  rules.zs:9  return
 ```
 
 * The same script always gives the same listing, without memory addresses, so that two listings can be compared and used as a [baseline](verification.md#recorded-baselines).

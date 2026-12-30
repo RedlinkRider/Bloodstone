@@ -32,7 +32,7 @@ fn the_names_in_rules_are_found() {
     let resolved = resolved(&[include_str!("../../samples/rules.zs")]);
 
     let hurt = resolved.find_function(ClassId(0), "HURT").unwrap();
-    assert!(resolved.functions[hurt.0].body.is_none());
+    assert!(resolved.functions[hurt.index()].body.is_none());
     assert_eq!(resolved.functions[1].name.text, "Attack");
     assert_eq!(
         resolved.functions[1].signature,
@@ -62,9 +62,9 @@ fn functions_are_found_in_later_classes_and_packages() {
 
     let expected = [
         Meaning::Class(ClassId(1)),
-        Meaning::Function(FunctionId(2)),
+        Meaning::Function(FunctionId::new(2)),
         Meaning::Value,
-        Meaning::Function(FunctionId(1)),
+        Meaning::Function(FunctionId::new(1)),
         Meaning::Value,
         Meaning::Value,
     ];
@@ -82,7 +82,7 @@ fn names_may_repeat() {
     assert_eq!(
         meanings(&resolved, 0),
         [
-            Meaning::Function(FunctionId(0)),
+            Meaning::Function(FunctionId::new(0)),
             Meaning::Parameter(0),
             Meaning::Value
         ]

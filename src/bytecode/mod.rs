@@ -1,0 +1,103 @@
+//! What scripts are compiled into, and what the virtual machine runs.
+
+mod listing;
+mod verify;
+
+use crate::source::Span;
+use crate::types::{FunctionId, Signature, Type};
+
+/// How many registers a function can have, since a [`Register`] is one byte.
+pub(crate) const MAX_REGISTERS: usize = 256;
+
+/// All functions of a program, each at the place that its [`FunctionId`] names.
+#[derive(Debug, Default)]
+pub(crate) struct Bytecode {
+    pub(crate) functions: Vec<Function>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Function {
+    /// The name with its class, such as `Rules.Attack`.
+    pub(crate) name: String,
+    pub(crate) signature: Signature,
+    /// Missing if the host implements the function.
+    pub(crate) code: Option<Code>,
+}
+
+/// The instructions of one function. The first registers hold its parameters.
+#[derive(Debug, Default)]
+pub(crate) struct Code {
+    pub(crate) registers: usize,
+    pub(crate) instructions: Vec<Instruction>,
+    /// Where each instruction comes from.
+    pub(crate) spans: Vec<Span>,
+}
+
+/// A numbered place for a value within a running function.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Register(pub(crate) u8);
+
+/// One step of the virtual machine. The type of each value is settled, so
+/// nothing has to be asked while running.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Instruction {
+    LoadInt {
+        to: Register,
+        value: i32,
+    },
+    Move {
+        to: Register,
+        from: Register,
+    },
+    AddInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    SubInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Calls a script function. The arguments stand in the registers from
+    /// `first` on, which become the first registers of the called function.
+    /// Its result is left in `first`, and what stood behind is lost.
+    Call {
+        function: FunctionId,
+        first: Register,
+    },
+    /// The same for a function that the host implements.
+    CallNative {
+        function: FunctionId,
+        first: Register,
+    },
+    /// Ends a `void` function.
+    Return,
+    /// Ends a function that gives a value.
+    ReturnValue {
+        from: Register,
+    },
+}
+
+impl Bytecode {
+    pub(crate) fn function(&self, id: FunctionId) -> Option<&Function> {
+        self.functions.get(id.index())
+    }
+}
+
+/// How many registers a call uses, for its arguments or its result.
+fn call_width(signature: &Signature) -> usize {
+    let results = signature.result.iter().count();
+    signature.parameters.len().max(results)
+}
+
+/// The type as scripts write it.
+const fn type_name(result: Option<Type>) -> &'static str {
+    match result {
+        Some(Type::Int) => "int",
+        None => "void",
+    }
+}
+
+#[cfg(test)]
+mod tests;

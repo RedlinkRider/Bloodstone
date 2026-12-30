@@ -108,7 +108,7 @@ impl<'text> Resolved<'text> {
             let name = function.name;
             match functions.entry(self.names.add(name.text)) {
                 Entry::Vacant(entry) => {
-                    entry.insert(FunctionId(self.functions.len()));
+                    entry.insert(FunctionId::new(self.functions.len()));
                 }
                 Entry::Occupied(_) => {
                     already_exists("function", name, errors);

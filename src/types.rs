@@ -20,4 +20,16 @@ pub(crate) struct ClassId(pub(crate) usize);
 
 /// The place of a function among all functions of the program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct FunctionId(pub(crate) usize);
+pub(crate) struct FunctionId(u32);
+
+impl FunctionId {
+    /// All scripts together have fewer than `u32::MAX` characters, and so
+    /// fewer functions. That number therefore names none.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(u32::try_from(index).unwrap_or(u32::MAX))
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
