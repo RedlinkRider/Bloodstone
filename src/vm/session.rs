@@ -55,7 +55,7 @@ impl<H> Session<H> {
         host: &mut H,
     ) -> Result<R, CallError> {
         self.machine.clear();
-        self.machine.instructions_left = self.limits.instructions;
+        self.machine.shared.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
         self.machine.max_host_depth = self.limits.nested_host_calls;
         self.machine.max_memory = self.limits.memory;
@@ -134,8 +134,9 @@ impl Limits {
         }
     }
 
-    /// How many bytes the values of all running functions may take. The
-    /// default is 64 MiB. Nothing runs with less than 2 KiB.
+    /// How many bytes the values of all running functions and the objects of the
+    /// scripts may take together. The default is 64 MiB. Nothing runs with less
+    /// than 2 KiB.
     #[must_use]
     pub const fn with_memory(self, memory: usize) -> Self {
         Self { memory, ..self }
@@ -176,9 +177,11 @@ pub enum CallErrorKind {
     /// More functions of the host called each other through scripts than the
     /// [limits](Limits) allow.
     TooManyNestedHostCalls,
-    /// The values of the functions took more memory than the [limits](Limits)
-    /// allow.
+    /// The values of the functions and the objects took more memory than the
+    /// [limits](Limits) allow.
     TooMuchMemory,
+    /// The script used a variable of `null` instead of an object.
+    NullObject,
     /// The script divided a number by 0, or asked what is left of that.
     DivisionByZero,
     /// A function of the host gave an error, made by [`CallError::new`].
@@ -224,6 +227,7 @@ impl CallError {
             Stop::Depth => Self::of(CallErrorKind::TooManyNestedCalls),
             Stop::HostDepth => Self::of(CallErrorKind::TooManyNestedHostCalls),
             Stop::Memory => Self::of(CallErrorKind::TooMuchMemory),
+            Stop::NullObject => Self::of(CallErrorKind::NullObject),
             Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
             Stop::Host(error) => *error,
             Stop::Broken => Self::of(CallErrorKind::Internal),
@@ -294,6 +298,7 @@ impl Display for CallError {
             CallErrorKind::TooManyNestedCalls => "too many nested calls",
             CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
+            CallErrorKind::NullObject => "a script uses an object that is `null`",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
             CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",

@@ -5,7 +5,7 @@ use super::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register, call
 use crate::types::{FunctionId, Signature};
 
 impl Bytecode {
-    /// Checks that every register and function exists, that calls and returns
+    /// Checks that every register, class and function exists, that calls and returns
     /// fit the functions, that jumps stay within them, and that no function runs
     /// past its end.
     ///
@@ -43,6 +43,7 @@ impl Bytecode {
                 | Instruction::UintToDouble { to, from }
                 | Instruction::DoubleToUint { to, from }
                 | Instruction::IsNotZeroDouble { to, from }
+                | Instruction::DoubleToFloat { to, from }
                 | Instruction::AddConstantInt { to, from, .. }
                 | Instruction::NegInt { to, from }
                 | Instruction::NotInt { to, from }
@@ -82,6 +83,10 @@ impl Bytecode {
                 | Instruction::LessEqualInt { to, left, right } => {
                     exists(to) && exists(left) && exists(right)
                 }
+                Instruction::New { to, class } => exists(to) && class.index() < self.classes.len(),
+                // Whether the object has the field is asked while running.
+                Instruction::LoadField { to, object, .. } => exists(to) && exists(object),
+                Instruction::StoreField { object, from, .. } => exists(object) && exists(from),
                 Instruction::Jump { target } => leads(target),
                 Instruction::Switch { value, index } => {
                     let cases = code.switches.get(index as usize);

@@ -2,6 +2,7 @@
 
 mod convert;
 mod natives;
+mod objects;
 mod program;
 mod run;
 mod session;

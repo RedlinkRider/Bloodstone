@@ -1,6 +1,6 @@
-use super::{Bytecode, Cases, Code, Function, Instruction, Register};
+use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::source::{Sources, Span};
-use crate::types::{FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Signature, Type};
 
 const R0: Register = Register(0);
 const R1: Register = Register(1);
@@ -46,7 +46,12 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         },
         Instruction::ReturnValue { from: R0 },
     ];
+    let class = Class {
+        name: "Monster".into(),
+        fields: 2,
+    };
     Bytecode {
+        classes: vec![class],
         functions: vec![
             function("Hurt", 1, false, None),
             function("Two", 2, true, code(2, &two)),
@@ -583,4 +588,57 @@ fn the_listing_shows_several_results() {
     assert!(text.starts_with("double, bool T.One(int r0)\n"), "{text}");
     assert!(text.contains("r1, r2 = T.One(r1)\n"), "{text}");
     assert!(text.contains("return    r1, r2\n"), "{text}");
+}
+
+fn with_objects(to: Register, object: Register, class: usize) -> Vec<Instruction> {
+    let class = ClassId::new(class);
+    let field = 300;
+    vec![
+        Instruction::New { to: object, class },
+        Instruction::LoadField { to, object, field },
+        Instruction::DoubleToFloat { to, from: object },
+        Instruction::StoreField {
+            object,
+            field,
+            from: to,
+        },
+    ]
+}
+
+#[test]
+fn the_listing_shows_objects() {
+    let mut code = with_objects(R1, R2, 0);
+    code.push(with_objects(R1, R2, 1)[0]);
+    let bytecode = program(3, &code);
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode
+        .list(function, &Sources::default(), &mut text)
+        .unwrap();
+
+    let lines: Vec<_> = text.lines().skip(1).map(|it| &it[10..]).collect();
+    assert_eq!(
+        lines,
+        [
+            "new       r2 = Monster",
+            "load      r1 = r2[300]",
+            "to.float  r1 = r2",
+            "store     r2[300] = r1",
+            "new       r2 = a missing class",
+        ]
+    );
+}
+
+#[test]
+fn faulty_instructions_for_objects_are_refused() {
+    let verified = |code: Vec<Instruction>, index: usize| {
+        let back = Instruction::ReturnValue { from: R0 };
+        program(2, &[code[index], back]).verify().is_ok()
+    };
+    for index in 0..4 {
+        assert!(verified(with_objects(R0, R1, 0), index));
+        assert!(!verified(with_objects(R0, R2, 0), index));
+        assert!(index == 0 || !verified(with_objects(R2, R1, 0), index));
+    }
+    assert!(!verified(with_objects(R0, R1, 1), 0));
 }

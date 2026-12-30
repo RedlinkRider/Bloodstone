@@ -1,13 +1,13 @@
 use super::super::program::Program;
-use super::{Failure, Linked, Machine, Stop, int_from_bits, int_to_bits};
-use crate::bytecode::{Bytecode, Cases, Code, Function, Instruction, Register};
+use super::{Failure, Linked, Machine, Shared, Stop, int_from_bits, int_to_bits};
+use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
-use crate::types::{FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Signature, Type};
 
 fn compiled(functions: &str) -> Program {
     let text = format!("class T {{ {functions} }}");
@@ -27,7 +27,7 @@ fn compiled(functions: &str) -> Program {
 fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>) -> Program {
     let code = Code {
         registers,
-        doubles: vec![2.5],
+        doubles: vec![2.5, 0.1],
         spans: vec![Span::default(); instructions.len()],
         instructions,
         switches: vec![Cases {
@@ -46,14 +46,23 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         code: Some(code),
     };
     let bytecode = Bytecode {
+        classes: vec![class("Empty", 0), class("Pair", 2)],
         functions: vec![function],
     };
     Program::new(Index::default(), bytecode, Sources::default())
 }
 
+fn class(name: &str, fields: usize) -> Class {
+    let name = name.into();
+    Class { name, fields }
+}
+
 fn machine() -> Machine {
     Machine {
-        instructions_left: 1_000_000,
+        shared: Shared {
+            instructions_left: 1_000_000,
+            ..Shared::default()
+        },
         max_depth: 100,
         max_memory: 1 << 20,
         ..Machine::default()
@@ -157,7 +166,10 @@ fn exactly_as_many_calls_and_instructions_run_as_allowed() {
     );
     let limited = |instructions_left, max_depth| {
         let mut machine = Machine {
-            instructions_left,
+            shared: Shared {
+                instructions_left,
+                ..Shared::default()
+            },
             max_depth,
             max_memory: 1 << 20,
             ..Machine::default()
@@ -520,4 +532,121 @@ fn several_values_are_returned_in_line() {
     );
     let results = run_all(&mut machine(), &program, &[4, 5]).unwrap();
     assert_eq!(results[..3], [5, 9, 0]);
+}
+
+/// Creates a `Pair` and another object of the class, sets both fields of the
+/// first to the parameters, and gives their difference.
+fn pair(class: usize) -> Program {
+    let [left, right, object, other] = [0, 1, 2, 3].map(Register);
+    let class = ClassId::new(class);
+    let store = |object, field, from| Instruction::StoreField {
+        object,
+        field,
+        from,
+    };
+    let load = |to, field| Instruction::LoadField { to, object, field };
+    let code = vec![
+        Instruction::New {
+            to: object,
+            class: ClassId::new(1),
+        },
+        Instruction::New { to: other, class },
+        store(object, 0, left),
+        store(object, 1, right),
+        store(other, 0, right),
+        load(left, 0),
+        load(right, 1),
+        Instruction::SubInt {
+            to: left,
+            left,
+            right,
+        },
+        Instruction::ReturnValue { from: left },
+    ];
+    assembled(2, 4, code)
+}
+
+#[test]
+fn objects_keep_their_fields_apart() {
+    let mut machine = machine();
+
+    assert_eq!(call(&mut machine, &pair(1), &[7, 5]), Ok(2));
+    assert_eq!(call(&mut machine, &pair(1), &[-1, 5]), Ok(-6));
+    // An object without fields shows a fault in Bloodstone, not in a script.
+    assert_eq!(call(&mut machine, &pair(0), &[7, 5]), Err(Stop::Broken));
+}
+
+#[test]
+fn the_fields_of_null_cannot_be_used() {
+    let [value, object] = [0, 1].map(Register);
+    let null = Instruction::LoadInt {
+        to: object,
+        value: 0,
+    };
+    let load = Instruction::LoadField {
+        to: value,
+        object,
+        field: 0,
+    };
+    let store = Instruction::StoreField {
+        object,
+        field: 0,
+        from: value,
+    };
+    let back = Instruction::ReturnValue { from: value };
+    let mut machine = machine();
+
+    for instruction in [load, store] {
+        let program = assembled(1, 2, vec![null, instruction, back]);
+        // Also once there are objects.
+        for _ in 0..2 {
+            assert_eq!(call(&mut machine, &program, &[1]), Err(Stop::NullObject));
+            assert_eq!(call(&mut machine, &pair(1), &[7, 5]), Ok(2));
+        }
+    }
+}
+
+#[test]
+fn a_float_field_has_32_bits() {
+    let r0 = Register(0);
+    let program = assembled(
+        1,
+        1,
+        vec![
+            Instruction::LoadDouble { to: r0, index: 1 },
+            Instruction::DoubleToFloat { to: r0, from: r0 },
+            Instruction::ReturnValue { from: r0 },
+        ],
+    );
+    assert_eq!(
+        f64::from_bits(run(&mut machine(), &program, &[0]).unwrap()),
+        f64::from(0.1_f32)
+    );
+}
+
+#[test]
+fn objects_count_as_memory() {
+    let r0 = Register(0);
+    let class = ClassId::new(1);
+    let endless = vec![
+        Instruction::New { to: r0, class },
+        Instruction::Jump { target: 0 },
+    ];
+    let mut machine = machine();
+
+    assert_eq!(
+        call(&mut machine, &assembled(1, 1, endless), &[0]),
+        Err(Stop::Memory)
+    );
+    let one = size_of::<u64>() * 2;
+    let used = machine.shared.objects.bytes() + machine.registers.len() * size_of::<u64>();
+    assert!(used <= machine.max_memory);
+    assert!(machine.shared.objects.bytes() > machine.max_memory / 2 && one < machine.max_memory);
+    // They stay after the call, so there is no room for the registers either.
+    machine.registers.clear();
+    machine.max_memory = machine.shared.objects.bytes() + 255 * 8;
+    let add = compiled("static int Add(int a, int b) { return a + b; }");
+    assert_eq!(call(&mut machine, &add, &[2, 3]), Err(Stop::Memory));
+    machine.max_memory += 8;
+    assert_eq!(call(&mut machine, &add, &[2, 3]), Ok(5));
 }

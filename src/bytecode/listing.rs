@@ -240,6 +240,24 @@ impl Bytecode {
             } => {
                 writeln!(out, "jump.uint {target} if r{} <= r{}", left.0, right.0)
             }
+            Instruction::DoubleToFloat { to, from } => {
+                writeln!(out, "to.float  r{} = r{}", to.0, from.0)
+            }
+            Instruction::New { to, class } => {
+                let class = self.classes.get(class.index());
+                let name = class.map_or("a missing class", |it| &it.name);
+                writeln!(out, "new       r{} = {name}", to.0)
+            }
+            Instruction::LoadField { to, object, field } => {
+                writeln!(out, "load      r{} = r{}[{field}]", to.0, object.0)
+            }
+            Instruction::StoreField {
+                object,
+                field,
+                from,
+            } => {
+                writeln!(out, "store     r{}[{field}] = r{}", object.0, from.0)
+            }
             Instruction::Switch { value, index } => {
                 write!(out, "switch    r{}: ", value.0)?;
                 let cases = code.switches.get(index as usize);

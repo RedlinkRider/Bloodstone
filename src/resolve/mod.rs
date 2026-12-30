@@ -274,7 +274,7 @@ impl<'text> Resolved<'text> {
     ) {
         let name = self.index.names.add(constant.name.text);
         let class = self.index.class(name);
-        let class = class.and_then(|it| self.index.classes.get(it.0));
+        let class = class.and_then(|it| self.index.classes.get(it.index()));
         let is_class = class.is_some_and(|it| it.package == package);
         match self.index.constants.entry((name, package)) {
             Entry::Vacant(entry)
@@ -297,7 +297,7 @@ impl<'text> Resolved<'text> {
 impl Index {
     /// The name of a class as its declaration spells it.
     pub(crate) fn class_name(&self, class: ClassId) -> Arc<str> {
-        let class = self.classes.get(class.0);
+        let class = self.classes.get(class.index());
         class.map(|it| it.name.clone()).unwrap_or_default()
     }
 

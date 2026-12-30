@@ -2,12 +2,13 @@
 
 use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
+use super::objects::Objects;
 use super::program::Program;
 use super::session::CallError;
-use crate::bytecode::{Code, Instruction, MAX_REGISTERS, Register};
+use crate::bytecode::{Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
 use crate::integer;
-use crate::types::FunctionId;
+use crate::types::{ClassId, FunctionId};
 
 /// Why a call ended early.
 #[derive(Debug, Eq, PartialEq)]
@@ -18,10 +19,13 @@ pub(super) enum Stop {
     Depth,
     /// More functions of the host were nested than allowed.
     HostDepth,
-    /// The values of the running calls took more memory than allowed.
+    /// The values of the running calls and the objects took more memory than
+    /// allowed.
     Memory,
     /// A number was divided by 0.
     DivisionByZero,
+    /// A field of `null` was used.
+    NullObject,
     /// A function of the host gave this error.
     Host(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
@@ -67,15 +71,23 @@ pub(super) struct Machine {
     registers: Vec<u64>,
     /// The running functions, the innermost last.
     frames: Vec<Frame>,
-    /// How many instructions may still run.
-    pub(super) instructions_left: u64,
+    pub(super) shared: Shared,
     pub(super) max_depth: usize,
     /// How many functions of the host are running. Unlike those of scripts,
     /// they use the stack of the host.
     host_depth: usize,
     pub(super) max_host_depth: usize,
-    /// In bytes, for the registers of all running calls.
+    /// In bytes, for the registers of all running calls and the objects.
     pub(super) max_memory: usize,
+}
+
+/// What the instructions of all functions use, besides their registers.
+// In one struct, as another reference made all instructions slower.
+#[derive(Debug, Default)]
+pub(super) struct Shared {
+    /// How many instructions may still run.
+    pub(super) instructions_left: u64,
+    objects: Objects,
 }
 
 #[derive(Debug)]
@@ -147,7 +159,8 @@ impl Machine {
         }
         let end = base + MAX_REGISTERS;
         if self.registers.len() < end {
-            if end > self.max_memory / size_of::<u64>() {
+            let available = self.max_memory.saturating_sub(self.shared.objects.bytes());
+            if end > available / size_of::<u64>() {
                 return Err(Stop::Memory);
             }
             self.registers.resize(end, 0);
@@ -171,7 +184,12 @@ impl Machine {
             let registers = self.registers.get_mut(frame.base..);
             let window = registers.and_then(<[u64]>::first_chunk_mut);
             let window = window.ok_or(Stop::Broken)?;
-            match run_function(code, &mut frame.next, window, &mut self.instructions_left)? {
+            match run_function(code, &mut frame.next, window, &mut self.shared)? {
+                Step::New(class, to) => {
+                    let place = frame.base + usize::from(to.0);
+                    let class_found = bytecode.classes.get(class.index());
+                    self.create(class, class_found.ok_or(Stop::Broken)?, place)?;
+                }
                 Step::Call(function, first) => {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
@@ -185,6 +203,15 @@ impl Machine {
                 }
             }
         }
+        Ok(())
+    }
+
+    /// Creates an object and puts its number at `place`.
+    fn create(&mut self, id: ClassId, class: &Class, place: usize) -> Result<(), Stop> {
+        let used = self.registers.len() * size_of::<u64>() + self.shared.objects.bytes();
+        let available = self.max_memory.saturating_sub(used);
+        let object = self.shared.objects.create(id, class.fields, available)?;
+        *self.registers.get_mut(place).ok_or(Stop::Broken)? = int_to_bits(object);
         Ok(())
     }
 
@@ -226,25 +253,27 @@ impl Machine {
     }
 }
 
-/// What makes the machine change to another function.
+/// What the machine does between the instructions of a function.
 enum Step {
+    New(ClassId, Register),
     Call(FunctionId, Register),
     CallNative(FunctionId, Register),
     Return,
 }
 
-/// Runs one function until it calls another one or returns.
+/// Runs one function until it calls another one, returns or creates an object.
 // Without the hint, scripts made mostly of calls took half as long again.
 #[inline]
 fn run_function(
     code: &Code,
     next: &mut usize,
     registers: &mut Window,
-    instructions_left: &mut u64,
+    shared: &mut Shared,
 ) -> Result<Step, Stop> {
     while let Some(instruction) = code.instructions.get(*next) {
         *next += 1;
-        *instructions_left = instructions_left.checked_sub(1).ok_or(Stop::Instructions)?;
+        let left = shared.instructions_left.checked_sub(1);
+        shared.instructions_left = left.ok_or(Stop::Instructions)?;
         match *instruction {
             Instruction::LoadInt { to, value } => set_int(registers, to, value),
             Instruction::Move { to, from } => set(registers, to, get(registers, from)),
@@ -423,6 +452,26 @@ fn run_function(
             Instruction::IsNotZeroDouble { to, from } => {
                 let is_so = double(registers, from) != 0.0;
                 set(registers, to, is_so.into());
+            }
+            Instruction::DoubleToFloat { to, from } => {
+                #[expect(clippy::cast_possible_truncation, reason = "this is what it is for")]
+                let value = double(registers, from) as f32;
+                set_double(registers, to, value.into());
+            }
+            Instruction::New { to, class } => return Ok(Step::New(class, to)),
+            Instruction::LoadField { to, object, field } => {
+                let value = shared.objects.field(uint(registers, object), field)?;
+                set(registers, to, value);
+            }
+            Instruction::StoreField {
+                object,
+                field,
+                from,
+            } => {
+                let value = get(registers, from);
+                shared
+                    .objects
+                    .set_field(uint(registers, object), field, value)?;
             }
             Instruction::Jump { target } => *next = target as usize,
             Instruction::JumpIfZero { value, target } => {

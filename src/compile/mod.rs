@@ -39,6 +39,7 @@ pub(crate) fn compile(
         }
     });
     Bytecode {
+        classes: Vec::new(),
         functions: functions.collect(),
     }
 }

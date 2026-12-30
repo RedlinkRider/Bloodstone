@@ -49,7 +49,7 @@ impl Index {
         package: usize,
         errors: &mut Errors,
     ) -> Option<ClassId> {
-        let id = ClassId(self.classes.len());
+        let id = ClassId::new(self.classes.len());
         let name = self.names.add(class.name.text);
         match self.class_ids.entry(name) {
             Entry::Vacant(entry) => {
@@ -87,7 +87,7 @@ impl Index {
                 None => root.filter(|it| it != id),
                 Some(name) => self.parent_named(name, errors),
             };
-            if let Some(place) = parents.get_mut(id.0) {
+            if let Some(place) = parents.get_mut(id.index()) {
                 *place = parent;
             }
         }
@@ -98,13 +98,13 @@ impl Index {
             // One more than the longest row that is allowed.
             while let Some(last) = row.last()
                 && row.len() <= MAX_PARENTS + 1
-                && depths.get(last.0).copied().flatten().is_none()
-                && let Some(parent) = parents.get(last.0).copied().flatten()
+                && depths.get(last.index()).copied().flatten().is_none()
+                && let Some(parent) = parents.get(last.index()).copied().flatten()
             {
                 row.push(parent);
             }
             let last = row.pop();
-            let known = last.and_then(|it| depths.get(it.0).copied().flatten());
+            let known = last.and_then(|it| depths.get(it.index()).copied().flatten());
             let depth = known.unwrap_or(0) + row.len();
             if depth > MAX_PARENTS {
                 let message = if row.iter().skip(1).any(|it| it == start) {
@@ -117,13 +117,13 @@ impl Index {
                 };
                 errors.report(class.name.span, message);
                 // This opens the circle, and spares the classes below it the error.
-                if let Some(place) = parents.get_mut(start.0) {
+                if let Some(place) = parents.get_mut(start.index()) {
                     *place = None;
                 }
                 continue;
             }
             for (above, id) in row.iter().enumerate() {
-                if let Some(place) = depths.get_mut(id.0) {
+                if let Some(place) = depths.get_mut(id.index()) {
                     *place = Some(depth - above);
                 }
             }
@@ -136,7 +136,7 @@ impl Index {
     fn parent_named(&self, name: Name<'_>, errors: &mut Errors) -> Option<ClassId> {
         let id = self.find_class(name.text);
         let text = quoted(name.text);
-        match id.and_then(|it| self.classes.get(it.0)) {
+        match id.and_then(|it| self.classes.get(it.index())) {
             None => errors.report(name.span, format!("unknown class {text}")),
             Some(class) if class.is_final => {
                 let message = format!("the class {text} is `final`, so it cannot be a parent");
@@ -156,7 +156,7 @@ impl Index {
         errors: &mut Errors,
     ) -> bool {
         let id = self.names.add(name.text);
-        let Some(class) = self.classes.get_mut(class.0) else {
+        let Some(class) = self.classes.get_mut(class.index()) else {
             return false;
         };
         match class.members.entry(id) {
@@ -179,7 +179,7 @@ impl Index {
     /// Reports a field whose name a parent uses already. Only the name of a
     /// function can be used again, as in UZDoom 5.0.4.
     pub(super) fn check_field(&self, class: ClassId, name: Name<'_>, errors: &mut Errors) {
-        let parent = self.classes.get(class.0).and_then(|it| it.parent);
+        let parent = self.classes.get(class.index()).and_then(|it| it.parent);
         let id = self.names.find(name.text);
         let member = parent
             .zip(id)
@@ -193,7 +193,7 @@ impl Index {
 
     /// A class, its parent, and so on up to the first.
     fn lineage(&self, class: ClassId) -> impl Iterator<Item = &Class> {
-        let get = |it: ClassId| self.classes.get(it.0);
+        let get = |it: ClassId| self.classes.get(it.index());
         successors(get(class), move |it| get(it.parent?))
     }
 

@@ -31,7 +31,10 @@ fn meanings(resolved: &Resolved<'_>, function: usize) -> Vec<Meaning> {
 fn the_names_in_rules_are_found() {
     let resolved = resolved(&[include_str!("../../samples/rules.zs")]);
 
-    let hurt = resolved.index.find_function(ClassId(0), "HURT").unwrap();
+    let hurt = resolved
+        .index
+        .find_function(ClassId::new(0), "HURT")
+        .unwrap();
     assert!(resolved.functions[hurt.index()].body.is_none());
     assert_eq!(resolved.functions[1].name.text, "Attack");
     assert_eq!(
@@ -61,7 +64,7 @@ fn functions_are_found_in_later_classes_and_packages() {
     ]);
 
     let expected = [
-        Meaning::Class(ClassId(1)),
+        Meaning::Class(ClassId::new(1)),
         Meaning::Function(FunctionId::new(2)),
         Meaning::Value,
         Meaning::Function(FunctionId::new(1)),
@@ -69,7 +72,7 @@ fn functions_are_found_in_later_classes_and_packages() {
         Meaning::Value,
     ];
     assert_eq!(meanings(&resolved, 0), expected);
-    assert_eq!(resolved.functions[2].class, ClassId(1));
+    assert_eq!(resolved.functions[2].class, ClassId::new(1));
 }
 
 // UZDoom 5.0.4 accepts all of these, and returns the first `a`.

@@ -7,15 +7,25 @@ use std::sync::Arc;
 
 use crate::error::shortened;
 use crate::source::Span;
-use crate::types::{FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Signature, Type};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
 pub(crate) const MAX_REGISTERS: usize = 256;
 
-/// All functions of a program, each at the place that its [`FunctionId`] names.
+/// All classes and functions of a program, each at the place that its
+/// [`ClassId`] or [`FunctionId`] names.
 #[derive(Debug, Default)]
 pub(crate) struct Bytecode {
+    pub(crate) classes: Vec<Class>,
     pub(crate) functions: Vec<Function>,
+}
+
+/// What the virtual machine has to know of a class.
+#[derive(Debug)]
+pub(crate) struct Class {
+    pub(crate) name: Arc<str>,
+    /// How many fields its objects have, those of its parents included.
+    pub(crate) fields: usize,
 }
 
 #[derive(Debug)]
@@ -301,6 +311,32 @@ pub(crate) enum Instruction {
         to: Register,
         from: Register,
     },
+    /// Rounds to 32 bits, which is all that a `float` field holds.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
+    DoubleToFloat {
+        to: Register,
+        from: Register,
+    },
+    /// Creates an object, whose fields are all 0. A register with an object
+    /// holds its number as an `int`, and 0 if it is `null`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
+    New {
+        to: Register,
+        class: ClassId,
+    },
+    // These two end the call if `object` is `null`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
+    LoadField {
+        to: Register,
+        object: Register,
+        field: u16,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
+    StoreField {
+        object: Register,
+        field: u16,
+        from: Register,
+    },
     /// Goes on at another instruction of the function.
     Jump {
         target: u32,
@@ -423,6 +459,9 @@ impl Instruction {
             | Self::DoubleToInt { to, .. }
             | Self::UintToDouble { to, .. }
             | Self::DoubleToUint { to, .. }
+            | Self::DoubleToFloat { to, .. }
+            | Self::New { to, .. }
+            | Self::LoadField { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }

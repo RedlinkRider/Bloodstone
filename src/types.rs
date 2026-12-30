@@ -29,7 +29,19 @@ pub(crate) struct Signature {
 
 /// The place of a class among all classes of the program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ClassId(pub(crate) usize);
+pub(crate) struct ClassId(u32);
+
+impl ClassId {
+    /// There are fewer classes than `u32::MAX`, for the same reason as for
+    /// functions.
+    pub(crate) fn new(index: usize) -> Self {
+        Self(u32::try_from(index).unwrap_or(u32::MAX))
+    }
+
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
 
 /// The place of a function among all functions of the program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
