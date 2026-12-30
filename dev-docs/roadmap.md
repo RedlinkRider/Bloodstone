@@ -6,21 +6,26 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`.
 
-- [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
+- [ ] **Structs and classes.** Fields, methods, `new`, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
 
 ## Goal for `v0.1.0`
 
-Bloodstone runs the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics) and gives the same results as UZDoom: the first real script that was not written for Bloodstone. The owner still decides [when a version is cut](versioning/README.md#version-numbers).
+A small game can keep its rules in Bloodstone. The owner still decides [when a version is cut](versioning/README.md#version-numbers). All of these have to hold:
 
-- **Needed:** the steps below up to "The first real library", of which only the quaternions count, with the vectors, `sin`, `cos` and `sqrt` they use. Also a small trial in Redlink, so that the interface for hosts has met a real game.
-- **Not needed:** actors, scopes and versions, UZDoom's own scripts, more speed, and publishing on crates.io.
+- **The language:** classes, vectors and the maths functions work, which are the steps up to "Vectors and maths". Each has test scripts that give the same results in UZDoom.
+- **One whole example:** a sample script written for Bloodstone, such as a duel between two monsters. It has classes that inherit from each other, creates and destroys objects, and keeps them from one call to the next. It gives the same results in UZDoom.
+- **A real game:** a small trial in Redlink, so that the interface for hosts has met one.
+- **Safety:** no known script crashes or hangs Bloodstone, or takes gigabytes of memory. The [bugs](#bugs) below that concern this are fixed.
+
+Not needed: text and collections, scripts of others, actors, scopes and versions, more speed, and publishing on crates.io.
 
 ## Then
 
 Each step widens the path and brings the syntax it needs to the parser.
 
-- [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
-- [ ] **The first real library.** Load the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics), a maths library that mods use, and give the same results as UZDoom. Then its matrices and its hash map. They need vectors, `sin`, `cos` and `sqrt` besides classes, but no actors. The library stays outside this repository.
+- [ ] **Vectors and maths.** `Vector2`, `Vector3`, and functions such as `sin`, `cos` and `sqrt`. With this step, the language is ready for `v0.1.0`.
+- [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
+- [ ] **The first real library.** Load the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics), a maths library that mods use, and give the same results as UZDoom. Then its matrices and its hash map. They need no actors. The library stays outside this repository.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
 - [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error. Another, known only from the source of UZDoom `b3a66d026a`: before 4.13, arguments with a name are only for parameters with a default value, and have to stand in their order. Bloodstone allows more.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.
