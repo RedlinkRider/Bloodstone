@@ -404,7 +404,7 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
         BinaryOperator::BitOr => Instruction::OrInt { to, left, right },
         BinaryOperator::BitXor => Instruction::XorInt { to, left, right },
         BinaryOperator::Order => Instruction::OrderInt { to, left, right },
-        BinaryOperator::Equal => Instruction::EqualInt { to, left, right },
+        BinaryOperator::Equal | BinaryOperator::Like => Instruction::EqualInt { to, left, right },
         BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
         BinaryOperator::Less => Instruction::LessInt { to, left, right },
         BinaryOperator::LessEqual => Instruction::LessEqualInt { to, left, right },

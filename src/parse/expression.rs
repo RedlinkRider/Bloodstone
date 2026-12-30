@@ -21,6 +21,7 @@ const MAX_DEPTH: usize = 256;
 const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Equal, 5, BinaryOperator::Equal),
     (Sign::NotEqual, 5, BinaryOperator::NotEqual),
+    (Sign::ApproximatelyEqual, 5, BinaryOperator::Like),
     (Sign::Less, 6, BinaryOperator::Less),
     (Sign::LessEqual, 6, BinaryOperator::LessEqual),
     (Sign::Greater, 6, BinaryOperator::Greater),
@@ -219,6 +220,7 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Integer { value, unsigned }) => {
                 ExpressionKind::Integer { value, unsigned }
             }
+            Some(TokenKind::Double(value)) => ExpressionKind::Double(value),
             Some(TokenKind::Keyword(Keyword::True)) => ExpressionKind::Truth(true),
             Some(TokenKind::Keyword(Keyword::False)) => ExpressionKind::Truth(false),
             Some(TokenKind::Sign(Sign::LeftRound)) => {

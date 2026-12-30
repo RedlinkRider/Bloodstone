@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use super::{Body, Index, Meaning, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
-use crate::parse::tree::{self, Block, ExpressionId, ExpressionKind, Name, Root, Statement};
+use crate::parse::tree::{
+    self, BinaryOperator, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
+};
 use crate::source::Span;
 use crate::types::ClassId;
 
@@ -90,6 +92,9 @@ impl<'text> Scope<'_, 'text> {
                         // The value comes first: in `int x = x;` it is
                         // another `x`.
                         local.value.into_iter().for_each(|it| self.root(it));
+                        if local.type_name == Some(TypeName::Double) {
+                            self.unsupported("the type `double`", local.name.span);
+                        }
                         self.declare(local.name);
                     }
                 }
@@ -179,6 +184,12 @@ impl<'text> Scope<'_, 'text> {
                 }
                 Meaning::Value
             }
+            (ExpressionKind::Double(_), _) => {
+                self.unsupported("a fractional number", expression.span)
+            }
+            (ExpressionKind::Binary(BinaryOperator::Like, ..), _) => {
+                self.unsupported("`~==`", expression.span)
+            }
             (
                 ExpressionKind::Integer { .. }
                 | ExpressionKind::Truth(_)
@@ -193,6 +204,13 @@ impl<'text> Scope<'_, 'text> {
             ) => Meaning::Value,
         };
         self.set_meaning(id, meaning);
+    }
+
+    /// What the later stages have no meaning for yet.
+    fn unsupported(&mut self, what: &str, span: Span) -> Meaning {
+        let message = format!("{what} is not supported yet");
+        self.errors.report(span, message);
+        Meaning::Unknown
     }
 
     /// A name that stands for a value.

@@ -37,6 +37,23 @@ pub(crate) enum TypeName {
     Void,
     Bool,
     Int,
+    /// `double` or `float`
+    Double,
+}
+
+const TYPES: &[(&str, TypeName)] = &[
+    ("void", TypeName::Void),
+    ("bool", TypeName::Bool),
+    ("int", TypeName::Int),
+    ("double", TypeName::Double),
+    ("float", TypeName::Double),
+];
+
+impl TypeName {
+    pub(crate) fn find(word: &str) -> Option<Self> {
+        let found = TYPES.iter().find(|it| it.0.eq_ignore_ascii_case(word));
+        found.map(|it| it.1)
+    }
 }
 
 #[derive(Debug)]
@@ -158,6 +175,11 @@ pub(crate) enum ExpressionKind<'text> {
         )]
         unsigned: bool,
     },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the later stages refuse it yet")
+    )]
+    Double(f64),
     /// `true` or `false`
     Truth(bool),
     Name(&'text str),
@@ -200,6 +222,8 @@ pub(crate) enum BinaryOperator {
     Order,
     Equal,
     NotEqual,
+    /// `~==`
+    Like,
     Less,
     LessEqual,
     Greater,

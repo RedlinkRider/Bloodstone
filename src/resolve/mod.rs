@@ -194,12 +194,22 @@ impl TypeName {
             Self::Void => None,
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
+            Self::Double => Some(Type::Double),
         }
     }
 }
 
 fn signature(function: &tree::Function<'_>, errors: &mut Errors) -> Signature {
     let mut parameters = Vec::new();
+    let mut refuse = |type_name, span| {
+        if type_name == TypeName::Double {
+            errors.report(span, "the type `double` is not supported yet");
+        }
+    };
+    refuse(function.result, function.name.span);
+    for parameter in &function.parameters {
+        refuse(parameter.type_name, parameter.name.span);
+    }
     for parameter in &function.parameters {
         match parameter.type_name.value() {
             Some(value) => parameters.push(value),

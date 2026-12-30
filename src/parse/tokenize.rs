@@ -107,7 +107,11 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
             let digits = count(text, |it| it.is_ascii_digit());
             let length = fraction(text, digits);
             if length > digits {
-                return self.unsupported(length, "a fractional number");
+                let (number, span) = self.take(length);
+                let number = number.trim_end_matches(['f', 'F']);
+                // Rust reads all that `fraction` accepts.
+                let kind = TokenKind::Double(number.parse().unwrap_or_default());
+                return Token { kind, span };
             }
             (0, digits, if text.starts_with('0') { 8 } else { 10 })
         };

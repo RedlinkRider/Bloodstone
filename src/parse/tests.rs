@@ -29,6 +29,7 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             let arguments: Vec<_> = arguments.iter().map(|&it| shown(body, it)).collect();
             format!("{}[{}]", shown(body, *function), arguments.join(", "))
         }
+        ExpressionKind::Double(value) => format!("{value:?}"),
         ExpressionKind::Truth(truth) => truth.to_string(),
         ExpressionKind::Unary(operator, value) => {
             let sign = match operator {
@@ -87,6 +88,7 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
                 BinaryOperator::Order => "<>=",
                 BinaryOperator::Equal => "==",
                 BinaryOperator::NotEqual => "!=",
+                BinaryOperator::Like => "~==",
                 BinaryOperator::Less => "<",
                 BinaryOperator::LessEqual => "<=",
                 BinaryOperator::Greater => ">",
@@ -248,9 +250,10 @@ fn an_expression_comes_after_its_parts() {
 
     for (index, expression) in body.expressions.iter().enumerate() {
         let parts = match &expression.kind {
-            ExpressionKind::Integer { .. } | ExpressionKind::Truth(_) | ExpressionKind::Name(_) => {
-                Vec::new()
-            }
+            ExpressionKind::Integer { .. }
+            | ExpressionKind::Double(_)
+            | ExpressionKind::Truth(_)
+            | ExpressionKind::Name(_) => Vec::new(),
             ExpressionKind::Unary(_, value) | ExpressionKind::Step(_, value) => vec![*value],
             ExpressionKind::Change(_, target, value) => vec![*target, *value],
             ExpressionKind::Conditional(condition, then, otherwise) => {
@@ -312,6 +315,7 @@ fn comparisons_and_conditions_bind_less_than_sums() {
             "(((a / b) % c) * ((d ** e) ** f))",
         ),
         ("a >>> 1 << 2 >> 3", "(((a >>> 1) << 2) >> 3)"),
+        ("a ~== 1.5 == b < .5", "((a ~== 1.5) == (b < 0.5))"),
         ("a <>= b < c", "((a <>= b) < c)"),
         ("a += b = c -= 1", "(a Add= (b = (c Subtract= 1)))"),
         (

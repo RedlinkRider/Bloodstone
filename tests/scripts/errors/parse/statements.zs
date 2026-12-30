@@ -5,7 +5,7 @@ class Statements
 	static int NoValue() { return 1 + ; } // ERROR: expected a value, found `;`
 	static int NoBracket() { return (1; } // ERROR: expected `)`, found `;`
 	static int Vector() { return (1, 2); } // ERROR: a vector is not supported yet
-	static int Like(int a) { return a ~== 2; } // ERROR: `~==` is not supported yet
+	static int Like(int a) { return a is 2; } // ERROR: `is` is not supported yet
 	static int NoPowerSet(int a) { a **= 2; } // ERROR: expected a value, found `=`
 	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
 	static void NoCondition() { if true; } // ERROR: expected `(` after `if`, found `true`
@@ -13,7 +13,7 @@ class Statements
 	static int NoArgument() { return F(1,,2); } // ERROR: leaving out an argument is not supported yet
 	static int Named() { return F(a: 1); } // ERROR: expected `,` or `)`, found `:`
 	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
-	static int NoMember() { return a.1; } // ERROR: a fractional number is not supported yet
+	static int NoMember() { return a.1; } // ERROR: expected `;`, found `.1`
 	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`
 	static int Several() { return 1, 2; } // ERROR: several results are not supported yet
 

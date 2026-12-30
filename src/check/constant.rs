@@ -96,7 +96,7 @@ const fn binary(operator: BinaryOperator, left: i32, right: i32) -> Option<i32> 
         BinaryOperator::BitOr => left | right,
         BinaryOperator::BitXor => left ^ right,
         BinaryOperator::Order => integer::order(left, right),
-        BinaryOperator::Equal => (left == right) as i32,
+        BinaryOperator::Equal | BinaryOperator::Like => (left == right) as i32,
         BinaryOperator::NotEqual => (left != right) as i32,
         BinaryOperator::Less => (left < right) as i32,
         BinaryOperator::LessEqual => (left <= right) as i32,

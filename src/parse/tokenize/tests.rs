@@ -134,19 +134,31 @@ fn comments_and_regions_are_skipped() {
 }
 
 #[test]
-fn unsupported_literals_are_reported_once_and_kept() {
-    for text in [
-        "1.5",
-        "1.",
-        ".5f",
-        "1e5",
-        "1.5E-3f",
-        "\"a\"",
-        "\"\"",
-        "\"a\\\"b\\\\\" c\"",
-        "'a b'",
-        "#Include",
+fn fractional_numbers_are_read() {
+    for (text, expected) in [
+        ("1.5", 1.5),
+        ("1.", 1.0),
+        (".5f", 0.5),
+        ("1e5", 100_000.0),
+        ("1.5E-3F", 0.0015),
+        ("1E+2", 100.0),
+        ("09.5", 9.5),
+        ("0.1234567890123456789", 0.123_456_789_012_345_68),
+        ("1e-400", 0.0),
+        ("1e400", f64::INFINITY),
     ] {
+        assert_eq!(kinds(text), [TokenKind::Double(expected)], "{text}");
+    }
+    let [first, second] = [1.0, 0.5].map(TokenKind::Double);
+    assert_eq!(kinds("1..5"), [first, second]);
+    assert_eq!(kinds("1.5.5"), [TokenKind::Double(1.5), second]);
+    let name = TokenKind::Identifier("e");
+    assert_eq!(kinds("1.5e")[1..], [name]);
+}
+
+#[test]
+fn unsupported_literals_are_reported_once_and_kept() {
+    for text in ["\"a\"", "\"\"", "\"a\\\"b\\\\\" c\"", "'a b'", "#Include"] {
         let (kinds, messages) = read(text);
 
         assert_eq!(kinds, [TokenKind::Unreadable], "{text}");

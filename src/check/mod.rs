@@ -422,9 +422,13 @@ impl Checker<'_, '_> {
                 let kind = self.step(*step, *target, span);
                 self.add_found(kind, span)
             }
-            (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
-                Found::Neither
-            }
+            // A part of a call, or something refused already.
+            (
+                parsed::ExpressionKind::Name(_)
+                | parsed::ExpressionKind::Member(..)
+                | parsed::ExpressionKind::Double(_),
+                _,
+            ) => Found::Neither,
         }
     }
 

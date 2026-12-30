@@ -8,13 +8,13 @@ use std::sync::LazyLock;
 use crate::source::Span;
 
 /// One word, sign or number of a script.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Token<'text> {
     pub(crate) kind: TokenKind<'text>,
     pub(crate) span: Span,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum TokenKind<'text> {
     Identifier(&'text str),
     Keyword(Keyword),
@@ -24,6 +24,8 @@ pub(crate) enum TokenKind<'text> {
         value: i32,
         unsigned: bool,
     },
+    /// A number with a fraction or an exponent.
+    Double(f64),
     /// What is not supported yet or no part of the language. An error was
     /// reported for it.
     Unreadable,
