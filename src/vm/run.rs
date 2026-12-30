@@ -235,8 +235,7 @@ fn run_function(
     registers: &mut Window,
     instructions_left: &mut u64,
 ) -> Result<Step, Stop> {
-    let instructions = code.instructions.get(*next..).unwrap_or_default();
-    for instruction in instructions {
+    while let Some(instruction) = code.instructions.get(*next) {
         *next += 1;
         *instructions_left = instructions_left.checked_sub(1).ok_or(Stop::Instructions)?;
         match *instruction {
@@ -250,6 +249,77 @@ fn run_function(
             Instruction::SubInt { to, left, right } => {
                 let difference = int(registers, left).wrapping_sub(int(registers, right));
                 set_int(registers, to, difference);
+            }
+            Instruction::EqualInt { to, left, right } => {
+                let is_so = int(registers, left) == int(registers, right);
+                set(registers, to, is_so.into());
+            }
+            Instruction::NotEqualInt { to, left, right } => {
+                let is_so = int(registers, left) != int(registers, right);
+                set(registers, to, is_so.into());
+            }
+            Instruction::LessInt { to, left, right } => {
+                let is_so = int(registers, left) < int(registers, right);
+                set(registers, to, is_so.into());
+            }
+            Instruction::LessEqualInt { to, left, right } => {
+                let is_so = int(registers, left) <= int(registers, right);
+                set(registers, to, is_so.into());
+            }
+            Instruction::IsZero { to, from } => {
+                let is_so = int(registers, from) == 0;
+                set(registers, to, is_so.into());
+            }
+            Instruction::IsNotZero { to, from } => {
+                let is_so = int(registers, from) != 0;
+                set(registers, to, is_so.into());
+            }
+            Instruction::Jump { target } => *next = target as usize,
+            Instruction::JumpIfZero { value, target } => {
+                if int(registers, value) == 0 {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfNotZero { value, target } => {
+                if int(registers, value) != 0 {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                if int(registers, left) == int(registers, right) {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfNotEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                if int(registers, left) != int(registers, right) {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfLessInt {
+                left,
+                right,
+                target,
+            } => {
+                if int(registers, left) < int(registers, right) {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfLessEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                if int(registers, left) <= int(registers, right) {
+                    *next = target as usize;
+                }
             }
             Instruction::Call { function, first } => return Ok(Step::Call(function, first)),
             Instruction::CallNative { function, first } => {

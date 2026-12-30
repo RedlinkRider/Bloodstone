@@ -4,6 +4,8 @@
 /// hosts cannot reach this module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Type {
+    /// Kept as 0 or 1.
+    Bool,
     Int,
 }
 

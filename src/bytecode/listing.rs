@@ -63,6 +63,57 @@ impl Bytecode {
             Instruction::SubInt { to, left, right } => {
                 writeln!(out, "sub.int   r{} = r{} - r{}", to.0, left.0, right.0)
             }
+            Instruction::EqualInt { to, left, right } => {
+                writeln!(out, "equal.int r{} = r{} == r{}", to.0, left.0, right.0)
+            }
+            Instruction::NotEqualInt { to, left, right } => {
+                writeln!(out, "equal.int r{} = r{} != r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessInt { to, left, right } => {
+                writeln!(out, "less.int  r{} = r{} < r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessEqualInt { to, left, right } => {
+                writeln!(out, "less.int  r{} = r{} <= r{}", to.0, left.0, right.0)
+            }
+            Instruction::IsZero { to, from } => writeln!(out, "not       r{} = !r{}", to.0, from.0),
+            Instruction::IsNotZero { to, from } => {
+                writeln!(out, "bool      r{} = r{} != 0", to.0, from.0)
+            }
+            Instruction::Jump { target } => writeln!(out, "jump      {target}"),
+            Instruction::JumpIfZero { value, target } => {
+                writeln!(out, "jump      {target} if !r{}", value.0)
+            }
+            Instruction::JumpIfNotZero { value, target } => {
+                writeln!(out, "jump      {target} if r{}", value.0)
+            }
+            Instruction::JumpIfEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.int  {target} if r{} == r{}", left.0, right.0)
+            }
+            Instruction::JumpIfNotEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.int  {target} if r{} != r{}", left.0, right.0)
+            }
+            Instruction::JumpIfLessInt {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.int  {target} if r{} < r{}", left.0, right.0)
+            }
+            Instruction::JumpIfLessEqualInt {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.int  {target} if r{} <= r{}", left.0, right.0)
+            }
             Instruction::Call { function, first } => {
                 write!(out, "call      ")?;
                 self.call(function, first.0, out)

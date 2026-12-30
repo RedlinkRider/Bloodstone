@@ -7,7 +7,7 @@ use crate::error::Errors;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
-use crate::types::{FunctionId, Signature};
+use crate::types::{FunctionId, Signature, Type};
 
 fn compiled(functions: &str) -> Program {
     let text = format!("class T {{ {functions} }}");
@@ -21,6 +21,29 @@ fn compiled(functions: &str) -> Program {
     errors.finish(&sources).unwrap();
     bytecode.verify().unwrap();
     Program::new(resolved.index, bytecode, sources)
+}
+
+/// A program with one function, which takes numbers, made of instructions.
+fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>) -> Program {
+    let code = Code {
+        registers,
+        spans: vec![Span::default(); instructions.len()],
+        instructions,
+    };
+    let function = Function {
+        class: "T".into(),
+        name: "F".to_owned(),
+        span: Span::default(),
+        signature: Signature {
+            parameters: vec![Type::Int; parameters],
+            result: Some(Type::Int),
+        },
+        code: Some(code),
+    };
+    let bytecode = Bytecode {
+        functions: vec![function],
+    };
+    Program::new(Index::default(), bytecode, Sources::default())
 }
 
 fn machine() -> Machine {
@@ -151,6 +174,94 @@ fn the_values_of_all_calls_have_a_limit() {
     assert_eq!(call(&mut machine, &endless, &[0]), Err(Stop::Memory));
 }
 
+/// The result of an instruction for two numbers. For one that jumps, 1 means
+/// that it did.
+fn result_of(instruction: Instruction, left: i32, right: i32) -> i32 {
+    let (to, from) = (Register(2), Register(2));
+    let mut instructions = vec![
+        Instruction::LoadInt { to, value: 1 },
+        instruction,
+        Instruction::LoadInt { to, value: 0 },
+        Instruction::ReturnValue { from },
+    ];
+    let mut copy = instruction;
+    if copy.result_mut().is_some() {
+        instructions.remove(2);
+    }
+    let program = assembled(2, 3, instructions);
+    call(&mut machine(), &program, &[left, right]).unwrap()
+}
+
+#[test]
+fn comparisons_tell_the_order_of_two_numbers() {
+    let (to, left, right, target) = (Register(2), Register(0), Register(1), 3);
+    for (value, jump, expected) in [
+        (
+            Instruction::EqualInt { to, left, right },
+            Instruction::JumpIfEqualInt {
+                left,
+                right,
+                target,
+            },
+            [0, 1, 0],
+        ),
+        (
+            Instruction::NotEqualInt { to, left, right },
+            Instruction::JumpIfNotEqualInt {
+                left,
+                right,
+                target,
+            },
+            [1, 0, 1],
+        ),
+        (
+            Instruction::LessInt { to, left, right },
+            Instruction::JumpIfLessInt {
+                left,
+                right,
+                target,
+            },
+            [1, 0, 0],
+        ),
+        (
+            Instruction::LessEqualInt { to, left, right },
+            Instruction::JumpIfLessEqualInt {
+                left,
+                right,
+                target,
+            },
+            [1, 1, 0],
+        ),
+    ] {
+        let numbers = [(-1, 2), (2, 2), (i32::MAX, i32::MIN)];
+        for instruction in [value, jump] {
+            let found = numbers.map(|(left, right)| result_of(instruction, left, right));
+            assert_eq!(found, expected, "{instruction:?}");
+        }
+    }
+}
+
+#[test]
+fn every_number_but_0_is_true() {
+    let (to, from, value, target) = (Register(2), Register(0), Register(0), 3);
+    for (instruction, expected) in [
+        (Instruction::IsZero { to, from }, [1, 0, 0]),
+        (Instruction::IsNotZero { to, from }, [0, 1, 1]),
+        (Instruction::JumpIfZero { value, target }, [1, 0, 0]),
+        (Instruction::JumpIfNotZero { value, target }, [0, 1, 1]),
+        (Instruction::Jump { target }, [1, 1, 1]),
+    ] {
+        let found = [0, 1, -7].map(|number| result_of(instruction, number, 0));
+        assert_eq!(found, expected, "{instruction:?}");
+    }
+}
+
+#[test]
+fn an_endless_jump_is_stopped() {
+    let program = assembled(0, 0, vec![Instruction::Jump { target: 0 }]);
+    assert_eq!(call(&mut machine(), &program, &[]), Err(Stop::Instructions));
+}
+
 /// Each function calls the next one twice, which would take years.
 #[test]
 fn a_call_that_takes_too_long_is_stopped() {
@@ -188,23 +299,7 @@ fn faulty_bytecode_is_an_error() {
             value: 1,
         }],
     ] {
-        let bytecode = Bytecode {
-            functions: vec![Function {
-                class: "T".into(),
-                name: "F".to_owned(),
-                span: Span::default(),
-                signature: Signature {
-                    parameters: Vec::new(),
-                    result: None,
-                },
-                code: Some(Code {
-                    registers: 0,
-                    spans: vec![Span::default(); instructions.len()],
-                    instructions,
-                }),
-            }],
-        };
-        let program = Program::new(Index::default(), bytecode, Sources::default());
+        let program = assembled(0, 0, instructions);
         assert_eq!(call(&mut machine(), &program, &[]), Err(Stop::Broken));
     }
 }

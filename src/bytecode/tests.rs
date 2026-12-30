@@ -105,6 +105,87 @@ int T.One(int r0)
     assert_eq!(text, expected);
 }
 
+/// The instructions that compare and jump, with these registers.
+fn conditions(to: Register, left: Register, right: Register, target: u32) -> Vec<Instruction> {
+    let value = left;
+    vec![
+        Instruction::EqualInt { to, left, right },
+        Instruction::NotEqualInt { to, left, right },
+        Instruction::LessInt { to, left, right },
+        Instruction::LessEqualInt { to, left, right },
+        Instruction::IsZero { to, from: left },
+        Instruction::IsNotZero { to, from: left },
+        Instruction::JumpIfZero { value, target },
+        Instruction::JumpIfNotZero { value, target },
+        Instruction::JumpIfEqualInt {
+            left,
+            right,
+            target,
+        },
+        Instruction::JumpIfNotEqualInt {
+            left,
+            right,
+            target,
+        },
+        Instruction::JumpIfLessInt {
+            left,
+            right,
+            target,
+        },
+        Instruction::JumpIfLessEqualInt {
+            left,
+            right,
+            target,
+        },
+        Instruction::Jump { target },
+    ]
+}
+
+#[test]
+fn the_listing_shows_conditions() {
+    let bytecode = program(3, &conditions(R2, R0, R1, 7));
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  equal.int r2 = r0 == r1
+   1  a.zs:1  equal.int r2 = r0 != r1
+   2  a.zs:1  less.int  r2 = r0 < r1
+   3  a.zs:1  less.int  r2 = r0 <= r1
+   4  a.zs:1  not       r2 = !r0
+   5  a.zs:1  bool      r2 = r0 != 0
+   6  a.zs:1  jump      7 if !r0
+   7  a.zs:1  jump      7 if r0
+   8  a.zs:1  jump.int  7 if r0 == r1
+   9  a.zs:1  jump.int  7 if r0 != r1
+  10  a.zs:1  jump.int  7 if r0 < r1
+  11  a.zs:1  jump.int  7 if r0 <= r1
+  12  a.zs:1  jump      7
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_conditions_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
+    let fine = conditions(R0, R0, R1, 1);
+    assert!(fine.iter().all(|it| is_valid(*it)));
+    let faulty = [
+        &conditions(R2, R0, R0, 1)[..6],
+        &conditions(R0, R2, R0, 1)[..12],
+        &conditions(R0, R0, R2, 1)[..4],
+        &conditions(R0, R0, R2, 1)[8..12],
+        &conditions(R0, R0, R0, 2)[6..],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+}
+
 #[test]
 fn faulty_instructions_are_refused() {
     for faulty in [

@@ -47,6 +47,10 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing is compiled to jumps and comparisons yet")
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -65,6 +69,67 @@ pub(crate) enum Instruction {
         to: Register,
         left: Register,
         right: Register,
+    },
+    // These set `to` to 1 if it is so, otherwise to 0.
+    EqualInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    NotEqualInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    LessInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    LessEqualInt {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    IsZero {
+        to: Register,
+        from: Register,
+    },
+    IsNotZero {
+        to: Register,
+        from: Register,
+    },
+    /// Goes on at another instruction of the function.
+    Jump {
+        target: u32,
+    },
+    JumpIfZero {
+        value: Register,
+        target: u32,
+    },
+    JumpIfNotZero {
+        value: Register,
+        target: u32,
+    },
+    JumpIfEqualInt {
+        left: Register,
+        right: Register,
+        target: u32,
+    },
+    JumpIfNotEqualInt {
+        left: Register,
+        right: Register,
+        target: u32,
+    },
+    JumpIfLessInt {
+        left: Register,
+        right: Register,
+        target: u32,
+    },
+    JumpIfLessEqualInt {
+        left: Register,
+        right: Register,
+        target: u32,
     },
     /// Calls a script function. The arguments stand in the registers from
     /// `first` on, which become the first registers of the called function.
@@ -89,16 +154,19 @@ pub(crate) enum Instruction {
 impl Instruction {
     /// The register that the instruction sets and does nothing else with. A
     /// call has none, as its register also holds arguments.
-    pub(crate) const fn target(&mut self) -> Option<&mut Register> {
+    pub(crate) const fn result_mut(&mut self) -> Option<&mut Register> {
         match self {
             Self::LoadInt { to, .. }
             | Self::Move { to, .. }
             | Self::AddInt { to, .. }
-            | Self::SubInt { to, .. } => Some(to),
-            Self::Call { .. }
-            | Self::CallNative { .. }
-            | Self::Return
-            | Self::ReturnValue { .. } => None,
+            | Self::SubInt { to, .. }
+            | Self::EqualInt { to, .. }
+            | Self::NotEqualInt { to, .. }
+            | Self::LessInt { to, .. }
+            | Self::LessEqualInt { to, .. }
+            | Self::IsZero { to, .. }
+            | Self::IsNotZero { to, .. } => Some(to),
+            _ => None,
         }
     }
 }
@@ -125,6 +193,7 @@ fn call_width(signature: &Signature) -> usize {
 /// The type as scripts write it.
 pub(crate) const fn type_name(result: Option<Type>) -> &'static str {
     match result {
+        Some(Type::Bool) => "bool",
         Some(Type::Int) => "int",
         None => "void",
     }

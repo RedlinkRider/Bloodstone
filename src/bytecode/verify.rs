@@ -6,7 +6,8 @@ use crate::types::{FunctionId, Signature};
 
 impl Bytecode {
     /// Checks that every register and function exists, that calls and returns
-    /// fit the functions, and that no function runs past its end.
+    /// fit the functions, that jumps stay within them, and that no function runs
+    /// past its end.
     ///
     /// Fails with the function and what is wrong with it.
     pub(crate) fn verify(&self) -> Result<(), (FunctionId, &'static str)> {
@@ -28,14 +29,44 @@ impl Bytecode {
             return Err("an instruction has no place in the script");
         }
         let exists = |register: Register| usize::from(register.0) < code.registers;
+        let leads = |target: u32| (target as usize) < code.instructions.len();
         for instruction in &code.instructions {
             let is_valid = match *instruction {
                 Instruction::LoadInt { to, .. } => exists(to),
-                Instruction::Move { to, from } => exists(to) && exists(from),
+                Instruction::Move { to, from }
+                | Instruction::IsZero { to, from }
+                | Instruction::IsNotZero { to, from } => exists(to) && exists(from),
                 Instruction::AddInt { to, left, right }
-                | Instruction::SubInt { to, left, right } => {
+                | Instruction::SubInt { to, left, right }
+                | Instruction::EqualInt { to, left, right }
+                | Instruction::NotEqualInt { to, left, right }
+                | Instruction::LessInt { to, left, right }
+                | Instruction::LessEqualInt { to, left, right } => {
                     exists(to) && exists(left) && exists(right)
                 }
+                Instruction::Jump { target } => leads(target),
+                Instruction::JumpIfZero { value, target }
+                | Instruction::JumpIfNotZero { value, target } => exists(value) && leads(target),
+                Instruction::JumpIfEqualInt {
+                    left,
+                    right,
+                    target,
+                }
+                | Instruction::JumpIfNotEqualInt {
+                    left,
+                    right,
+                    target,
+                }
+                | Instruction::JumpIfLessInt {
+                    left,
+                    right,
+                    target,
+                }
+                | Instruction::JumpIfLessEqualInt {
+                    left,
+                    right,
+                    target,
+                } => exists(left) && exists(right) && leads(target),
                 Instruction::Call { function, first } => {
                     let called = self.function(function).filter(|it| it.code.is_some());
                     fits(called, first, code.registers)
@@ -52,8 +83,10 @@ impl Bytecode {
             }
         }
         match code.instructions.last() {
-            Some(Instruction::Return | Instruction::ReturnValue { .. }) => Ok(()),
-            _ => Err("the last instruction is no return"),
+            Some(
+                Instruction::Return | Instruction::ReturnValue { .. } | Instruction::Jump { .. },
+            ) => Ok(()),
+            _ => Err("the last instruction does not leave the function"),
         }
     }
 }

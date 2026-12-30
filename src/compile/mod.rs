@@ -237,7 +237,7 @@ impl<'all> Compiler<'all> {
     fn redirect(&mut self, from: Register, to: Register) -> bool {
         let fixed = self.fixed;
         let last = self.code.instructions.last_mut();
-        let target = last.and_then(Instruction::target);
+        let target = last.and_then(Instruction::result_mut);
         match target {
             Some(target) if *target == from && usize::from(from.0) >= fixed => {
                 *target = to;
