@@ -9,7 +9,7 @@
 
 Bloodstone is a work-in-progress (but intended to be full-fledged) implementation of [ZScript](https://zdoom.org/wiki/ZScript), the scripting language of the ZDoom family of source ports of video game Doom.
 
-> **Status: just started.** Bloodstone runs `static` functions that add, subtract, call each other and call functions of the game, and nothing more yet.
+> **Status: just started.** Bloodstone runs `static` functions with `int`, `double` and `bool`, `if` and loops. They can call each other and functions of the game. There is no text, no classes with fields and no actors yet.
 
 Bloodstone is developed with the help of AI tools; see [how they are used](#use-of-ai-tools).
 
@@ -19,7 +19,7 @@ Bloodstone is developed with the help of AI tools; see [how they are used](#use-
     - [Redlink](https://github.com/RedlinkRider/Redlink), a Doom source port in Rust, is the first intended user.
 - **Compatibility.** Scripts should behave as they do in UZDoom, the de facto standard implementation.
 - **Safety.** It contains no unsafe code, and a faulty script gives an error with its file and line.
-- **Performance, also on weak machines.** The long-term aim is to run scripts faster than UZDoom, on old and slow computers too. No speed has been compared yet.
+- **Performance, also on weak machines.** The long-term aim is to run scripts faster than UZDoom, on old and slow computers too. A [first comparison](dev-docs/roadmap.md#then) covers only three small scripts.
 
 There is no just-in-time compiler, and as of now, none is planned.
 

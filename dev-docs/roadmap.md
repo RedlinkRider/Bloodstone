@@ -6,7 +6,7 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions.
 
-- [ ] **Plain functions.** All operators, conversions, control flow, several results.
+- [ ] **Plain functions.** Variables, conditions, loops, operators and conversions for `int`, `double` and `bool` are done. Missing: `switch`, several results, default values of parameters, `uint` and the small number types, and constants with a name.
 
 ## Then
 
@@ -17,7 +17,7 @@ Each step widens the path and brings the syntax it needs to the parser.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
 - [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.
-- [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
+- [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. A first look at three small ones (2026-12-30, UZDoom 5.0.4, one laptop, not a benchmark): Bloodstone took 0.35, 0.12 and 0.41 seconds, UZDoom without that compiler 1.02, 0.23 and 0.58, and with it 0.03, 0.02 and 0.09. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
 
 ## Bugs
 
@@ -42,7 +42,7 @@ Ideas outside the current work. An entry here is not a promise.
 - [ ] A lenient mode, chosen by the host, that accepts harmless code which UZDoom refuses, such as `return 1; F();`. It stays off unless asked for, because a script written with it would not load in UZDoom.
 - [ ] A timing program to carry to a weak machine: one executable that loads and runs scripts and prints the times. The owner has such a machine, but nothing can be built or measured there directly. It becomes useful once scripts run.
 - [ ] `rayon`, to load the files of large mods on several processor cores. Decide when all loading stages exist and can be timed. It helps least where there are few cores, adds several crates and starts threads inside the host's game. Scripts themselves have to run one after another.
-- [ ] Fuzzing: feeding the library random scripts for hours, once the language is larger.
+- [ ] Fuzzing: feeding the library random scripts for hours, once the language is larger. Also random functions whose results are compared with UZDoom, as all comparisons are written by hand now.
 - [ ] A separate package with a C interface, so that games not written in Rust can use Bloodstone.
 - [ ] Automatic checks on GitHub for every push.
 - [ ] DECORATE, the older actor language, sharing the later stages.

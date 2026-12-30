@@ -182,6 +182,15 @@ fn division_by_0_is_an_error_at_its_place() {
     }
 }
 
+#[test]
+fn an_endless_loop_ends_at_the_limit() {
+    let program = program("static void F() { for (;;) ; }");
+    let function = program.function::<(), ()>("T", "F").unwrap();
+    let mut session = started(&program, Limits::default());
+    let error = session.call(&function, (), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
+}
+
 /// The limit holds for each call, not for the whole session.
 #[test]
 fn every_call_may_run_as_many_instructions() {

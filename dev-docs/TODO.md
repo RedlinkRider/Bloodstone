@@ -9,20 +9,17 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 - [ ] Read the parser of `zscript_parser`, and note which parts suit Bloodstone. The tokenizer is done.
 - [ ] Read the words in `States` blocks, which follow other rules: sprite frames such as `[\]` are no words of the language.
 - [ ] Load included files through the host, by name, never from the disk directly.
-- [ ] Read text in quotes, names in quotes and fractional numbers, which only give an error now.
+- [ ] Read text in quotes and names in quotes, which only give an error now.
 - [ ] Compare with `zscript_parser` on the same scripts, outside this repository. List which of UZDoom's scripts Bloodstone reads.
 - [ ] [Credit](engineering-standards.md#crediting-zscript_parser) every adapted part, in the same commit.
 
 ## Afterwards
 
-- [ ] With loops: test that an endless one ends with an error at the host's limit.
 
 ## To find out in UZDoom
 
 Run a small script for each and record the result as a test, following [Reproducing behavior](engineering-standards.md#reproducing-behavior).
 
-- [ ] Integer division by zero, and integer overflow.
-- [ ] Converting a fractional number to an integer, including negative and huge ones.
 - [ ] Using a null reference, and reading outside an array.
 - [ ] What a local variable, a field and an array element give after `Destroy()`, within the same function and in the next call.
 - [ ] When and in which order `OnDestroy` runs for objects that nothing refers to.
