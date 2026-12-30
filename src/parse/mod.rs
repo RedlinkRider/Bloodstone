@@ -7,7 +7,7 @@ mod token;
 mod tokenize;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "the resolve stage will read the tree")
+    expect(dead_code, reason = "the check stage will read the rest of the tree")
 )]
 pub(crate) mod tree;
 

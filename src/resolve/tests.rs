@@ -1,0 +1,98 @@
+use super::{Meaning, Resolved, resolve};
+use crate::error::Errors;
+use crate::parse::parse;
+use crate::source::Sources;
+use crate::types::{ClassId, FunctionId, Signature, Type};
+
+/// The names in `texts`, one package each, which have no errors.
+fn resolved<'text>(texts: &[&'text str]) -> Resolved<'text> {
+    let mut sources = Sources::default();
+    let mut errors = Errors::default();
+    let trees = texts.iter().map(|text| {
+        let whole = sources.add("test.zs", text).unwrap();
+        parse(text, whole.start, &mut errors)
+    });
+    let trees = trees.collect();
+    let resolved = resolve(trees, &mut errors);
+    if let Err(error) = errors.finish(&sources) {
+        panic!("{error}");
+    }
+    resolved
+}
+
+/// The meanings in the function with this number.
+fn meanings(resolved: &Resolved<'_>, function: usize) -> Vec<Meaning> {
+    let body = resolved.functions[function].body.as_ref().unwrap();
+    assert_eq!(body.meanings.len(), body.tree.expressions.len());
+    body.meanings.clone()
+}
+
+#[test]
+fn the_names_in_rules_are_found() {
+    let resolved = resolved(&[include_str!("../../samples/rules.zs")]);
+
+    let hurt = resolved.find_function(ClassId(0), "HURT").unwrap();
+    assert!(resolved.functions[hurt.0].body.is_none());
+    assert_eq!(resolved.functions[1].name.text, "Attack");
+    assert_eq!(
+        resolved.functions[1].signature,
+        Signature {
+            parameters: vec![Type::Int, Type::Int],
+            result: None
+        }
+    );
+    assert_eq!(
+        meanings(&resolved, 1),
+        [
+            Meaning::Function(hurt),
+            Meaning::Parameter(0),
+            Meaning::Parameter(1),
+            Meaning::Value,
+            Meaning::Value,
+        ]
+    );
+}
+
+#[test]
+fn functions_are_found_in_later_classes_and_packages() {
+    let resolved = resolved(&[
+        "class A { static int G() { return b.f() + K(); } static int K() { return 1; } }",
+        "class B { static int F() { return A.K(); } }",
+    ]);
+
+    let expected = [
+        Meaning::Class(ClassId(1)),
+        Meaning::Function(FunctionId(2)),
+        Meaning::Value,
+        Meaning::Function(FunctionId(1)),
+        Meaning::Value,
+        Meaning::Value,
+    ];
+    assert_eq!(meanings(&resolved, 0), expected);
+    assert_eq!(resolved.functions[2].class, ClassId(1));
+}
+
+// UZDoom 5.0.4 accepts all of these, and returns the first `a`.
+#[test]
+fn names_may_repeat() {
+    let resolved = resolved(&[
+        "class A { static int F(int F) { return F(F); } static int G(int a, int A) { return a; } }",
+    ]);
+
+    assert_eq!(
+        meanings(&resolved, 0),
+        [
+            Meaning::Function(FunctionId(0)),
+            Meaning::Parameter(0),
+            Meaning::Value
+        ]
+    );
+    assert_eq!(meanings(&resolved, 1), [Meaning::Parameter(0)]);
+}
+
+#[test]
+fn the_body_of_a_native_function_is_ignored() {
+    let resolved = resolved(&["class A { native static int F() { return missing; } }"]);
+
+    assert!(resolved.functions[0].body.is_none());
+}

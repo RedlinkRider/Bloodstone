@@ -7,13 +7,15 @@
 
 mod error;
 mod load;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the resolve stage will use the table")
-)]
 mod names;
 mod parse;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the check stage will read the result")
+)]
+mod resolve;
 mod source;
+mod types;
 
 pub use error::{LoadError, ScriptError};
 pub use load::{Package, Program};

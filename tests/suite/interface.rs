@@ -60,6 +60,18 @@ fn nesting_has_a_limit() {
 }
 
 #[test]
+fn the_first_errors_are_kept() {
+    let names: String = (0..150).map(|index| format!(" + x{index}")).collect();
+    let text = format!("class A {{ static int F() {{ return 1{names}; }} }}");
+
+    let error = load(&[("many.zs", &text)]).unwrap_err();
+
+    assert_eq!(error.errors().len(), 100);
+    assert_eq!(error.errors()[99].message(), "unknown name `x99`");
+    assert_eq!(error.left_out(), 50);
+}
+
+#[test]
 fn names_and_scripts_cannot_control_the_terminal() {
     let error = load(&[("\u{1b}[2J.zs", "\u{1b}[31m")]).unwrap_err();
 

@@ -10,7 +10,7 @@ const MAX_STEPS: usize = 32;
 
 /// The number of a name. Two names are the same in ZScript exactly if their
 /// numbers are. They count up in the order in which names were added.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct NameId(u32);
 
 impl NameId {

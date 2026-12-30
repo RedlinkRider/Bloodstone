@@ -50,6 +50,8 @@ fn hostile_names_cannot_make_searches_long() {
 
     for (index, name) in hostile.iter().enumerate() {
         assert_eq!(names.add(name).index(), index);
+        // Changing the hashing loses no name.
+        assert_eq!(names.find(&hostile[0]).unwrap().index(), 0);
     }
 
     assert!(names.keyed.is_some());

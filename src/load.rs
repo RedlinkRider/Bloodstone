@@ -2,6 +2,7 @@
 
 use crate::error::{Errors, LoadError};
 use crate::parse::parse;
+use crate::resolve::resolve;
 use crate::source::Sources;
 
 /// The script of one mod, or of the game itself.
@@ -27,9 +28,9 @@ pub struct Program(());
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now.** Only the first stage is built: it
-    /// reads classes, functions, sums and calls, and reports what is wrong with
-    /// them or not supported yet.
+    /// **This always fails for now.** Only the first two stages are built:
+    /// they read classes, functions, sums and calls, find what each name refers
+    /// to, and report what is wrong or not supported yet.
     ///
     /// # Errors
     ///
@@ -45,14 +46,20 @@ impl Program {
     pub fn load(packages: &[Package<'_>]) -> Result<Self, LoadError> {
         let mut sources = Sources::default();
         let mut errors = Errors::default();
+        let mut trees = Vec::new();
         for package in packages {
             let Ok(whole) = sources.add(package.name, package.text) else {
                 let empty = sources.add(package.name, "");
                 errors.report(empty.unwrap_or_default(), "the script is too large");
                 break;
             };
-            let _tree = parse(package.text, whole.start, &mut errors);
+            trees.push(parse(package.text, whole.start, &mut errors));
         }
+        // What failed to parse is missing, so later errors would mislead.
+        errors.finish(&sources)?;
+
+        let mut errors = Errors::default();
+        let _resolved = resolve(trees, &mut errors);
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
