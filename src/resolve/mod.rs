@@ -131,12 +131,13 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     }
     let classes = packages.iter().flat_map(|(classes, _)| classes);
     resolved.index.link_parents(classes.clone(), errors);
-    for (id, class) in classes {
+    for (id, class) in classes.clone() {
         for name in &class.enumerations {
             let member = Member::Enumeration;
             resolved.index.add_member(*id, *name, member, errors);
         }
     }
+    let class_names: Vec<_> = classes.map(|(id, class)| (*id, class.name)).collect();
     let mut fields = Vec::new();
     for (package, (classes, constants)) in packages.into_iter().enumerate() {
         for (id, class) in classes {
@@ -150,6 +151,8 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     for (class, name) in fields {
         resolved.index.check_field(class, name, errors);
     }
+    let index = &resolved.index;
+    index.check_field_counts(class_names.iter(), errors);
     let mut names = std::mem::take(&mut resolved.index.names);
     resolved.values = resolve_values(values, &resolved, &mut names, errors);
     let resolved_bodies: Vec<_> = bodies
@@ -261,9 +264,9 @@ impl<'text> Resolved<'text> {
             }
         }
         for field in class.fields {
-            self.index.add_member(id, field.name, Member::Field, errors);
             let (index, class) = (&self.index, Some(id));
-            index.type_named(field.type_name, &index.names, class, package, errors);
+            let result = index.type_named(field.type_name, &index.names, class, package, errors);
+            self.index.add_field(id, &field, result, errors);
         }
     }
 
@@ -297,9 +300,9 @@ impl<'text> Resolved<'text> {
 }
 
 impl Index {
-    /// The names of all classes, in the order of their numbers.
-    pub(crate) fn class_names(&self) -> impl Iterator<Item = &Arc<str>> {
-        self.classes.iter().map(|it| &it.name)
+    /// The numbers of all classes in their order.
+    pub(crate) fn classes(&self) -> impl Iterator<Item = ClassId> {
+        (0..self.classes.len()).map(ClassId::new)
     }
 
     /// The name of a class as its declaration spells it.
@@ -439,7 +442,8 @@ impl TypeName<'_> {
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
             Self::Uint => Some(Type::Uint),
-            Self::Double => Some(Type::Double),
+            // QUIRK(float-is-double): seen in UZDoom 5.0.4.
+            Self::Double | Self::Float => Some(Type::Double),
         }
     }
 }

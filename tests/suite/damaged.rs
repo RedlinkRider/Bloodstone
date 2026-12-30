@@ -147,6 +147,36 @@ fn long_rows_of_parents() {
     assert_eq!(error.to_string(), format!("row.zs:1: {message}"));
 }
 
+/// The limit counts the fields of the parents, however many classes share them.
+#[test]
+fn very_many_fields() {
+    let fields = |name: &str, count: usize| {
+        let names: Vec<_> = (0..count).map(|it| format!("{name}{it}")).collect();
+        format!("int {};", names.join(","))
+    };
+    let script = |more: usize| {
+        let children = (0..1000).map(|it| format!("class C{it} : B {{ int x; }}\n"));
+        let children: String = children.collect();
+        let (parent, child) = (fields("a", 60_000), fields("b", 5_535 + more));
+        format!("class A {{ {parent} }}\nclass B : A {{ {child} }}\n{children}")
+    };
+
+    load(&[("a.zs", &script(0))]).unwrap();
+    let error = load(&[("a.zs", &script(1))]).unwrap_err();
+
+    // Not once more for each child of a class that has too many.
+    let errors = error.errors();
+    assert_eq!(errors.len(), 100);
+    assert_eq!(errors[0].line(), 3);
+    assert_eq!(
+        errors[0].message(),
+        "an object can have at most 65536 fields"
+    );
+    let error = load(&[("a.zs", &script(2))]).unwrap_err();
+    let lines = error.errors().iter().map(|it| it.line());
+    assert_eq!(lines.collect::<Vec<_>>(), [2]);
+}
+
 /// Each constant needs the next one, down to the last.
 #[test]
 fn a_long_row_of_constants() {

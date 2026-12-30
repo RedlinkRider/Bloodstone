@@ -40,9 +40,10 @@ pub(crate) fn compile(
             code,
         }
     });
-    let classes = program.index.class_names().map(|name| Class {
-        name: name.clone(),
-        fields: 0,
+    let index = &program.index;
+    let classes = index.classes().map(|id| Class {
+        name: index.class_name(id),
+        fields: index.field_count(id),
     });
     Bytecode {
         classes: classes.collect(),

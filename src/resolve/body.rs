@@ -335,7 +335,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             format!("{name} is a function, not a value")
         } else if let Some(constant) = self.index.global_constant(self.package, id, self.defined) {
             return Meaning::Constant(constant);
-        } else if member == Some(Member::Field) {
+        } else if matches!(member, Some(Member::Field(_))) {
             format!("{name} belongs to an object, and a `static` function has none")
         } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
@@ -450,7 +450,9 @@ impl<'all, 'text> Scope<'all, 'text> {
                 match member {
                     Some(Member::Constant(constant)) => return Meaning::Constant(constant),
                     Some(Member::Function(_)) => format!("{name} is a function, not a value"),
-                    Some(Member::Field) => format!("{name} belongs to an object, not to the class"),
+                    Some(Member::Field(_)) => {
+                        format!("{name} belongs to an object, not to the class")
+                    }
                     _ => format!("this class has no constant {name}"),
                 }
             }

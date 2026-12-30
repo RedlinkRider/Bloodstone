@@ -47,6 +47,17 @@ pub(crate) struct Signature {
     pub(crate) results: Vec<Type>,
 }
 
+/// A variable of each object of a class.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Field {
+    /// Its place among the fields of an object, those of the parents first.
+    pub(crate) index: u16,
+    /// Missing after an error.
+    pub(crate) result: Option<Type>,
+    /// Whether it is a `float`, which holds a `double` with 32 bits.
+    pub(crate) is_float: bool,
+}
+
 /// The place of a class among all classes of the program. It is as hidden from
 /// hosts as [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

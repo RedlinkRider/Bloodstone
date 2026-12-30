@@ -106,8 +106,8 @@ pub(crate) enum TypeName<'text> {
     Bool,
     Int,
     Uint,
-    /// `double` or `float`
     Double,
+    Float,
     /// What a script declares
     Named(Name<'text>),
 }
@@ -118,8 +118,7 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
     ("int", TypeName::Int),
     ("uint", TypeName::Uint),
     ("double", TypeName::Double),
-    // QUIRK(float-is-double): seen in UZDoom 5.0.4.
-    ("float", TypeName::Double),
+    ("float", TypeName::Float),
 ];
 
 /// The other types that ZScript has by itself.

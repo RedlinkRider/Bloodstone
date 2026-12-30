@@ -8,12 +8,16 @@ use std::sync::Arc;
 use super::{ConstantId, Index, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::NameId;
-use crate::parse::tree::{self, Modifier, Name};
-use crate::types::{ClassId, FunctionId};
+use crate::parse::tree::{self, Modifier, Name, TypeName};
+use crate::types::{ClassId, Field, FunctionId, Type};
 
 /// How many classes a class can have above it. A name is searched in all of
 /// them, so without a limit a script could keep the search busy for hours.
 const MAX_PARENTS: usize = 128;
+
+/// How many fields an object can have, since an instruction has two bytes for
+/// the number of one.
+const MAX_FIELDS: usize = 1 << u16::BITS;
 
 /// The class that every class without a parent has as its parent.
 const ROOT: &str = "Object";
@@ -29,6 +33,8 @@ pub(super) struct Class {
     /// Whether it has no objects of its own.
     pub(super) is_abstract: bool,
     members: BTreeMap<NameId, Member>,
+    /// How many fields it has, without those of its parents.
+    fields: usize,
 }
 
 /// What a name means in a class.
@@ -39,8 +45,7 @@ pub(super) enum Member {
     Constant(ConstantId),
     /// The name of an enumeration, which is a type.
     Enumeration,
-    /// A variable of each object.
-    Field,
+    Field(Field),
 }
 
 impl Index {
@@ -72,6 +77,7 @@ impl Index {
             is_final: class.modifiers.has(Modifier::Final),
             is_abstract: class.modifiers.has(Modifier::Abstract),
             members: BTreeMap::new(),
+            fields: 0,
         });
         Some(id)
     }
@@ -179,6 +185,51 @@ impl Index {
         }
     }
 
+    /// Adds a field behind the others of the class. Its place does not count
+    /// those of the parents yet, which may come later in the scripts.
+    pub(super) fn add_field(
+        &mut self,
+        class: ClassId,
+        field: &tree::Field<'_>,
+        result: Option<Type>,
+        errors: &mut Errors,
+    ) {
+        let index = self.classes.get(class.index()).map_or(0, |it| it.fields);
+        let member = Member::Field(Field {
+            // Too many of them are reported later.
+            index: u16::try_from(index).unwrap_or(u16::MAX),
+            result,
+            is_float: matches!(field.type_name, TypeName::Float),
+        });
+        if self.add_member(class, field.name, member, errors)
+            && let Some(class) = self.classes.get_mut(class.index())
+        {
+            class.fields += 1;
+        }
+    }
+
+    /// How many fields the objects of a class have.
+    pub(crate) fn field_count(&self, class: ClassId) -> usize {
+        self.lineage(class).map(|it| it.fields).sum()
+    }
+
+    /// Reports classes with too many fields. Only the first in a row of parents
+    /// is reported.
+    pub(super) fn check_field_counts<'a>(
+        &self,
+        classes: impl Iterator<Item = &'a (ClassId, Name<'a>)>,
+        errors: &mut Errors,
+    ) {
+        for (id, name) in classes {
+            let own = self.classes.get(id.index()).map_or(0, |it| it.fields);
+            let count = self.field_count(*id);
+            if count > MAX_FIELDS && count - own <= MAX_FIELDS {
+                let message = format!("an object can have at most {MAX_FIELDS} fields");
+                errors.report(name.span, message);
+            }
+        }
+    }
+
     /// Reports a field whose name a parent uses already. Only the name of a
     /// function can be used again, as in UZDoom 5.0.4.
     pub(super) fn check_field(&self, class: ClassId, name: Name<'_>, errors: &mut Errors) {
@@ -209,7 +260,14 @@ impl Index {
     /// What a name means in a class. The nearest one that has it counts.
     pub(super) fn member(&self, class: ClassId, name: NameId) -> Option<Member> {
         let mut lineage = self.lineage(class);
-        lineage.find_map(|it| it.members.get(&name).copied())
+        let mut member = lineage.find_map(|it| it.members.get(&name).copied())?;
+        if let Member::Field(field) = &mut member {
+            // What is left are the parents of the class that has the field.
+            let above: usize = lineage.map(|it| it.fields).sum();
+            let above = u16::try_from(above).unwrap_or(u16::MAX);
+            field.index = field.index.saturating_add(above);
+        }
+        Some(member)
     }
 
     /// The same, but without the constant that is `defined` there.
