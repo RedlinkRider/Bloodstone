@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write};
 
-use super::{Bytecode, Function, Instruction, type_name};
+use super::{Bytecode, Code, Function, Instruction, type_name};
 use crate::error::shown_place;
 use crate::source::Sources;
 use crate::types::FunctionId;
@@ -48,12 +48,17 @@ impl Bytecode {
         let lines = code.instructions.iter().zip(&places);
         for (index, (instruction, place)) in lines.enumerate() {
             write!(out, "{index:>4}  {place:<width$}  ")?;
-            self.instruction(*instruction, out)?;
+            self.instruction(code, *instruction, out)?;
         }
         Ok(())
     }
 
-    fn instruction(&self, instruction: Instruction, out: &mut impl Write) -> fmt::Result {
+    fn instruction(
+        &self,
+        code: &Code,
+        instruction: Instruction,
+        out: &mut impl Write,
+    ) -> fmt::Result {
         match instruction {
             Instruction::LoadInt { to, value } => writeln!(out, "load.int  r{} = {value}", to.0),
             Instruction::Move { to, from } => writeln!(out, "move      r{} = r{}", to.0, from.0),
@@ -118,6 +123,55 @@ impl Bytecode {
             Instruction::IsZero { to, from } => writeln!(out, "not       r{} = !r{}", to.0, from.0),
             Instruction::IsNotZero { to, from } => {
                 writeln!(out, "bool      r{} = r{} != 0", to.0, from.0)
+            }
+            Instruction::LoadDouble { to, index } => {
+                let value = code.doubles.get(index as usize).copied();
+                writeln!(out, "load.dbl  r{} = {:?}", to.0, value.unwrap_or(f64::NAN))
+            }
+            Instruction::AddDouble { to, left, right } => {
+                writeln!(out, "add.dbl   r{} = r{} + r{}", to.0, left.0, right.0)
+            }
+            Instruction::SubDouble { to, left, right } => {
+                writeln!(out, "sub.dbl   r{} = r{} - r{}", to.0, left.0, right.0)
+            }
+            Instruction::MulDouble { to, left, right } => {
+                writeln!(out, "mul.dbl   r{} = r{} * r{}", to.0, left.0, right.0)
+            }
+            Instruction::DivDouble { to, left, right } => {
+                writeln!(out, "div.dbl   r{} = r{} / r{}", to.0, left.0, right.0)
+            }
+            Instruction::RemDouble { to, left, right } => {
+                writeln!(out, "rem.dbl   r{} = r{} % r{}", to.0, left.0, right.0)
+            }
+            Instruction::PowDouble { to, left, right } => {
+                writeln!(out, "pow.dbl   r{} = r{} ** r{}", to.0, left.0, right.0)
+            }
+            Instruction::EqualDouble { to, left, right } => {
+                writeln!(out, "equal.dbl r{} = r{} == r{}", to.0, left.0, right.0)
+            }
+            Instruction::LikeDouble { to, left, right } => {
+                writeln!(out, "like.dbl  r{} = r{} ~== r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessDouble { to, left, right } => {
+                writeln!(out, "less.dbl  r{} = r{} < r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessEqualDouble { to, left, right } => {
+                writeln!(out, "less.dbl  r{} = r{} <= r{}", to.0, left.0, right.0)
+            }
+            Instruction::OrderDouble { to, left, right } => {
+                writeln!(out, "order.dbl r{} = r{} <>= r{}", to.0, left.0, right.0)
+            }
+            Instruction::NegDouble { to, from } => {
+                writeln!(out, "neg.dbl   r{} = -r{}", to.0, from.0)
+            }
+            Instruction::IntToDouble { to, from } => {
+                writeln!(out, "to.dbl    r{} = int r{}", to.0, from.0)
+            }
+            Instruction::DoubleToInt { to, from } => {
+                writeln!(out, "to.int    r{} = double r{}", to.0, from.0)
+            }
+            Instruction::IsNotZeroDouble { to, from } => {
+                writeln!(out, "bool.dbl  r{} = r{} != 0", to.0, from.0)
             }
             Instruction::Jump { target } => writeln!(out, "jump      {target}"),
             Instruction::JumpIfZero { value, target } => {

@@ -27,6 +27,7 @@ fn compiled(functions: &str) -> Program {
 fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>) -> Program {
     let code = Code {
         registers,
+        doubles: vec![2.5],
         spans: vec![Span::default(); instructions.len()],
         instructions,
     };
@@ -274,11 +275,67 @@ fn numbers_are_calculated() {
 }
 
 #[test]
+fn fractions_are_calculated() {
+    let (to, left, right, from) = (Register(2), Register(0), Register(1), Register(0));
+    let calculated = |instruction, left: f64, right: f64| {
+        let end = Instruction::ReturnValue { from: to };
+        let program = assembled(2, 3, vec![instruction, end]);
+        let arguments = [left.to_bits(), right.to_bits()];
+        run(&mut machine(), &program, &arguments).unwrap()
+    };
+    for (instruction, expected) in [
+        (Instruction::LoadDouble { to, index: 0 }, 2.5_f64),
+        (Instruction::AddDouble { to, left, right }, -5.5),
+        (Instruction::SubDouble { to, left, right }, -9.5),
+        (Instruction::MulDouble { to, left, right }, -15.0),
+        (Instruction::DivDouble { to, left, right }, -3.75),
+        (Instruction::RemDouble { to, left, right }, 0.5),
+        (Instruction::PowDouble { to, left, right }, 56.25),
+        (Instruction::NegDouble { to, from }, 7.5),
+    ] {
+        let found = f64::from_bits(calculated(instruction, -7.5, 2.0));
+        assert_eq!(found.to_bits(), expected.to_bits(), "{instruction:?}");
+    }
+    let to_int = Instruction::DoubleToInt { to, from };
+    assert_eq!(int_from_bits(calculated(to_int, -7.5, 0.0)), -7);
+    let to_double = Instruction::IntToDouble { to, from };
+    let minus_seven = f64::from_bits(int_to_bits(-7));
+    assert_eq!(
+        calculated(to_double, minus_seven, 0.0),
+        (-7.0_f64).to_bits()
+    );
+
+    for (instruction, expected) in [
+        (
+            Instruction::EqualDouble { to, left, right },
+            [0, 0, 1, 0, 0],
+        ),
+        (Instruction::LikeDouble { to, left, right }, [0, 1, 1, 0, 0]),
+        (Instruction::LessDouble { to, left, right }, [1, 1, 0, 0, 0]),
+        (
+            Instruction::LessEqualDouble { to, left, right },
+            [1, 1, 1, 0, 0],
+        ),
+        (
+            Instruction::OrderDouble { to, left, right },
+            [-1, -1, 0, 1, 0],
+        ),
+        (Instruction::IsNotZeroDouble { to, from }, [0, 1, 1, 1, 1]),
+    ] {
+        let numbers = [0.0, 2.499_99, 2.5, 3.0, f64::NAN];
+        let found = numbers.map(|left| int_from_bits(calculated(instruction, left, 2.5)));
+        assert_eq!(found, expected, "{instruction:?}");
+    }
+}
+
+#[test]
 fn division_by_0_ends_the_call() {
     let (to, left, right) = (Register(0), Register(0), Register(1));
     for instruction in [
         Instruction::DivInt { to, left, right },
         Instruction::RemInt { to, left, right },
+        Instruction::DivDouble { to, left, right },
+        Instruction::RemDouble { to, left, right },
     ] {
         let end = Instruction::ReturnValue { from: to };
         let program = assembled(2, 2, vec![instruction, end]);

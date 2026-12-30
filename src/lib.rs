@@ -22,6 +22,7 @@
 mod bytecode;
 mod check;
 mod compile;
+mod double;
 mod error;
 mod escape;
 mod excerpt;

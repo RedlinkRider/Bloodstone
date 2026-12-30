@@ -7,6 +7,7 @@ pub enum Type {
     /// Kept as 0 or 1.
     Bool,
     Int,
+    Double,
 }
 
 /// What a function takes and gives.

@@ -32,6 +32,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         let spans = vec![Span::default(); instructions.len()];
         Some(Code {
             registers,
+            doubles: vec![0.1, -3.0],
             instructions: instructions.to_vec(),
             spans,
         })
@@ -211,6 +212,77 @@ fn faulty_calculations_are_refused() {
         &calculations(R2, R0, R0)[..],
         &calculations(R0, R2, R0),
         &calculations(R0, R0, R2)[..11],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+}
+
+/// The instructions for `double`, with these registers.
+fn fractions(to: Register, left: Register, right: Register) -> Vec<Instruction> {
+    vec![
+        Instruction::LoadDouble { to, index: 1 },
+        Instruction::NegDouble { to, from: left },
+        Instruction::IntToDouble { to, from: left },
+        Instruction::DoubleToInt { to, from: left },
+        Instruction::IsNotZeroDouble { to, from: left },
+        Instruction::AddDouble { to, left, right },
+        Instruction::SubDouble { to, left, right },
+        Instruction::MulDouble { to, left, right },
+        Instruction::DivDouble { to, left, right },
+        Instruction::RemDouble { to, left, right },
+        Instruction::PowDouble { to, left, right },
+        Instruction::EqualDouble { to, left, right },
+        Instruction::LikeDouble { to, left, right },
+        Instruction::LessDouble { to, left, right },
+        Instruction::LessEqualDouble { to, left, right },
+        Instruction::OrderDouble { to, left, right },
+    ]
+}
+
+#[test]
+fn the_listing_shows_fractions() {
+    let mut instructions = fractions(R2, R0, R1);
+    instructions.push(Instruction::ReturnValue { from: R2 });
+    let bytecode = program(3, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  load.dbl  r2 = -3.0
+   1  a.zs:1  neg.dbl   r2 = -r0
+   2  a.zs:1  to.dbl    r2 = int r0
+   3  a.zs:1  to.int    r2 = double r0
+   4  a.zs:1  bool.dbl  r2 = r0 != 0
+   5  a.zs:1  add.dbl   r2 = r0 + r1
+   6  a.zs:1  sub.dbl   r2 = r0 - r1
+   7  a.zs:1  mul.dbl   r2 = r0 * r1
+   8  a.zs:1  div.dbl   r2 = r0 / r1
+   9  a.zs:1  rem.dbl   r2 = r0 % r1
+  10  a.zs:1  pow.dbl   r2 = r0 ** r1
+  11  a.zs:1  equal.dbl r2 = r0 == r1
+  12  a.zs:1  like.dbl  r2 = r0 ~== r1
+  13  a.zs:1  less.dbl  r2 = r0 < r1
+  14  a.zs:1  less.dbl  r2 = r0 <= r1
+  15  a.zs:1  order.dbl r2 = r0 <>= r1
+  16  a.zs:1  return    r2
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_fractions_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
+    assert!(fractions(R1, R0, R1).iter().all(|it| is_valid(*it)));
+    let faulty = [
+        &fractions(R2, R0, R0)[..],
+        &fractions(R0, R2, R0)[1..],
+        &fractions(R0, R0, R2)[5..],
+        &[Instruction::LoadDouble { to: R0, index: 2 }],
     ];
     for instruction in faulty.concat() {
         assert!(!is_valid(instruction), "{instruction:?}");

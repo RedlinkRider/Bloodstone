@@ -5,6 +5,7 @@ use super::natives::{Call, Run};
 use super::program::Program;
 use super::session::CallError;
 use crate::bytecode::{Code, Instruction, MAX_REGISTERS, Register};
+use crate::double;
 use crate::integer;
 use crate::types::FunctionId;
 
@@ -330,6 +331,71 @@ fn run_function(
                 let is_so = int(registers, from) != 0;
                 set(registers, to, is_so.into());
             }
+            Instruction::LoadDouble { to, index } => {
+                let value = code.doubles.get(index as usize);
+                set_double(registers, to, *value.ok_or(Stop::Broken)?);
+            }
+            Instruction::AddDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set_double(registers, to, left + right);
+            }
+            Instruction::SubDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set_double(registers, to, left - right);
+            }
+            Instruction::MulDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set_double(registers, to, left * right);
+            }
+            Instruction::DivDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                let result = double::divide(left, right);
+                set_double(registers, to, result.ok_or(Stop::DivisionByZero)?);
+            }
+            Instruction::RemDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                let result = double::remainder(left, right);
+                set_double(registers, to, result.ok_or(Stop::DivisionByZero)?);
+            }
+            Instruction::PowDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set_double(registers, to, left.powf(right));
+            }
+            Instruction::EqualDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                #[expect(clippy::float_cmp, reason = "this is what `==` means")]
+                let is_so = left == right;
+                set(registers, to, is_so.into());
+            }
+            Instruction::LikeDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set(registers, to, (double::is_like(left, right)).into());
+            }
+            Instruction::LessDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set(registers, to, (left < right).into());
+            }
+            Instruction::LessEqualDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set(registers, to, (left <= right).into());
+            }
+            Instruction::OrderDouble { to, left, right } => {
+                let (left, right) = (double(registers, left), double(registers, right));
+                set_int(registers, to, double::order(left, right));
+            }
+            Instruction::NegDouble { to, from } => {
+                set_double(registers, to, -double(registers, from));
+            }
+            Instruction::IntToDouble { to, from } => {
+                set_double(registers, to, int(registers, from).into());
+            }
+            Instruction::DoubleToInt { to, from } => {
+                set_int(registers, to, double::to_int(double(registers, from)));
+            }
+            Instruction::IsNotZeroDouble { to, from } => {
+                let is_so = double(registers, from) != 0.0;
+                set(registers, to, is_so.into());
+            }
             Instruction::Jump { target } => *next = target as usize,
             Instruction::JumpIfZero { value, target } => {
                 if int(registers, value) == 0 {
@@ -407,6 +473,14 @@ fn int(registers: &Window, from: Register) -> i32 {
 
 fn set_int(registers: &mut Window, to: Register, value: i32) {
     set(registers, to, int_to_bits(value));
+}
+
+fn double(registers: &Window, from: Register) -> f64 {
+    f64::from_bits(get(registers, from))
+}
+
+fn set_double(registers: &mut Window, to: Register, value: f64) {
+    set(registers, to, value.to_bits());
 }
 
 /// An `int` is kept in the lower half of a register.

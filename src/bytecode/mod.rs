@@ -35,6 +35,8 @@ pub(crate) struct Function {
 #[derive(Debug, Default)]
 pub(crate) struct Code {
     pub(crate) registers: usize,
+    /// The numbers for [`Instruction::LoadDouble`].
+    pub(crate) doubles: Vec<f64>,
     pub(crate) instructions: Vec<Instruction>,
     /// Where each instruction comes from.
     pub(crate) spans: Vec<Span>,
@@ -47,6 +49,10 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "scripts cannot use `double` yet")
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -168,6 +174,88 @@ pub(crate) enum Instruction {
         to: Register,
         from: Register,
     },
+    /// Loads one of the numbers of the function, as it does not fit here.
+    LoadDouble {
+        to: Register,
+        index: u32,
+    },
+    // These calculate with `double`.
+    AddDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    SubDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    MulDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    // These two end the call if `right` is 0.
+    DivDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    RemDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    PowDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    // These set `to` to 1 if it is so, otherwise to 0.
+    EqualDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Whether both are nearly the same.
+    LikeDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    LessDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    LessEqualDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Sets `to` to -1, 0 or 1 if `left` is less, equal or greater.
+    OrderDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    NegDouble {
+        to: Register,
+        from: Register,
+    },
+    IntToDouble {
+        to: Register,
+        from: Register,
+    },
+    /// Drops the fraction.
+    DoubleToInt {
+        to: Register,
+        from: Register,
+    },
+    IsNotZeroDouble {
+        to: Register,
+        from: Register,
+    },
     /// Goes on at another instruction of the function.
     Jump {
         target: u32,
@@ -248,7 +336,23 @@ impl Instruction {
             | Self::LessInt { to, .. }
             | Self::LessEqualInt { to, .. }
             | Self::IsZero { to, .. }
-            | Self::IsNotZero { to, .. } => Some(to),
+            | Self::IsNotZero { to, .. }
+            | Self::LoadDouble { to, .. }
+            | Self::AddDouble { to, .. }
+            | Self::SubDouble { to, .. }
+            | Self::MulDouble { to, .. }
+            | Self::DivDouble { to, .. }
+            | Self::RemDouble { to, .. }
+            | Self::PowDouble { to, .. }
+            | Self::EqualDouble { to, .. }
+            | Self::LikeDouble { to, .. }
+            | Self::LessDouble { to, .. }
+            | Self::LessEqualDouble { to, .. }
+            | Self::OrderDouble { to, .. }
+            | Self::NegDouble { to, .. }
+            | Self::IntToDouble { to, .. }
+            | Self::DoubleToInt { to, .. }
+            | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }
     }
@@ -292,6 +396,7 @@ pub(crate) const fn type_name(result: Option<Type>) -> &'static str {
     match result {
         Some(Type::Bool) => "bool",
         Some(Type::Int) => "int",
+        Some(Type::Double) => "double",
         None => "void",
     }
 }

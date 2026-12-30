@@ -8,13 +8,13 @@ pub(super) const MAX_ARGUMENTS: usize = 8;
 
 /// The arguments of a function, as a tuple of up to eight values.
 ///
-/// An `int` of ZScript is an [`i32`], and a `bool` is a [`bool`]. A single
-/// argument is written `(i32,)`, and none is `()`. Only Bloodstone can implement
-/// this trait.
+/// An `int` of ZScript is an [`i32`], a `double` is an [`f64`], and a `bool` is
+/// a [`bool`]. A single argument is written `(i32,)`, and none is `()`. Only
+/// Bloodstone can implement this trait.
 pub trait Arguments: private::Arguments {}
 
-/// What a function returns: `()` for `void`, [`i32`] for `int`, and [`bool`]
-/// for `bool`.
+/// What a function returns: `()` for `void`, [`i32`] for `int`, [`f64`] for
+/// `double`, and [`bool`] for `bool`.
 ///
 /// Only Bloodstone can implement this trait.
 pub trait Returned: private::Returned {}
@@ -87,6 +87,32 @@ impl private::Returned for i32 {
 
     fn to_bits(self) -> u64 {
         int_to_bits(self)
+    }
+}
+
+impl private::Value for f64 {
+    const TYPE: Type = Type::Double;
+
+    fn to_bits(self) -> u64 {
+        Self::to_bits(self)
+    }
+
+    fn from_bits(bits: u64) -> Self {
+        Self::from_bits(bits)
+    }
+}
+
+impl Returned for f64 {}
+
+impl private::Returned for f64 {
+    const TYPE: Option<Type> = Some(Type::Double);
+
+    fn from_bits(bits: u64) -> Self {
+        Self::from_bits(bits)
+    }
+
+    fn to_bits(self) -> u64 {
+        Self::to_bits(self)
     }
 }
 

@@ -33,7 +33,14 @@ impl Bytecode {
         for instruction in &code.instructions {
             let is_valid = match *instruction {
                 Instruction::LoadInt { to, .. } => exists(to),
+                Instruction::LoadDouble { to, index } => {
+                    exists(to) && (index as usize) < code.doubles.len()
+                }
                 Instruction::Move { to, from }
+                | Instruction::NegDouble { to, from }
+                | Instruction::IntToDouble { to, from }
+                | Instruction::DoubleToInt { to, from }
+                | Instruction::IsNotZeroDouble { to, from }
                 | Instruction::AddConstantInt { to, from, .. }
                 | Instruction::NegInt { to, from }
                 | Instruction::NotInt { to, from }
@@ -41,6 +48,17 @@ impl Bytecode {
                 | Instruction::IsNotZero { to, from } => exists(to) && exists(from),
                 Instruction::AddInt { to, left, right }
                 | Instruction::SubInt { to, left, right }
+                | Instruction::AddDouble { to, left, right }
+                | Instruction::SubDouble { to, left, right }
+                | Instruction::MulDouble { to, left, right }
+                | Instruction::DivDouble { to, left, right }
+                | Instruction::RemDouble { to, left, right }
+                | Instruction::PowDouble { to, left, right }
+                | Instruction::EqualDouble { to, left, right }
+                | Instruction::LikeDouble { to, left, right }
+                | Instruction::LessDouble { to, left, right }
+                | Instruction::LessEqualDouble { to, left, right }
+                | Instruction::OrderDouble { to, left, right }
                 | Instruction::MulInt { to, left, right }
                 | Instruction::DivInt { to, left, right }
                 | Instruction::RemInt { to, left, right }
