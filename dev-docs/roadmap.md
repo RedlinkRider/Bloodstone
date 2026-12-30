@@ -16,7 +16,7 @@ Each step is one commit, with a rough count of production lines:
 
 Each step widens the slice and brings the syntax it needs to the parser.
 
-- [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function.
+- [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function, with an option for each limit of a session: instructions, nested calls and memory.
 - [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
 - [ ] **The host.** Nested calls, limits on time and depth.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).

@@ -1,0 +1,184 @@
+//! The loop that carries out instructions.
+
+use crate::bytecode::{Bytecode, Code, Instruction, MAX_REGISTERS, Register};
+use crate::types::FunctionId;
+
+/// Why a call ended early.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Stop {
+    /// It ran as many instructions as allowed.
+    Instructions,
+    /// More calls were nested than allowed.
+    Depth,
+    /// The values of the running calls took more memory than allowed.
+    Memory,
+    /// It called this function, which the host implements.
+    Native(FunctionId),
+    /// The bytecode is faulty, which the verifier rules out.
+    Broken,
+}
+
+/// The running calls and their registers.
+///
+/// Calls of scripts among each other live here and not on the stack of the
+/// host, so that no script can use that up.
+#[derive(Debug, Default)]
+pub(super) struct Machine {
+    registers: Vec<u64>,
+    /// The running functions, the innermost last.
+    frames: Vec<Frame>,
+    /// How many instructions may still run.
+    pub(super) instructions_left: u64,
+    pub(super) max_depth: usize,
+    /// In bytes, for the registers of all running calls.
+    pub(super) max_memory: usize,
+}
+
+#[derive(Debug)]
+struct Frame {
+    function: FunctionId,
+    /// The instruction that runs next.
+    next: usize,
+    /// Where its registers start among all.
+    base: usize,
+}
+
+/// The registers of one function. There are always as many as a [`Register`]
+/// can name, so that each access is sure to succeed without a check.
+type Window = [u64; MAX_REGISTERS];
+
+impl Machine {
+    /// Runs a script function until it returns, and gives its result, or 0 if
+    /// it is `void`. The arguments have to fit its parameters.
+    ///
+    /// Afterwards no call is left running, even if it failed.
+    pub(super) fn call(
+        &mut self,
+        bytecode: &Bytecode,
+        function: FunctionId,
+        arguments: &[u64],
+    ) -> Result<u64, Stop> {
+        let result = self.enter(function, 0).and_then(|()| {
+            let places = self.registers.iter_mut();
+            places.zip(arguments).for_each(|(to, from)| *to = *from);
+            self.run(bytecode)
+        });
+        self.frames.clear();
+        result?;
+        self.registers.first().copied().ok_or(Stop::Broken)
+    }
+
+    /// Starts a function whose arguments stand at `base` already.
+    fn enter(&mut self, function: FunctionId, base: usize) -> Result<(), Stop> {
+        if self.frames.len() >= self.max_depth {
+            return Err(Stop::Depth);
+        }
+        let end = base + MAX_REGISTERS;
+        if self.registers.len() < end {
+            if end > self.max_memory / size_of::<u64>() {
+                return Err(Stop::Memory);
+            }
+            self.registers.resize(end, 0);
+        }
+        self.frames.push(Frame {
+            function,
+            next: 0,
+            base,
+        });
+        Ok(())
+    }
+
+    /// Runs until the outermost function returns. Its result is left in its
+    /// first register.
+    fn run(&mut self, bytecode: &Bytecode) -> Result<(), Stop> {
+        while let Some(frame) = self.frames.last_mut() {
+            let function = bytecode.function(frame.function).ok_or(Stop::Broken)?;
+            let code = function.code.as_ref().ok_or(Stop::Broken)?;
+            let registers = self.registers.get_mut(frame.base..);
+            let window = registers.and_then(<[u64]>::first_chunk_mut);
+            let window = window.ok_or(Stop::Broken)?;
+            match run_function(code, &mut frame.next, window, &mut self.instructions_left)? {
+                Step::Call(function, first) => {
+                    let base = frame.base + usize::from(first.0);
+                    self.enter(function, base)?;
+                }
+                Step::Return => {
+                    self.frames.pop();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What makes the machine change to another function.
+enum Step {
+    Call(FunctionId, Register),
+    Return,
+}
+
+/// Runs one function until it calls another one or returns.
+fn run_function(
+    code: &Code,
+    next: &mut usize,
+    registers: &mut Window,
+    instructions_left: &mut u64,
+) -> Result<Step, Stop> {
+    let instructions = code.instructions.get(*next..).unwrap_or_default();
+    for instruction in instructions {
+        *next += 1;
+        *instructions_left = instructions_left.checked_sub(1).ok_or(Stop::Instructions)?;
+        match *instruction {
+            Instruction::LoadInt { to, value } => set_int(registers, to, value),
+            Instruction::Move { to, from } => set(registers, to, get(registers, from)),
+            // Too large results wrap around, as in UZDoom 5.0.4.
+            Instruction::AddInt { to, left, right } => {
+                let sum = int(registers, left).wrapping_add(int(registers, right));
+                set_int(registers, to, sum);
+            }
+            Instruction::SubInt { to, left, right } => {
+                let difference = int(registers, left).wrapping_sub(int(registers, right));
+                set_int(registers, to, difference);
+            }
+            Instruction::Call { function, first } => return Ok(Step::Call(function, first)),
+            Instruction::CallNative { function, .. } => return Err(Stop::Native(function)),
+            Instruction::Return => return Ok(Step::Return),
+            Instruction::ReturnValue { from } => {
+                set(registers, Register(0), get(registers, from));
+                return Ok(Step::Return);
+            }
+        }
+    }
+    Err(Stop::Broken)
+}
+
+fn get(registers: &Window, from: Register) -> u64 {
+    registers.get(usize::from(from.0)).copied().unwrap_or(0)
+}
+
+fn set(registers: &mut Window, to: Register, value: u64) {
+    if let Some(register) = registers.get_mut(usize::from(to.0)) {
+        *register = value;
+    }
+}
+
+fn int(registers: &Window, from: Register) -> i32 {
+    int_from_bits(get(registers, from))
+}
+
+fn set_int(registers: &mut Window, to: Register, value: i32) {
+    set(registers, to, int_to_bits(value));
+}
+
+/// An `int` is kept in the lower half of a register.
+#[expect(clippy::cast_possible_truncation, reason = "the upper half is unused")]
+pub(super) const fn int_from_bits(bits: u64) -> i32 {
+    (bits as u32).cast_signed()
+}
+
+pub(super) const fn int_to_bits(value: i32) -> u64 {
+    value.cast_unsigned() as u64
+}
+
+#[cfg(test)]
+mod tests;

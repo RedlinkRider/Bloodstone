@@ -19,6 +19,8 @@ mod parse;
 mod resolve;
 mod source;
 mod types;
+#[cfg_attr(not(test), expect(dead_code, reason = "sessions will use it"))]
+mod vm;
 
 pub use error::{LoadError, ScriptError};
 pub use load::{Package, Program};

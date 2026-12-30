@@ -18,7 +18,6 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 The goal is the [vertical slice](roadmap.md#now): [add.zs](../samples/add.zs), then [rules.zs](../samples/rules.zs).
 
 - [ ] Write the small test host that all later tests use.
-- [ ] Count the instructions run from the start, so that running time can be limited.
 - [ ] Build loading, finding and calling, as far as this needs them. See [What the host does](architecture.md#what-the-host-does).
 - [ ] Run [rules.zs](../samples/rules.zs), whose `Hurt` the host provides, in a test.
 

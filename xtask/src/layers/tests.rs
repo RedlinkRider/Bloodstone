@@ -58,8 +58,11 @@ fn comments_are_skipped_and_files_that_join_the_stages_are_free() {
 
 #[test]
 fn a_module_in_no_list_is_reported() {
-    let problems = check_file(Path::new("src/vm/run.rs"), "");
-    assert!(problems[0].contains("`vm` is neither"), "{problems:?}");
+    let problems = check_file(Path::new("src/unlisted/part.rs"), "");
+    assert!(
+        problems[0].contains("`unlisted` is neither"),
+        "{problems:?}"
+    );
 }
 
 #[test]
