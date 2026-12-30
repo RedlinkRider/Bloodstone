@@ -3,22 +3,58 @@
 
 use super::Checker;
 use super::tree::{ExpressionId, ExpressionKind};
+use crate::double;
 use crate::integer;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
+use crate::types::Type;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Constant {
+    /// Also a `bool`, as 0 or 1.
+    Int(i32),
+    Double(f64),
+}
+
+impl Constant {
+    pub(super) fn is_true(self) -> bool {
+        match self {
+            Self::Int(value) => value != 0,
+            Self::Double(value) => value != 0.0,
+        }
+    }
+
+    fn double(self) -> f64 {
+        match self {
+            Self::Int(value) => value.into(),
+            Self::Double(value) => value,
+        }
+    }
+
+    /// The constant as an expression of that type.
+    pub(super) fn converted(self, needed: Type) -> ExpressionKind {
+        match (needed, self) {
+            (Type::Bool, _) => ExpressionKind::Truth(self.is_true()),
+            (Type::Int, Self::Int(value)) => ExpressionKind::Integer(value),
+            (Type::Int, Self::Double(value)) => ExpressionKind::Integer(double::to_int(value)),
+            (Type::Double, _) => ExpressionKind::Double(self.double()),
+        }
+    }
+}
 
 impl Checker<'_, '_> {
-    /// The value of an expression that is a constant. `true` is 1.
-    pub(super) fn constant(&self, id: ExpressionId) -> Option<i32> {
+    /// The value of an expression that is a constant.
+    pub(super) fn constant(&self, id: ExpressionId) -> Option<Constant> {
         match self.checked.expressions.get(id.0)?.kind {
-            ExpressionKind::Truth(value) => Some(value.into()),
-            ExpressionKind::Integer(value) => Some(value),
+            ExpressionKind::Truth(value) => Some(Constant::Int(value.into())),
+            ExpressionKind::Integer(value) => Some(Constant::Int(value)),
+            ExpressionKind::Double(value) => Some(Constant::Double(value)),
             _ => None,
         }
     }
 
     /// The value of an expression whose parts make it a constant, and the first
     /// of those parts, which are not needed any more.
-    pub(super) fn calculated(&self, kind: &ExpressionKind) -> Option<(i32, ExpressionId)> {
+    pub(super) fn calculated(&self, kind: &ExpressionKind) -> Option<(Constant, ExpressionId)> {
         match *kind {
             ExpressionKind::Unary(operator, value) => {
                 Some((unary(operator, self.constant(value)?), value))
@@ -30,19 +66,20 @@ impl Checker<'_, '_> {
             ExpressionKind::Logical(operator, left, right) => {
                 let settles = operator == LogicalOperator::Or;
                 let values = [self.constant(left), self.constant(right)];
-                let is_settled = |value: &Option<i32>| value.is_some_and(|it| (it != 0) == settles);
+                let is_settled =
+                    |value: &Option<Constant>| value.is_some_and(|it| it.is_true() == settles);
                 // QUIRK: `F() || true` is a constant too, and so does not even
                 // call the function. Seen in UZDoom 5.0.4.
                 if values.iter().any(is_settled) {
-                    Some((settles.into(), self.start(left)))
+                    Some((Constant::Int(settles.into()), self.start(left)))
                 } else if values.iter().all(Option::is_some) {
-                    Some(((!settles).into(), left))
+                    Some((Constant::Int((!settles).into()), left))
                 } else {
                     None
                 }
             }
             ExpressionKind::Conditional(condition, then, otherwise) => {
-                let is_so = self.constant(condition)? != 0;
+                let is_so = self.constant(condition)?.is_true();
                 let chosen = if is_so { then } else { otherwise };
                 Some((self.constant(chosen)?, condition))
             }
@@ -54,7 +91,8 @@ impl Checker<'_, '_> {
     fn start(&self, mut id: ExpressionId) -> ExpressionId {
         while let Some(expression) = self.checked.expressions.get(id.0) {
             id = match &expression.kind {
-                ExpressionKind::Unary(_, first)
+                ExpressionKind::Convert(first)
+                | ExpressionKind::Unary(_, first)
                 | ExpressionKind::Binary(_, first, _)
                 | ExpressionKind::Logical(_, first, _)
                 | ExpressionKind::Conditional(first, ..)
@@ -71,17 +109,55 @@ impl Checker<'_, '_> {
     }
 }
 
-const fn unary(operator: UnaryOperator, value: i32) -> i32 {
-    match operator {
-        UnaryOperator::LogicalNot => (value == 0) as i32,
-        UnaryOperator::Negate => value.wrapping_neg(),
-        UnaryOperator::BitNot => !value,
-        UnaryOperator::Plus => value,
+fn unary(operator: UnaryOperator, value: Constant) -> Constant {
+    match (operator, value) {
+        (UnaryOperator::LogicalNot, _) => Constant::Int((!value.is_true()).into()),
+        (UnaryOperator::Negate, Constant::Int(value)) => Constant::Int(value.wrapping_neg()),
+        // Not the negative 0 that a variable gives.
+        (UnaryOperator::Negate, Constant::Double(value)) => Constant::Double(0.0 - value),
+        (UnaryOperator::BitNot, Constant::Int(value)) => Constant::Int(!value),
+        // Bits of a `double` have been refused.
+        (UnaryOperator::Plus | UnaryOperator::BitNot, _) => value,
     }
 }
 
 /// Division by 0 has no result.
-const fn binary(operator: BinaryOperator, left: i32, right: i32) -> Option<i32> {
+fn binary(operator: BinaryOperator, left: Constant, right: Constant) -> Option<Constant> {
+    if let (Constant::Int(left), Constant::Int(right)) = (left, right) {
+        return integers(operator, left, right).map(Constant::Int);
+    }
+    let (left, right) = (left.double(), right.double());
+    let result = match operator {
+        BinaryOperator::Add => left + right,
+        BinaryOperator::Subtract => left - right,
+        BinaryOperator::Multiply => left * right,
+        BinaryOperator::Divide => return double::divide(left, right).map(Constant::Double),
+        // QUIRK: `-7.5 % 2` is -1.5 for constants, but 0.5 if one of them is a
+        // variable. Seen in UZDoom 5.0.4.
+        BinaryOperator::Remainder if right != 0.0 => left % right,
+        BinaryOperator::Power => left.powf(right),
+        BinaryOperator::Order => return Some(Constant::Int(double::order(left, right))),
+        _ => return compare(operator, left, right).map(|is_so| Constant::Int(is_so.into())),
+    };
+    Some(Constant::Double(result))
+}
+
+#[expect(clippy::float_cmp, reason = "this is what `==` means")]
+fn compare(operator: BinaryOperator, left: f64, right: f64) -> Option<bool> {
+    Some(match operator {
+        BinaryOperator::Equal => left == right,
+        BinaryOperator::NotEqual => left != right,
+        BinaryOperator::Like => double::is_like(left, right),
+        BinaryOperator::Less => left < right,
+        BinaryOperator::LessEqual => left <= right,
+        BinaryOperator::Greater => left > right,
+        BinaryOperator::GreaterEqual => left >= right,
+        _ => return None,
+    })
+}
+
+/// Division by 0 has no result.
+const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32> {
     Some(match operator {
         BinaryOperator::Add => left.wrapping_add(right),
         BinaryOperator::Subtract => left.wrapping_sub(right),

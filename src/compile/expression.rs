@@ -135,7 +135,7 @@ impl Compiler<'_> {
         labels: Option<(Label, Label)>,
     ) -> Compiled<Register> {
         let (span, purpose) = (expression.span, self.use_of(id));
-        let mut place = match (&expression.kind, purpose, labels) {
+        let place = match (&expression.kind, purpose, labels) {
             // It has no place.
             (_, Use::Constant(_), _) => return Ok(Register(0)),
             // Its parts have done the jumps already.
@@ -164,7 +164,8 @@ impl Compiler<'_> {
                 to
             }
             (&ExpressionKind::Binary(operator, left, right), Use::Jump { when, to }, _)
-                if let Some(relation) = Relation::of(operator) =>
+                if let Some(relation) = Relation::of(operator)
+                    && !self.is_double(left) =>
             {
                 let (left, right) = self.operands(left, right);
                 let relation = if when { relation } else { relation.opposite() };
@@ -173,8 +174,13 @@ impl Compiler<'_> {
             }
             _ => self.value(id, expression)?,
         };
+        let mut place = match (expression.result, expression.converted) {
+            (Some(from), Some(needed)) => self.convert(place, from, needed, span)?,
+            _ => place,
+        };
         if let Use::Jump { when, to } = purpose {
             self.release(place);
+            let when = when != self.drop_opposite(place);
             let (value, target) = (place, 0);
             let instruction = if when {
                 Instruction::JumpIfNotZero { value, target }
@@ -183,12 +189,6 @@ impl Compiler<'_> {
             };
             self.add_jump(instruction, to, span);
             return Ok(place);
-        }
-        if expression.converted == Some(Type::Bool) {
-            self.release(place);
-            let to = self.take()?;
-            self.add(Instruction::IsNotZero { to, from: place }, span);
-            place = to;
         }
         match purpose {
             // An argument has to be in line, but a variable is read only when
@@ -222,13 +222,22 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::LoadInt { to, value })
             }
+            ExpressionKind::Double(value) => {
+                let to = self.take()?;
+                (to, self.load_double(to, value))
+            }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
+            ExpressionKind::Convert(value) => {
+                let from = self.body.expressions.get(value.0).and_then(|it| it.result);
+                return match (from, expression.result) {
+                    (Some(from), Some(needed)) => {
+                        self.convert(self.place(value), from, needed, span)
+                    }
+                    _ => Ok(self.place(value)),
+                };
+            }
             ExpressionKind::Assign(index, value) => {
-                let (to, from) = (self.variable(index), self.place(value));
-                if !matches!(self.use_of(id), Use::Nothing) || !self.redirect(from, to) {
-                    self.add(Instruction::Move { to, from }, span);
-                }
-                return Ok(from);
+                return self.set(id, self.variable(index), self.place(value), span);
             }
             ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),
             ExpressionKind::Unary(operator, value) => {
@@ -236,6 +245,9 @@ impl Compiler<'_> {
                 self.release(from);
                 let to = self.take()?;
                 let instruction = match operator {
+                    UnaryOperator::Negate if self.is_double(value) => {
+                        Instruction::NegDouble { to, from }
+                    }
                     UnaryOperator::Negate => Instruction::NegInt { to, from },
                     UnaryOperator::BitNot => Instruction::NotInt { to, from },
                     UnaryOperator::LogicalNot | UnaryOperator::Plus => {
@@ -243,6 +255,12 @@ impl Compiler<'_> {
                     }
                 };
                 (to, instruction)
+            }
+            ExpressionKind::Binary(operator, left, right) if self.is_double(left) => {
+                let (left, right) = self.operands(left, right);
+                let to = self.take()?;
+                self.add_double(operator, to, left, right, span);
+                return Ok(to);
             }
             ExpressionKind::Binary(operator, left, right) => {
                 let from = self.place(left);
@@ -253,6 +271,13 @@ impl Compiler<'_> {
             }
             ExpressionKind::Change(index, operator, value) => {
                 let variable = self.variable(index);
+                if expression.result == Some(Type::Double) {
+                    let from = self.place(value);
+                    self.release(from);
+                    let result = self.take()?;
+                    self.add_double(operator, result, variable, from, span);
+                    return self.set(id, variable, result, span);
+                }
                 let right = self.right(value);
                 if matches!(self.use_of(id), Use::Nothing) {
                     self.add(calculate(operator, variable, variable, right), span);
@@ -260,9 +285,7 @@ impl Compiler<'_> {
                 }
                 let result = self.take()?;
                 self.add(calculate(operator, result, variable, right), span);
-                let (to, from) = (variable, result);
-                self.add(Instruction::Move { to, from }, span);
-                return Ok(result);
+                return self.set(id, variable, result, span);
             }
             ExpressionKind::Step(index, step) => {
                 let variable = self.variable(index);
@@ -275,10 +298,16 @@ impl Compiler<'_> {
                     self.add(Instruction::Move { to, from: variable }, span);
                     to
                 };
-                let instruction = Instruction::AddConstantInt {
-                    to: variable,
-                    from: variable,
-                    value: if step.adds { 1 } else { -1 },
+                let (to, from, value) = (variable, variable, if step.adds { 1 } else { -1 });
+                let instruction = if expression.result == Some(Type::Double) {
+                    let right = self.take()?;
+                    let one = self.load_double(right, value.into());
+                    self.add(one, span);
+                    self.release(right);
+                    let left = from;
+                    Instruction::AddDouble { to, left, right }
+                } else {
+                    Instruction::AddConstantInt { to, from, value }
                 };
                 self.add(instruction, span);
                 return Ok(place);
@@ -291,6 +320,109 @@ impl Compiler<'_> {
         };
         self.add(instruction, span);
         Ok(to)
+    }
+
+    /// Removes the last instruction if it turns the truth of a value around, and
+    /// tells whether it did.
+    fn drop_opposite(&mut self, value: Register) -> bool {
+        let opposite = Instruction::IsZero {
+            to: value,
+            from: value,
+        };
+        let is_opposite = self.code.instructions.last() == Some(&opposite)
+            && !self.labels.leads_to(self.code.instructions.len());
+        if is_opposite {
+            self.code.instructions.pop();
+            self.code.spans.pop();
+        }
+        is_opposite
+    }
+
+    /// Sets a variable to a value, which is also the value of expression `id`.
+    fn set(
+        &mut self,
+        id: ExpressionId,
+        to: Register,
+        from: Register,
+        span: Span,
+    ) -> Compiled<Register> {
+        if !matches!(self.use_of(id), Use::Nothing) || !self.redirect(from, to) {
+            self.add(Instruction::Move { to, from }, span);
+        }
+        Ok(from)
+    }
+
+    /// Gives a value another type.
+    fn convert(
+        &mut self,
+        from: Register,
+        old: Type,
+        needed: Type,
+        span: Span,
+    ) -> Compiled<Register> {
+        let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
+            (Type::Int, Type::Bool) => |to, from| Instruction::IsNotZero { to, from },
+            (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },
+            (Type::Double, Type::Int) => |to, from| Instruction::DoubleToInt { to, from },
+            (Type::Int | Type::Bool, Type::Double) => {
+                |to, from| Instruction::IntToDouble { to, from }
+            }
+            // The same bits
+            _ => return Ok(from),
+        };
+        self.release(from);
+        let to = self.take()?;
+        self.add(instruction(to, from), span);
+        Ok(to)
+    }
+
+    fn load_double(&mut self, to: Register, value: f64) -> Instruction {
+        let index = u32::try_from(self.code.doubles.len()).unwrap_or(u32::MAX);
+        self.code.doubles.push(value);
+        Instruction::LoadDouble { to, index }
+    }
+
+    fn add_double(
+        &mut self,
+        operator: BinaryOperator,
+        to: Register,
+        left: Register,
+        right: Register,
+        span: Span,
+    ) {
+        let instruction = match operator {
+            BinaryOperator::Add => Instruction::AddDouble { to, left, right },
+            BinaryOperator::Subtract => Instruction::SubDouble { to, left, right },
+            BinaryOperator::Multiply => Instruction::MulDouble { to, left, right },
+            BinaryOperator::Divide => Instruction::DivDouble { to, left, right },
+            BinaryOperator::Remainder => Instruction::RemDouble { to, left, right },
+            BinaryOperator::Power => Instruction::PowDouble { to, left, right },
+            BinaryOperator::Order => Instruction::OrderDouble { to, left, right },
+            BinaryOperator::Like => Instruction::LikeDouble { to, left, right },
+            BinaryOperator::Less | BinaryOperator::GreaterEqual => {
+                Instruction::LessDouble { to, left, right }
+            }
+            BinaryOperator::LessEqual | BinaryOperator::Greater => {
+                Instruction::LessEqualDouble { to, left, right }
+            }
+            // The check stage has refused those that need bits.
+            _ => Instruction::EqualDouble { to, left, right },
+        };
+        self.add(instruction, span);
+        // QUIRK: the opposite of another comparison, so all three hold for what
+        // is not a number, such as the square root of -1. Seen in UZDoom 5.0.4.
+        if matches!(
+            operator,
+            BinaryOperator::NotEqual | BinaryOperator::Greater | BinaryOperator::GreaterEqual
+        ) {
+            self.add(Instruction::IsZero { to, from: to }, span);
+        }
+    }
+
+    /// Whether an expression gives a `double` to the one around it.
+    fn is_double(&self, id: ExpressionId) -> bool {
+        let expression = self.body.expressions.get(id.0);
+        expression.and_then(|it| it.converted.or(it.result)) == Some(Type::Double)
     }
 
     fn call(

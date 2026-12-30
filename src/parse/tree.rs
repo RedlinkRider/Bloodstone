@@ -175,10 +175,6 @@ pub(crate) enum ExpressionKind<'text> {
         )]
         unsigned: bool,
     },
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the later stages refuse it yet")
-    )]
     Double(f64),
     /// `true` or `false`
     Truth(bool),

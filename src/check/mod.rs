@@ -3,11 +3,13 @@
 mod constant;
 pub(crate) mod tree;
 
+use crate::bytecode::type_name;
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
+use constant::Constant;
 use parsed::{BinaryOperator, Step, TypeName, UnaryOperator};
 use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
@@ -170,7 +172,7 @@ impl Checker<'_, '_> {
                 ref otherwise,
             } => {
                 let arms = arms.iter().filter_map(|arm| {
-                    let condition = self.root(arm.condition);
+                    let condition = self.condition(arm.condition);
                     let then = self.block(&arm.then);
                     Some((condition?, then))
                 });
@@ -231,7 +233,7 @@ impl Checker<'_, '_> {
 
     /// Checks a loop. What is missing has been reported.
     fn repeated(&mut self, it: &parsed::Loop<'_>) -> Option<Statement> {
-        let condition = it.condition.map(|root| self.root(root));
+        let condition = it.condition.map(|root| self.condition(root));
         let steps = it.steps.iter().filter_map(|step| self.evaluated(*step));
         let steps = steps.collect();
         self.loops.push(false);
@@ -242,7 +244,7 @@ impl Checker<'_, '_> {
             None => None,
         };
         let goes_on = match condition {
-            Some((root, when)) => self.constant(root.id).map(|value| (value != 0) == when),
+            Some((root, when)) => self.constant(root.id).map(|value| value.is_true() == when),
             None => Some(true),
         };
         if goes_on == Some(false) {
@@ -271,9 +273,9 @@ impl Checker<'_, '_> {
     fn simplified(&self, arms: Vec<(Root, Block)>, mut otherwise: Option<Block>) -> Statement {
         let mut left = Vec::new();
         for (condition, then) in arms {
-            match self.constant(condition.id) {
-                Some(0) => {}
-                Some(_) => {
+            match self.constant(condition.id).map(Constant::is_true) {
+                Some(false) => {}
+                Some(true) => {
                     otherwise = Some(then);
                     break;
                 }
@@ -305,18 +307,32 @@ impl Checker<'_, '_> {
 
     fn convert(&mut self, id: ExpressionId, needed: Type) {
         let constant = self.constant(id);
-        if let Some(expression) = self.checked.expressions.get_mut(id.0)
-            // A `bool` has the same bits as the `int` 0 or 1.
-            && (expression.result, needed) == (Some(Type::Int), Type::Bool)
+        let Some(expression) = self.checked.expressions.get_mut(id.0) else {
+            return;
+        };
+        if let Some(constant) = constant {
+            expression.kind = constant.converted(needed);
+            expression.result = Some(needed);
+        // A `bool` has the same bits as the `int` 0 or 1.
+        } else if expression.result != Some(needed)
+            && (expression.result, needed) != (Some(Type::Bool), Type::Int)
         {
-            match constant {
-                Some(value) => {
-                    expression.kind = ExpressionKind::Truth(value != 0);
-                    expression.result = Some(needed);
-                }
-                None => expression.converted = Some(needed),
-            }
+            expression.converted = Some(needed);
         }
+    }
+
+    /// Lets an expression be asked whether it is true. An `int` can be as it is.
+    fn ask(&mut self, id: ExpressionId) {
+        if self.is_double(id) {
+            self.convert(id, Type::Bool);
+        }
+    }
+
+    /// Checks an expression that is asked whether it is true.
+    fn condition(&mut self, root: parsed::Root) -> Option<Root> {
+        let root = self.root(root)?;
+        self.ask(root.id);
+        Some(root)
     }
 
     /// Checks an expression with all its parts. Gives the place that the first
@@ -351,47 +367,31 @@ impl Checker<'_, '_> {
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match self.body.meanings.get(called.0) {
                     Some(&Meaning::Function(function)) => self.call(function, arguments, span),
+                    Some(&Meaning::Cast(needed)) => self.cast(needed, arguments, span),
                     _ => Found::Neither,
                 }
+            }
+            (parsed::ExpressionKind::Double(value), _) => {
+                self.add(ExpressionKind::Double(*value), Some(Type::Double), span)
             }
             (parsed::ExpressionKind::Truth(value), _) => {
                 self.add(ExpressionKind::Truth(*value), Some(Type::Bool), span)
             }
-            (parsed::ExpressionKind::Unary(operator, value), _) => match self.value(*value) {
-                Some(value) => {
-                    let result = match operator {
-                        UnaryOperator::LogicalNot => Type::Bool,
-                        UnaryOperator::Negate | UnaryOperator::BitNot | UnaryOperator::Plus => {
-                            Type::Int
-                        }
-                    };
-                    let kind = ExpressionKind::Unary(*operator, value);
-                    self.add(kind, Some(result), span)
-                }
-                None => Found::Neither,
-            },
+            (parsed::ExpressionKind::Unary(operator, value), _) => {
+                let kind = self.unary(*operator, *value, span);
+                self.add_found(kind, span)
+            }
             (parsed::ExpressionKind::Binary(operator, left, right), _) => {
-                match self.both(*left, *right) {
-                    Some((left, right)) => {
-                        let divides =
-                            matches!(operator, BinaryOperator::Divide | BinaryOperator::Remainder);
-                        if divides
-                            && self.constant(left).is_some()
-                            && self.constant(right) == Some(0)
-                        {
-                            self.errors.report(span, "a number is divided by 0");
-                            return Found::Neither;
-                        }
-                        let result = self.result_of(*operator, left, right);
-                        let kind = ExpressionKind::Binary(*operator, left, right);
-                        self.add(kind, Some(result), span)
-                    }
-                    None => Found::Neither,
-                }
+                let parts = self.both(*left, *right);
+                let kind =
+                    parts.and_then(|(left, right)| self.binary(*operator, left, right, span));
+                self.add_found(kind, span)
             }
             (parsed::ExpressionKind::Logical(operator, left, right), _) => {
                 match self.both(*left, *right) {
                     Some((left, right)) => {
+                        self.ask(left);
+                        self.ask(right);
                         let kind = ExpressionKind::Logical(*operator, left, right);
                         self.add(kind, Some(Type::Bool), span)
                     }
@@ -403,9 +403,13 @@ impl Checker<'_, '_> {
                 let (Some(condition), Some((then, otherwise))) = (condition, values) else {
                     return Found::Neither;
                 };
-                let result = match (self.type_of(then), self.type_of(otherwise)) {
-                    (Some(Type::Bool), Some(Type::Bool)) => Type::Bool,
-                    _ => Type::Int,
+                self.ask(condition);
+                let result = if self.meet(then, otherwise) {
+                    Type::Double
+                } else if self.are_truths(then, otherwise) {
+                    Type::Bool
+                } else {
+                    Type::Int
                 };
                 let kind = ExpressionKind::Conditional(condition, then, otherwise);
                 self.add(kind, Some(result), span)
@@ -422,13 +426,9 @@ impl Checker<'_, '_> {
                 let kind = self.step(*step, *target, span);
                 self.add_found(kind, span)
             }
-            // A part of a call, or something refused already.
-            (
-                parsed::ExpressionKind::Name(_)
-                | parsed::ExpressionKind::Member(..)
-                | parsed::ExpressionKind::Double(_),
-                _,
-            ) => Found::Neither,
+            (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
+                Found::Neither
+            }
         }
     }
 
@@ -437,13 +437,7 @@ impl Checker<'_, '_> {
             return Found::Neither;
         };
         let expected = function.signature.parameters.len();
-        if arguments.len() != expected {
-            let name = quoted(function.name.text);
-            let plural = if expected == 1 { "" } else { "s" };
-            let found = arguments.len();
-            let message = format!("{name} takes {expected} argument{plural}, found {found}");
-            self.errors.report(span, message);
-        }
+        self.count(function.name.text, expected, arguments.len(), span);
         // All of them, so that each mistake is reported.
         let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
         let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
@@ -454,6 +448,115 @@ impl Checker<'_, '_> {
         }
         let result = function.signature.result;
         self.add(ExpressionKind::Call(id, values), result, span)
+    }
+
+    /// Reports a wrong number of arguments.
+    fn count(&mut self, name: &str, expected: usize, found: usize, span: Span) -> bool {
+        if found != expected {
+            let name = quoted(name);
+            let plural = if expected == 1 { "" } else { "s" };
+            let message = format!("{name} takes {expected} argument{plural}, found {found}");
+            self.errors.report(span, message);
+        }
+        found == expected
+    }
+
+    /// Checks a type that is called like a function, such as `int(1.5)`.
+    fn cast(&mut self, needed: Type, arguments: &[parsed::ExpressionId], span: Span) -> Found {
+        let is_one = self.count(type_name(Some(needed)), 1, arguments.len(), span);
+        let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
+        let (true, [Some(value)]) = (is_one, &values[..]) else {
+            return Found::Neither;
+        };
+        if self.constant(*value).is_some() {
+            self.convert(*value, needed);
+        }
+        if self.type_of(*value) == Some(needed) {
+            return Found::Value(*value);
+        }
+        self.add(ExpressionKind::Convert(*value), Some(needed), span)
+    }
+
+    fn unary(
+        &mut self,
+        operator: UnaryOperator,
+        value: parsed::ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let value = self.value(value)?;
+        let result = match operator {
+            UnaryOperator::LogicalNot => {
+                self.ask(value);
+                Type::Bool
+            }
+            UnaryOperator::BitNot if self.is_double(value) => {
+                self.errors.report(span, NO_BITS);
+                return None;
+            }
+            _ if self.is_double(value) => Type::Double,
+            _ => Type::Int,
+        };
+        Some((ExpressionKind::Unary(operator, value), result))
+    }
+
+    fn binary(
+        &mut self,
+        operator: BinaryOperator,
+        left: ExpressionId,
+        right: ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let are_truths = self.are_truths(left, right);
+        let is_double = self.is_double(left) || self.is_double(right);
+        let divides = matches!(operator, BinaryOperator::Divide | BinaryOperator::Remainder);
+        let is_0 = |it: Option<Constant>| it.is_some_and(|it| !it.is_true());
+        let problem = if is_double && needs_bits(operator) {
+            NO_BITS
+        } else if operator == BinaryOperator::Like && !is_double {
+            "`~==` needs a `double`; whole numbers have `==`"
+        } else if divides && self.constant(left).is_some() && is_0(self.constant(right)) {
+            "a number is divided by 0"
+        } else {
+            self.meet(left, right);
+            let result = match operator {
+                BinaryOperator::Equal
+                | BinaryOperator::NotEqual
+                | BinaryOperator::Like
+                | BinaryOperator::Less
+                | BinaryOperator::LessEqual
+                | BinaryOperator::Greater
+                | BinaryOperator::GreaterEqual => Type::Bool,
+                BinaryOperator::BitAnd | BinaryOperator::BitOr | BinaryOperator::BitXor
+                    if are_truths =>
+                {
+                    Type::Bool
+                }
+                BinaryOperator::Order => Type::Int,
+                _ if is_double => Type::Double,
+                _ => Type::Int,
+            };
+            return Some((ExpressionKind::Binary(operator, left, right), result));
+        };
+        self.errors.report(span, problem);
+        None
+    }
+
+    /// Makes both values a `double` if one of them is, and tells whether.
+    fn meet(&mut self, left: ExpressionId, right: ExpressionId) -> bool {
+        let is_double = self.is_double(left) || self.is_double(right);
+        if is_double {
+            self.convert(left, Type::Double);
+            self.convert(right, Type::Double);
+        }
+        is_double
+    }
+
+    fn is_double(&self, id: ExpressionId) -> bool {
+        self.type_of(id) == Some(Type::Double)
+    }
+
+    fn are_truths(&self, left: ExpressionId, right: ExpressionId) -> bool {
+        [left, right].map(|it| self.type_of(it)) == [Some(Type::Bool); 2]
     }
 
     fn assign(
@@ -478,6 +581,26 @@ impl Checker<'_, '_> {
         let value = self.value(value);
         let (local, result) = self.target(target)?;
         let value = value?;
+        if result == Type::Int
+            && self.is_double(value)
+            && let Found::Value(old) = self.found(target)
+        {
+            // The variable is read and converted before the value is evaluated,
+            // as in `i = i + 1.5`.
+            let (sum, _) = self.binary(operator, old, value, span)?;
+            let Found::Value(sum) = self.add(sum, Some(Type::Double), span) else {
+                return None;
+            };
+            self.convert(sum, result);
+            return Some((ExpressionKind::Assign(local, sum), result));
+        }
+        if result == Type::Double {
+            if needs_bits(operator) {
+                self.errors.report(span, NO_BITS);
+                return None;
+            }
+            self.convert(value, result);
+        }
         // Only what gives a `bool` again.
         if result == Type::Bool
             && (self.type_of(value) != Some(Type::Bool)
@@ -547,30 +670,10 @@ impl Checker<'_, '_> {
         }
     }
 
-    fn result_of(&self, operator: BinaryOperator, left: ExpressionId, right: ExpressionId) -> Type {
-        match operator {
-            BinaryOperator::Equal
-            | BinaryOperator::NotEqual
-            | BinaryOperator::Less
-            | BinaryOperator::LessEqual
-            | BinaryOperator::Greater
-            | BinaryOperator::GreaterEqual => Type::Bool,
-            BinaryOperator::BitAnd | BinaryOperator::BitOr | BinaryOperator::BitXor
-                if [left, right].map(|it| self.type_of(it)) == [Some(Type::Bool); 2] =>
-            {
-                Type::Bool
-            }
-            _ => Type::Int,
-        }
-    }
-
     fn add(&mut self, mut kind: ExpressionKind, result: Option<Type>, span: Span) -> Found {
         if let Some((value, first)) = self.calculated(&kind) {
             self.checked.expressions.truncate(first.0);
-            kind = match result {
-                Some(Type::Bool) => ExpressionKind::Truth(value != 0),
-                _ => ExpressionKind::Integer(value),
-            };
+            kind = value.converted(result.unwrap_or(Type::Int));
         }
         let id = ExpressionId(self.checked.expressions.len());
         self.checked.expressions.push(Expression {
@@ -618,6 +721,20 @@ impl Checker<'_, '_> {
     fn found(&self, id: parsed::ExpressionId) -> Found {
         self.found.get(id.0).copied().unwrap_or(Found::Neither)
     }
+}
+
+const NO_BITS: &str = "this operator needs an `int`, not a `double`";
+
+const fn needs_bits(operator: BinaryOperator) -> bool {
+    matches!(
+        operator,
+        BinaryOperator::ShiftLeft
+            | BinaryOperator::ShiftRight
+            | BinaryOperator::ShiftRightUnsigned
+            | BinaryOperator::BitAnd
+            | BinaryOperator::BitOr
+            | BinaryOperator::BitXor
+    )
 }
 
 #[cfg(test)]

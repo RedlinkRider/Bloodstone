@@ -35,7 +35,7 @@ None recorded.
 
 Ideas outside the current work. An entry here is not a promise.
 
-- [ ] Calls whose types are known only while running, for a game's console and for the `run` command. That command now tries the possible types itself, and knows only `int` and `void`, so it cannot call a function that takes or gives a `bool`.
+- [ ] Calls whose types are known only while running, for a game's console and for the `run` command. That command now tries the possible types itself, and knows only `int` and `void`, so it cannot call a function that takes or gives a `bool` or `double`.
 - [ ] Stand-ins for `native` functions in the `run` command, which show each call. Scripts that declare any do not run there now.
 - [ ] Running each package under the rules of its own ZScript version. Bloodstone would read the `version` line, or let the host choose, and then behave as UZDoom does for that version. Until then all scripts follow the newest rules. The known differences are listed under "Scopes and versions" above.
 - [ ] Warnings beside the errors, with an option in the command-line tool to show them all: code that never runs, or what UZDoom only warns about.

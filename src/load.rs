@@ -28,7 +28,7 @@ impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
     /// For now they can contain classes with `static` functions that take and
-    /// give `int` and `bool`, have variables, calculate, compare, decide
+    /// give `int`, `double` and `bool`, have variables, calculate, compare, decide
     /// with `if`, repeat with loops and call each other. Anything else is an
     /// error that says so.
     ///

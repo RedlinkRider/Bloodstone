@@ -196,6 +196,26 @@ fn a_variable_is_changed_in_its_register() {
 }
 
 #[test]
+fn an_int_is_converted_once_and_a_constant_while_loading() {
+    let expected = [
+        "to.dbl r2 = int r0",
+        "load.dbl r3 = 2.0",
+        "mul.dbl r2 = r2 * r3",
+        "to.dbl r3 = int r0",
+        "add.dbl r3 = r3 + r2",
+        "to.int r0 = double r3",
+        "load.dbl r3 = 1.0",
+        "add.dbl r2 = r2 + r3",
+        "less.dbl r3 = r2 <= r2",
+        "jump 11 if r3",
+        "load.int r0 = 1",
+        "return r0",
+    ];
+    let body = "double c = a * 2.0; a += c; c++; if (c > c) a = 1; return a;";
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
 fn constants_are_calculated_while_loading() {
     let expected = ["add.int r2 = r0 + 7", "return r2"];
     assert_eq!(instructions("return a + (1 + 2 * 3);"), expected);
@@ -203,6 +223,7 @@ fn constants_are_calculated_while_loading() {
     let expected = ["load.int r2 = 1", "return r2"];
     assert_eq!(instructions("return -G(a, Zero()) || !0;"), expected);
     assert_eq!(instructions("return (a += Zero()) || !0;"), expected);
+    assert_eq!(instructions("return double(-Zero()) || !0;"), expected);
 }
 
 #[test]

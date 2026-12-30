@@ -108,15 +108,19 @@ pub(crate) struct Expression {
     pub(crate) span: Span,
 }
 
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub(crate) enum ExpressionKind {
     Truth(bool),
     Integer(i32),
+    Double(f64),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
+    /// Gives a value another type, as a script asked for.
+    Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
+    /// Both parts have the same type, or are `int` and `bool`.
     Binary(BinaryOperator, ExpressionId, ExpressionId),
     Logical(LogicalOperator, ExpressionId, ExpressionId),
     /// The condition and both values.
@@ -124,6 +128,7 @@ pub(crate) enum ExpressionKind {
     /// Sets a variable, and has the value that it was set to.
     Assign(usize, ExpressionId),
     /// Calculates with a variable and sets it to the result, which is the value.
+    /// The other part is a `double` exactly if the variable is.
     Change(usize, BinaryOperator, ExpressionId),
     /// Adds 1 to a variable or subtracts it.
     Step(usize, Step),

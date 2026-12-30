@@ -59,6 +59,8 @@ pub(crate) enum Meaning {
     Local(usize),
     /// The function that a call names. It is not a value.
     Function(FunctionId),
+    /// The type before a value in brackets that is converted to it.
+    Cast(Type),
     /// The class before the name of a function. It is not a value.
     Class(ClassId),
     /// Nothing, which has been reported.
@@ -201,15 +203,6 @@ impl TypeName {
 
 fn signature(function: &tree::Function<'_>, errors: &mut Errors) -> Signature {
     let mut parameters = Vec::new();
-    let mut refuse = |type_name, span| {
-        if type_name == TypeName::Double {
-            errors.report(span, "the type `double` is not supported yet");
-        }
-    };
-    refuse(function.result, function.name.span);
-    for parameter in &function.parameters {
-        refuse(parameter.type_name, parameter.name.span);
-    }
     for parameter in &function.parameters {
         match parameter.type_name.value() {
             Some(value) => parameters.push(value),

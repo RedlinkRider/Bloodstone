@@ -99,6 +99,27 @@ fn a_bool_is_a_bool_for_the_host() {
     assert_eq!(session.call(&truth, (true,), &mut game), Ok(2));
 }
 
+#[test]
+fn a_double_is_an_f64_for_the_host() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static double Half(double a); \
+         static double F(double a, int b) { return Half(a) + Half(b); } }",
+    )])
+    .unwrap();
+    let function = program.function::<(f64, i32), f64>("T", "F").unwrap();
+    assert!(program.function::<(i32, f64), f64>("T", "F").is_err());
+    let mut natives = Natives::new();
+    natives.add("T", "Half", |_: &mut Call<Game>, a: f64| Ok(a / 2.0));
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game::default();
+
+    let result = session.call(&function, (0.5, -3), &mut game);
+    assert_eq!(result, Ok(-1.25));
+    let result = session.call(&function, (f64::INFINITY, 1), &mut game);
+    assert_eq!(result, Ok(f64::INFINITY));
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the most that a native function can have"
