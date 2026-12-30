@@ -24,8 +24,6 @@ There is no just-in-time compiler, and as of now, none is planned.
 
 ## Getting started
 
-Bloodstone cannot be used in a program yet, and it is not on crates.io. You can build it and follow its development.
-
 Prerequisite: Rust 1.100+
 
 From the repository root, run `cargo build`.
@@ -36,17 +34,7 @@ Run the executable’s help:
 cargo run -- --help
 ```
 
-Everything after `--` goes to Bloodstone. It can only show its help and version so far; commands that check and run scripts will follow. The scripts in [samples](samples/) are there to try them on.
-
-### Check your changes
-
-```sh
-cargo install --locked cargo-deny
-cargo deny fetch
-cargo xtask check
-```
-
-The first two commands are needed only once.
+Bloodstone hosts a command-line interface for manual use.
 
 ## Contributing
 
@@ -63,9 +51,9 @@ Before opening a pull request, read the [engineering standards](dev-docs/enginee
 
 **Christoph Oelckers** — much of the original ZScript compiler.
 
-**Maintainers and contributors of GZDoom and [UZDoom](https://github.com/UZDoom/UZDoom)** — developing ZScript since 2017. UZDoom's source code is the reference for how scripts behave.
+**Maintainers and contributors of GZDoom and [UZDoom](https://github.com/UZDoom/UZDoom)** — developing ZScript since 2017. 
 
-**Jessica Russell (Gutawer)** — [zscript_parser](https://github.com/UZDoom/zscript_parser), the ZScript parser in Rust that Bloodstone's own parser builds on. See the [third-party notices](dev-docs/third-party-notices.md).
+**Jessica Russell (Gutawer)** — [zscript_parser](https://github.com/UZDoom/zscript_parser), the ZScript parser in Rust that Bloodstone's own parser builds on.
 
 ### Use of AI tools
 
@@ -78,5 +66,7 @@ Bloodstone does not need any artwork; none ever appearing in this repository is 
 ## License
 
 Bloodstone is licensed under the [GNU General Public License, version 3 or later](LICENSE) (`GPL-3.0-or-later`). If you distribute a program that includes it, the whole program must be under compatible terms.
+
+For code and data from other projects, see [third-party notices](dev-docs/third-party-notices.md).
 
 Bloodstone copies no code from UZDoom, and is not affiliated with or endorsed by its developers.
