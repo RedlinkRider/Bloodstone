@@ -421,6 +421,7 @@ Scripts are untrusted, so Bloodstone refuses extremes that would endanger the ho
 
 * Expressions may be nested 256 levels deep. UZDoom read 3,000. Long sums have no limit.
 * A script file may have 16 MiB.
+* A class can have at most 128 classes above it, `Object` included. UZDoom accepted 2,000.
 * Calls may leave out a million arguments with a default value, in all scripts together. UZDoom ran a script with 1,050,000. Its own scripts have fewer than 19,000 calls.
 * The host limits [instructions, nested calls and memory](architecture.md#security) while running.
 

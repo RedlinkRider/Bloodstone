@@ -1,6 +1,7 @@
 //! The second stage: what each name refers to.
 
 mod body;
+mod class;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -12,6 +13,7 @@ use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, FunctionId, Signature, Type};
 use body::{resolve_body, resolve_values};
+use class::{Class, Member};
 
 /// All classes, functions and constants, in the order of the packages and their text.
 #[derive(Debug, Default)]
@@ -49,15 +51,6 @@ pub(crate) struct Index {
     constants: BTreeMap<(NameId, usize), ConstantId>,
     /// The same for enumerations.
     enumerations: BTreeSet<(NameId, usize)>,
-}
-
-#[derive(Debug)]
-struct Class {
-    name: Arc<str>,
-    functions: BTreeMap<NameId, FunctionId>,
-    constants: BTreeMap<NameId, ConstantId>,
-    enumerations: BTreeSet<NameId>,
-    package: usize,
 }
 
 #[derive(Debug)]
@@ -117,21 +110,43 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     // comes later.
     let mut bodies = Vec::new();
     let mut values = Vec::new();
+    // The types of members need all classes, and those of functions also the
+    // enumerations.
+    let mut packages = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
-        // Functions need the enumerations for their types.
         for name in &tree.enumerations {
             let id = resolved.index.names.add(name.text);
             if !resolved.index.enumerations.insert((id, package)) {
                 already_exists("name", *name, errors);
             }
         }
-        for class in tree.classes {
-            resolved.declare_class(class, package, &mut bodies, errors);
+        let classes = tree.classes.into_iter().filter_map(|class| {
+            let id = resolved.index.declare_class(&class, package, errors)?;
+            Some((id, class))
+        });
+        packages.push((classes.collect::<Vec<_>>(), tree.constants));
+        values.push(tree.values);
+    }
+    let classes = packages.iter().flat_map(|(classes, _)| classes);
+    resolved.index.link_parents(classes.clone(), errors);
+    for (id, class) in classes {
+        for name in &class.enumerations {
+            let member = Member::Enumeration;
+            resolved.index.add_member(*id, *name, member, errors);
         }
-        for constant in tree.constants {
+    }
+    let mut fields = Vec::new();
+    for (package, (classes, constants)) in packages.into_iter().enumerate() {
+        for (id, class) in classes {
+            fields.extend(class.fields.iter().map(|it| (id, it.name)));
+            resolved.declare_members(id, class, package, &mut bodies, errors);
+        }
+        for constant in constants {
             resolved.declare_constant(constant, package, errors);
         }
-        values.push(tree.values);
+    }
+    for (class, name) in fields {
+        resolved.index.check_field(class, name, errors);
     }
     let mut names = std::mem::take(&mut resolved.index.names);
     resolved.values = resolve_values(values, &resolved, &mut names, errors);
@@ -146,26 +161,33 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     resolved
 }
 
+fn unsupported(modifier: Modifier) -> String {
+    format!("`{}` is not supported yet", modifier.word())
+}
+
 /// Reports what can be read but not understood yet.
 fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
-    if let Some(parent) = class.parent {
-        errors.report(parent.span, "a parent class is not supported yet");
+    for &(modifier, span) in class.fields.iter().flat_map(|it| &it.modifiers.0) {
+        match modifier {
+            Modifier::Native | Modifier::Private | Modifier::Protected => {
+                errors.report(span, unsupported(modifier));
+            }
+            _ => {
+                let word = modifier.word();
+                let message = format!("a variable of a class cannot be `{word}`");
+                errors.report(span, message);
+            }
+        }
     }
-    for field in &class.fields {
-        let message = "a variable in a class is not supported yet";
-        errors.report(field.name.span, message);
-    }
-    let mut modifiers = class.modifiers.0.clone();
     for function in &class.functions {
-        modifiers.extend(&function.modifiers.0);
+        for &(modifier, span) in &function.modifiers.0 {
+            if !matches!(modifier, Modifier::Static | Modifier::Native) {
+                errors.report(span, unsupported(modifier));
+            }
+        }
         if !function.modifiers.has(Modifier::Static) {
             let message = "a function without `static` is not supported yet";
             errors.report(function.name.span, message);
-        }
-    }
-    for (modifier, span) in modifiers {
-        if !matches!(modifier, Modifier::Static | Modifier::Native) {
-            errors.report(span, format!("`{}` is not supported yet", modifier.word()));
         }
     }
 }
@@ -180,61 +202,22 @@ struct Unresolved<'text> {
 }
 
 impl<'text> Resolved<'text> {
-    /// Adds a class and its functions, and one entry in `bodies` for each of
-    /// them.
-    fn declare_class(
+    /// Adds the members of a class, and one entry in `bodies` for each of its
+    /// functions.
+    fn declare_members(
         &mut self,
+        id: ClassId,
         class: tree::Class<'text>,
         package: usize,
         bodies: &mut Vec<Option<Unresolved<'text>>>,
         errors: &mut Errors,
     ) {
-        let id = ClassId(self.index.classes.len());
-        let name = class.name;
-        match self.index.class_ids.entry(self.index.names.add(name.text)) {
-            Entry::Vacant(entry) => {
-                entry.insert(id);
-            }
-            Entry::Occupied(_) => return already_exists("class", name, errors),
-        }
-        if self
-            .index
-            .enumerations
-            .contains(&(self.index.names.add(name.text), package))
-        {
-            already_exists("name", name, errors);
-        }
         refuse_unsupported(&class, errors);
-        self.index.classes.push(Class {
-            name: name.text.into(),
-            functions: BTreeMap::new(),
-            constants: BTreeMap::new(),
-            enumerations: BTreeSet::new(),
-            package,
-        });
-        for name in class.enumerations {
-            let id = self.index.names.add(name.text);
-            let class = self.index.classes.last_mut();
-            if class.is_some_and(|it| !it.enumerations.insert(id)) {
-                already_exists("name", name, errors);
-            }
-        }
-        let mut functions = BTreeMap::new();
         for function in class.functions {
             let name = function.name;
-            match functions.entry(self.index.names.add(name.text)) {
-                Entry::Vacant(entry) => {
-                    entry.insert(FunctionId::new(self.functions.len()));
-                }
-                Entry::Occupied(_) => {
-                    already_exists("function", name, errors);
-                    continue;
-                }
-            }
-            let class = Some(id);
-            let name_id = self.index.names.add(name.text);
-            if self.index.is_enumeration(class, name_id) {
-                already_exists("name", name, errors);
+            let member = Member::Function(FunctionId::new(self.functions.len()));
+            if !self.index.add_member(id, name, member, errors) {
+                continue;
             }
             self.functions.push(Function {
                 name,
@@ -263,32 +246,22 @@ impl<'text> Resolved<'text> {
                 tree,
             }));
         }
-        let mut constants = BTreeMap::new();
         for constant in class.constants {
-            let name = self.index.names.add(constant.name.text);
-            let place = constants.entry(name);
-            match place {
-                Entry::Vacant(entry)
-                    if !functions.contains_key(&name)
-                        && !self.index.is_enumeration(Some(id), name) =>
-                {
-                    entry.insert(ConstantId(self.constants.len()));
-                }
-                _ => {
-                    already_exists("name", constant.name, errors);
-                    continue;
-                }
+            let member = Member::Constant(ConstantId(self.constants.len()));
+            if self.index.add_member(id, constant.name, member, errors) {
+                self.constants.push(Constant {
+                    name: constant.name,
+                    package,
+                    class: Some(id),
+                    value: constant.value,
+                    is_enumerator: constant.is_enumerator,
+                });
             }
-            self.constants.push(Constant {
-                name: constant.name,
-                package,
-                class: Some(id),
-                value: constant.value,
-                is_enumerator: constant.is_enumerator,
-            });
         }
-        if let Some(class) = self.index.classes.last_mut() {
-            (class.functions, class.constants) = (functions, constants);
+        for field in class.fields {
+            self.index.add_member(id, field.name, Member::Field, errors);
+            let (index, class) = (&self.index, Some(id));
+            index.type_named(field.type_name, &index.names, class, package, errors);
         }
     }
 
@@ -336,17 +309,12 @@ impl Index {
         self.class_ids.get(&name).copied()
     }
 
+    /// A function of a class or of its parents.
     pub(crate) fn find_function(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        self.function(class, self.names.find(name)?)
-    }
-
-    fn function(&self, class: ClassId, name: NameId) -> Option<FunctionId> {
-        self.classes.get(class.0)?.functions.get(&name).copied()
-    }
-
-    /// A constant of a class.
-    fn class_constant(&self, class: ClassId, name: NameId) -> Option<ConstantId> {
-        self.classes.get(class.0)?.constants.get(&name).copied()
+        match self.member(class, self.names.find(name)?)? {
+            Member::Function(function) => Some(function),
+            _ => None,
+        }
     }
 
     /// A constant outside of the classes that a package can use, but not the
@@ -364,16 +332,11 @@ impl Index {
 }
 
 impl Index {
-    /// Whether a class has an enumeration of that name.
-    fn is_enumeration(&self, class: Option<ClassId>, name: NameId) -> bool {
-        let class = class.and_then(|it| self.classes.get(it.0));
-        class.is_some_and(|it| it.enumerations.contains(&name))
-    }
-
     /// Whether a name means an enumeration in a class, or outside of all.
     fn is_type(&self, class: Option<ClassId>, package: usize, name: NameId) -> bool {
         let mut visible = self.enumerations.range((name, 0)..=(name, package));
-        self.is_enumeration(class, name) || visible.next().is_some()
+        let member = class.and_then(|it| self.member(it, name));
+        member == Some(Member::Enumeration) || visible.next().is_some()
     }
 
     /// The type that a name means in a class. `void` has none, and neither has

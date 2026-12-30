@@ -1,0 +1,217 @@
+//! Classes, their parents and the names in them.
+
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+use std::iter::successors;
+use std::sync::Arc;
+
+use super::{ConstantId, Index, already_exists};
+use crate::error::{Errors, quoted};
+use crate::names::NameId;
+use crate::parse::tree::{self, Modifier, Name};
+use crate::types::{ClassId, FunctionId};
+
+/// How many classes a class can have above it. A name is searched in all of
+/// them, so without a limit a script could keep the search busy for hours.
+const MAX_PARENTS: usize = 128;
+
+/// The class that every class without a parent has as its parent.
+const ROOT: &str = "Object";
+
+#[derive(Debug)]
+pub(super) struct Class {
+    pub(super) name: Arc<str>,
+    pub(super) package: usize,
+    /// Missing only for the class above all others.
+    parent: Option<ClassId>,
+    /// Whether it cannot be a parent.
+    is_final: bool,
+    members: BTreeMap<NameId, Member>,
+}
+
+/// What a name means in a class.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Member {
+    Function(FunctionId),
+    /// Also one of the names in an enumeration.
+    Constant(ConstantId),
+    /// The name of an enumeration, which is a type.
+    Enumeration,
+    /// A variable of each object.
+    Field,
+}
+
+impl Index {
+    /// Adds a class without its parent and members.
+    pub(super) fn declare_class(
+        &mut self,
+        class: &tree::Class<'_>,
+        package: usize,
+        errors: &mut Errors,
+    ) -> Option<ClassId> {
+        let id = ClassId(self.classes.len());
+        let name = self.names.add(class.name.text);
+        match self.class_ids.entry(name) {
+            Entry::Vacant(entry) => {
+                entry.insert(id);
+            }
+            Entry::Occupied(_) => {
+                already_exists("class", class.name, errors);
+                return None;
+            }
+        }
+        if self.enumerations.contains(&(name, package)) {
+            already_exists("name", class.name, errors);
+        }
+        self.classes.push(Class {
+            name: class.name.text.into(),
+            package,
+            parent: None,
+            is_final: class.modifiers.has(Modifier::Final),
+            members: BTreeMap::new(),
+        });
+        Some(id)
+    }
+
+    /// Finds the parents of all classes. Afterwards no row of parents is too
+    /// long or leads back to its start.
+    pub(super) fn link_parents<'a, 'text: 'a>(
+        &mut self,
+        declared: impl Iterator<Item = &'a (ClassId, tree::Class<'text>)> + Clone,
+        errors: &mut Errors,
+    ) {
+        let root = self.find_class(ROOT);
+        let mut parents = vec![None; self.classes.len()];
+        for (id, class) in declared.clone() {
+            let parent = match class.parent {
+                None => root.filter(|it| it != id),
+                Some(name) => self.parent_named(name, errors),
+            };
+            if let Some(place) = parents.get_mut(id.0) {
+                *place = parent;
+            }
+        }
+        // How many parents each class has, once that is known.
+        let mut depths: Vec<Option<usize>> = vec![None; parents.len()];
+        for (start, class) in declared {
+            let mut row = vec![*start];
+            // One more than the longest row that is allowed.
+            while let Some(last) = row.last()
+                && row.len() <= MAX_PARENTS + 1
+                && depths.get(last.0).copied().flatten().is_none()
+                && let Some(parent) = parents.get(last.0).copied().flatten()
+            {
+                row.push(parent);
+            }
+            let last = row.pop();
+            let known = last.and_then(|it| depths.get(it.0).copied().flatten());
+            let depth = known.unwrap_or(0) + row.len();
+            if depth > MAX_PARENTS {
+                let message = if row.iter().skip(1).any(|it| it == start) {
+                    "this class is its own parent".to_owned()
+                } else if last.is_some_and(|it| row.contains(&it)) {
+                    // Only classes above it are, which get the error.
+                    continue;
+                } else {
+                    format!("a class can have at most {MAX_PARENTS} classes above it")
+                };
+                errors.report(class.name.span, message);
+                // This opens the circle, and spares the classes below it the error.
+                if let Some(place) = parents.get_mut(start.0) {
+                    *place = None;
+                }
+                continue;
+            }
+            for (above, id) in row.iter().enumerate() {
+                if let Some(place) = depths.get_mut(id.0) {
+                    *place = Some(depth - above);
+                }
+            }
+        }
+        for (class, parent) in self.classes.iter_mut().zip(parents) {
+            class.parent = parent;
+        }
+    }
+
+    fn parent_named(&self, name: Name<'_>, errors: &mut Errors) -> Option<ClassId> {
+        let id = self.find_class(name.text);
+        let text = quoted(name.text);
+        match id.and_then(|it| self.classes.get(it.0)) {
+            None => errors.report(name.span, format!("unknown class {text}")),
+            Some(class) if class.is_final => {
+                let message = format!("the class {text} is `final`, so it cannot be a parent");
+                errors.report(name.span, message);
+            }
+            Some(_) => {}
+        }
+        id
+    }
+
+    /// Adds a name to a class, or reports that the class has it already.
+    pub(super) fn add_member(
+        &mut self,
+        class: ClassId,
+        name: Name<'_>,
+        member: Member,
+        errors: &mut Errors,
+    ) -> bool {
+        let id = self.names.add(name.text);
+        let Some(class) = self.classes.get_mut(class.0) else {
+            return false;
+        };
+        match class.members.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(member);
+                true
+            }
+            Entry::Occupied(entry) => {
+                let are_functions = matches!(
+                    (entry.get(), member),
+                    (Member::Function(_), Member::Function(_))
+                );
+                let what = if are_functions { "function" } else { "name" };
+                already_exists(what, name, errors);
+                false
+            }
+        }
+    }
+
+    /// Reports a field whose name a parent uses already. Only the name of a
+    /// function can be used again, as in UZDoom 5.0.4.
+    pub(super) fn check_field(&self, class: ClassId, name: Name<'_>, errors: &mut Errors) {
+        let parent = self.classes.get(class.0).and_then(|it| it.parent);
+        let id = self.names.find(name.text);
+        let member = parent
+            .zip(id)
+            .and_then(|(class, id)| self.member(class, id));
+        if member.is_some_and(|it| !matches!(it, Member::Function(_))) {
+            let name_text = quoted(name.text);
+            let message = format!("a parent of this class has the name {name_text} already");
+            errors.report(name.span, message);
+        }
+    }
+
+    /// A class, its parent, and so on up to the first.
+    fn lineage(&self, class: ClassId) -> impl Iterator<Item = &Class> {
+        let get = |it: ClassId| self.classes.get(it.0);
+        successors(get(class), move |it| get(it.parent?))
+    }
+
+    /// What a name means in a class. The nearest one that has it counts.
+    pub(super) fn member(&self, class: ClassId, name: NameId) -> Option<Member> {
+        let mut lineage = self.lineage(class);
+        lineage.find_map(|it| it.members.get(&name).copied())
+    }
+
+    /// The same, but without the constant that is `defined` there.
+    pub(super) fn member_except(
+        &self,
+        class: ClassId,
+        name: NameId,
+        defined: Option<ConstantId>,
+    ) -> Option<Member> {
+        let mut found = self.lineage(class).filter_map(|it| it.members.get(&name));
+        let defined = defined.map(Member::Constant);
+        found.find(|it| Some(**it) != defined).copied()
+    }
+}

@@ -121,6 +121,32 @@ fn many_default_values() {
     assert_eq!(error.to_string(), format!("b.zs:1: {expected}"));
 }
 
+/// Each class is the parent of the one before it, or all of them stand in a
+/// circle.
+#[test]
+fn long_rows_of_parents() {
+    let row = |count: usize, last: &str| {
+        let class = |index| format!("class C{index} : C{} {{}}\n", index + 1);
+        let row: String = (0..count).map(class).collect();
+        load(&[("row.zs", &format!("{row}class C{count} : {last} {{}}"))])
+    };
+
+    // The last has `Object` above it.
+    assert!(row(127, "Object").is_ok());
+    // Another one starts in the middle.
+    assert!(row(127, "Object {} class D : C1").is_ok());
+    let error = row(128, "Object").unwrap_err();
+    let message = "a class can have at most 128 classes above it";
+    assert_eq!(error.to_string(), format!("row.zs:1: {message}"));
+    let error = row(100_000, "Object").unwrap_err();
+    assert!(error.errors().iter().all(|it| it.message() == message));
+    assert_eq!(error.errors().len() + error.left_out(), 99_873);
+    assert!(row(100_000, "C0").is_err());
+    let error = row(100, "C0").unwrap_err();
+    let message = "this class is its own parent";
+    assert_eq!(error.to_string(), format!("row.zs:1: {message}"));
+}
+
 /// Each constant needs the next one, down to the last.
 #[test]
 fn a_long_row_of_constants() {

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use super::class::Member;
 use super::{Body, ConstantId, Index, Meaning, Resolved, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
@@ -9,7 +10,7 @@ use crate::parse::tree::{
     self, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
 };
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Type};
+use crate::types::{ClassId, Type};
 
 /// What the expression around another one makes of it.
 #[derive(Clone, Copy)]
@@ -311,17 +312,20 @@ impl<'all, 'text> Scope<'all, 'text> {
         if let Some(local) = self.locals.get(&id) {
             return Meaning::Local(local.index);
         }
-        let own = self.class.and_then(|it| self.index.class_constant(it, id));
         // QUIRK(a-constant-can-extend-an-outer-one): in its own value, its name
         // means another one, as in `const A = A + 1;`. Seen in UZDoom 5.0.4.
-        if let Some(constant) = own.filter(|it| Some(*it) != self.defined) {
+        let class = self.class;
+        let member = class.and_then(|it| self.index.member_except(it, id, self.defined));
+        if let Some(Member::Constant(constant)) = member {
             return Meaning::Constant(constant);
         }
         let name = quoted(text);
-        let message = if self.own_function(id).is_some() {
+        let message = if let Some(Member::Function(_)) = member {
             format!("{name} is a function, not a value")
         } else if let Some(constant) = self.index.global_constant(self.package, id, self.defined) {
             return Meaning::Constant(constant);
+        } else if member == Some(Member::Field) {
+            format!("{name} belongs to an object, and a `static` function has none")
         } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
         } else if self.index.is_type(self.class, self.package, id) {
@@ -340,7 +344,8 @@ impl<'all, 'text> Scope<'all, 'text> {
     // where a variable has the same name.
     fn function(&mut self, text: &str, span: Span) -> Meaning {
         let id = self.names.add(text);
-        if let Some(function) = self.own_function(id) {
+        let member = self.class.and_then(|it| self.index.member(it, id));
+        if let Some(Member::Function(function)) = member {
             return Meaning::Function(function);
         }
         if let Some(needed) = TypeName::find(text).and_then(TypeName::value) {
@@ -357,31 +362,25 @@ impl<'all, 'text> Scope<'all, 'text> {
         Meaning::Unknown
     }
 
-    /// A function of the class that the script is in.
-    fn own_function(&self, name: NameId) -> Option<FunctionId> {
-        self.index.function(self.class?, name)
-    }
-
     /// `object.name`, where only a class can be the object for now.
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
             (Some(&Meaning::Class(class)), Role::Called) => {
                 let id = self.names.add(name.text);
-                match self.index.function(class, id) {
-                    Some(function) => return Meaning::Function(function),
-                    None => format!("this class has no function {}", quoted(name.text)),
+                match self.index.member(class, id) {
+                    Some(Member::Function(function)) => return Meaning::Function(function),
+                    _ => format!("this class has no function {}", quoted(name.text)),
                 }
             }
             (Some(&Meaning::Class(class)), _) => {
                 let id = self.names.add(name.text);
-                if let Some(constant) = self.index.class_constant(class, id) {
-                    return Meaning::Constant(constant);
-                }
+                let member = self.index.member(class, id);
                 let name = quoted(name.text);
-                if self.index.function(class, id).is_some() {
-                    format!("{name} is a function, not a value")
-                } else {
-                    format!("this class has no constant {name}")
+                match member {
+                    Some(Member::Constant(constant)) => return Meaning::Constant(constant),
+                    Some(Member::Function(_)) => format!("{name} is a function, not a value"),
+                    Some(Member::Field) => format!("{name} belongs to an object, not to the class"),
+                    _ => format!("this class has no constant {name}"),
                 }
             }
             // The object has its own error, as a name that is no value.
@@ -392,19 +391,15 @@ impl<'all, 'text> Scope<'all, 'text> {
         Meaning::Unknown
     }
 
-    /// The class that an expression names. A variable, or a function or constant
-    /// of the same class, hides a class of that name, as in UZDoom 5.0.4.
+    /// The class that an expression names. A variable, or a member of the class
+    /// that the script is in, hides a class of that name, as in UZDoom 5.0.4.
     fn class_named(&mut self, id: ExpressionId) -> Option<ClassId> {
         let ExpressionKind::Name(text) = self.tree.expressions.get(id.0)?.kind else {
             return None;
         };
         let name = self.names.add(text);
-        let constant = self
-            .class
-            .and_then(|it| self.index.class_constant(it, name));
-        let is_hidden = self.locals.contains_key(&name)
-            || self.own_function(name).is_some()
-            || constant.is_some();
+        let member = self.class.and_then(|it| self.index.member(it, name));
+        let is_hidden = self.locals.contains_key(&name) || member.is_some();
         self.index.class(name).filter(|_| !is_hidden)
     }
 

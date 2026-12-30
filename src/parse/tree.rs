@@ -44,9 +44,7 @@ pub(crate) struct Class<'text> {
 #[derive(Debug)]
 pub(crate) struct Field<'text> {
     pub(crate) name: Name<'text>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
     pub(crate) type_name: TypeName<'text>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
     pub(crate) modifiers: Modifiers,
 }
 

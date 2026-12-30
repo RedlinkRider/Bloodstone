@@ -24,13 +24,18 @@ impl<'text> Package<'text> {
     }
 }
 
+/// What every script can use without declaring it. As in UZDoom, `Object` is the
+/// parent of each class that names no other.
+const BUILT_IN: Package<'_> = Package::new("built in", "class Object {}");
+
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
     /// For now they can contain classes with `static` functions that take and
     /// give `int`, `double` and `bool`, have variables, calculate, compare, decide
     /// with `if` and `switch`, repeat with loops, call each other and give several
-    /// results, constants and enumerations. Anything else is an error that says so.
+    /// results, constants and enumerations. A class can have a parent, and variables that
+    /// nothing can use yet. Anything else is an error that says so.
     ///
     /// # Errors
     ///
@@ -47,7 +52,7 @@ impl Program {
         let mut sources = Sources::default();
         let mut errors = Errors::default();
         let mut trees = Vec::new();
-        for package in packages {
+        for package in [&BUILT_IN].into_iter().chain(packages) {
             let Ok(whole) = sources.add(package.name, package.text) else {
                 let empty = sources.add(package.name, "");
                 errors.report(empty.unwrap_or_default(), "the script is too large");
