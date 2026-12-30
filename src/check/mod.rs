@@ -695,9 +695,17 @@ impl<'all, 'text> Checker<'all, 'text> {
                 let kind = self.step(*step, *target, span);
                 self.add_found(kind, span)
             }
-            (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
-                Found::Neither
-            }
+            // The rest has been refused.
+            (
+                parsed::ExpressionKind::Name(_)
+                | parsed::ExpressionKind::Member(..)
+                | parsed::ExpressionKind::Null
+                | parsed::ExpressionKind::Text(_)
+                | parsed::ExpressionKind::QuotedName(_)
+                | parsed::ExpressionKind::Super
+                | parsed::ExpressionKind::Is(..),
+                _,
+            ) => Found::Neither,
         }
     }
 

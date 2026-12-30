@@ -25,6 +25,13 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             format!("{value}{}", if *unsigned { "u" } else { "" })
         }
         ExpressionKind::Name(name) => (*name).to_owned(),
+        ExpressionKind::Null => "null".to_owned(),
+        ExpressionKind::Text(text) => format!("\"{text}\""),
+        ExpressionKind::QuotedName(name) => format!("'{name}'"),
+        ExpressionKind::Super => "super".to_owned(),
+        ExpressionKind::Is(object, class) => {
+            format!("({} is {})", shown(body, *object), shown(body, *class))
+        }
         ExpressionKind::Member(object, name) => format!("{}.{}", shown(body, *object), name.text),
         ExpressionKind::Call(function, arguments) => {
             let arguments = arguments.iter().map(|it| {
@@ -311,6 +318,18 @@ fn arguments_can_have_a_name() {
 }
 
 #[test]
+fn objects_and_their_classes() {
+    assert_eq!(
+        returned("!new(\"A\").next is 'B' == null"),
+        "return ((!new[\"A\"].next is 'B') == null)"
+    );
+    assert_eq!(
+        returned(r#"a < b is "" && SUPER.F("b\"c")"#),
+        r#"return (((a < b) is "") And super.F["b\"c"])"#
+    );
+}
+
+#[test]
 fn calls_and_members_bind_before_sums() {
     assert_eq!(
         returned("a + B.F(1, G() - 2).c"),
@@ -358,6 +377,10 @@ fn an_expression_comes_after_its_parts() {
             ExpressionKind::Integer { .. }
             | ExpressionKind::Double(_)
             | ExpressionKind::Truth(_)
+            | ExpressionKind::Null
+            | ExpressionKind::Text(_)
+            | ExpressionKind::QuotedName(_)
+            | ExpressionKind::Super
             | ExpressionKind::Name(_) => Vec::new(),
             ExpressionKind::Unary(_, value) | ExpressionKind::Step(_, value) => vec![*value],
             ExpressionKind::Change(_, target, value) => vec![*target, *value],
@@ -370,9 +393,9 @@ fn an_expression_comes_after_its_parts() {
                 let arguments = arguments.iter().map(|it| it.value.id);
                 [*function].into_iter().chain(arguments).collect()
             }
-            ExpressionKind::Binary(_, left, right) | ExpressionKind::Assign(left, right) => {
-                vec![*left, *right]
-            }
+            ExpressionKind::Binary(_, left, right)
+            | ExpressionKind::Assign(left, right)
+            | ExpressionKind::Is(left, right) => vec![*left, *right],
         };
         assert!(parts.iter().all(|part| part.0 < index));
     }

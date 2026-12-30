@@ -76,6 +76,20 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
         }
     }
 
+    /// Takes text with the quotes around it.
+    fn in_quotes(
+        &mut self,
+        length: usize,
+        kind: impl Fn(&'text str) -> TokenKind<'text>,
+    ) -> Token<'text> {
+        let (text, span) = self.take(length);
+        let inner = text.get(1..length.saturating_sub(1)).unwrap_or_default();
+        Token {
+            kind: kind(inner),
+            span,
+        }
+    }
+
     fn unsupported(&mut self, length: usize, what: &str) -> Token<'text> {
         self.unreadable(length, &format!("{what} is not supported yet"))
     }
@@ -136,7 +150,7 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
         let text = self.rest;
         if text.starts_with('"') {
             if let Some(length) = text_length(text) {
-                return self.unsupported(length, "text");
+                return self.in_quotes(length, TokenKind::Text);
             }
             // What follows may be meant as text, so more errors would mislead.
             return self.unreadable(text.len(), "this text is never closed");
@@ -145,7 +159,7 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
             && let Some(length) = name.find(['\'', '\n'])
             && name.as_bytes().get(length) == Some(&b'\'')
         {
-            return self.unsupported(length + 2, "a name in quotes");
+            return self.in_quotes(length + 2, TokenKind::QuotedName);
         }
         if text
             .get(..INCLUDE.len())

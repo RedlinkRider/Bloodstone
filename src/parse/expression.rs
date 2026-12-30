@@ -82,6 +82,7 @@ enum Infix {
     Conditional(ExpressionId),
     Logical(LogicalOperator),
     Binary(BinaryOperator, u8),
+    Is,
 }
 
 /// An operator before a value.
@@ -106,6 +107,7 @@ impl Infix {
             Self::Logical(LogicalOperator::Or) => 3,
             Self::Logical(LogicalOperator::And) => 4,
             Self::Binary(_, level) => level,
+            Self::Is => 6,
         }
     }
 }
@@ -142,6 +144,7 @@ impl<'text> Reader<'text, '_> {
                     Infix::Conditional(then) => ExpressionKind::Conditional(left, then, value),
                     Infix::Logical(operator) => ExpressionKind::Logical(operator, left, value),
                     Infix::Binary(operator, _) => ExpressionKind::Binary(operator, left, value),
+                    Infix::Is => ExpressionKind::Is(left, value),
                 };
                 start = left_start;
                 value = add(body, kind, self.span_from(start));
@@ -180,9 +183,8 @@ impl<'text> Reader<'text, '_> {
                     self.unsupported()
                 }
             }
-            Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot | Keyword::Is)) => {
-                self.unsupported()
-            }
+            Some(TokenKind::Keyword(Keyword::Is)) => Ok(Some(Infix::Is)),
+            Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot)) => self.unsupported(),
             _ => Ok(None),
         }
     }
@@ -223,6 +225,15 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Double(value)) => ExpressionKind::Double(value),
             Some(TokenKind::Keyword(Keyword::True)) => ExpressionKind::Truth(true),
             Some(TokenKind::Keyword(Keyword::False)) => ExpressionKind::Truth(false),
+            Some(TokenKind::Keyword(Keyword::Null | Keyword::NullPtr)) => ExpressionKind::Null,
+            Some(TokenKind::Keyword(Keyword::Super)) => ExpressionKind::Super,
+            Some(TokenKind::Text(text)) => {
+                if let Some(TokenKind::Text(_)) = self.peek_second() {
+                    return self.fail("text in several parts is not supported yet");
+                }
+                ExpressionKind::Text(text)
+            }
+            Some(TokenKind::QuotedName(name)) => ExpressionKind::QuotedName(name),
             Some(TokenKind::Sign(Sign::LeftRound)) => {
                 self.advance();
                 let inner = self.operators(body, depth + 1)?;
@@ -334,12 +345,6 @@ const fn can_follow_expression(sign: Sign) -> bool {
 const fn can_start_expression(word: Keyword) -> bool {
     matches!(
         word,
-        Keyword::AlignOf
-            | Keyword::Class
-            | Keyword::Function
-            | Keyword::Null
-            | Keyword::NullPtr
-            | Keyword::SizeOf
-            | Keyword::Super
+        Keyword::AlignOf | Keyword::Class | Keyword::Function | Keyword::SizeOf
     )
 }

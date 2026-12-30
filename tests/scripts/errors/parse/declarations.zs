@@ -1,4 +1,4 @@
-version "4.5" // ERROR: `version` is not supported yet // ERROR: text is not supported yet
+version "4.5" // ERROR: `version` is not supported yet
 
 struct Point // ERROR: `struct` is not supported yet
 {

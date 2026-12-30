@@ -26,6 +26,10 @@ pub(crate) enum TokenKind<'text> {
     },
     /// A number with a fraction or an exponent.
     Double(f64),
+    /// What stands between quotes, as the script writes it.
+    Text(&'text str),
+    /// The same between single quotes, which is a name.
+    QuotedName(&'text str),
     /// What is not supported yet or no part of the language. An error was
     /// reported for it.
     Unreadable,

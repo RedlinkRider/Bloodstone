@@ -246,6 +246,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             Some(&ExpressionKind::Call(called, _)) if self.is_named(called) => {
                 self.set_role(called, Role::Called);
             }
+            Some(&ExpressionKind::Is(_, class)) => self.set_role(class, Role::Settled),
             Some(&ExpressionKind::Member(object, _)) => {
                 if let Some(class) = self.class_named(object) {
                     self.set_role(object, Role::Settled);
@@ -274,6 +275,13 @@ impl<'all, 'text> Scope<'all, 'text> {
                 }
                 Meaning::Value
             }
+            (ExpressionKind::Text(_), _) => self.unsupported("text", expression.span),
+            (ExpressionKind::QuotedName(_), _) => {
+                self.unsupported("a name in quotes", expression.span)
+            }
+            (ExpressionKind::Null, _) => self.unsupported("`null`", expression.span),
+            (ExpressionKind::Super, _) => self.unsupported("`super`", expression.span),
+            (ExpressionKind::Is(..), _) => self.unsupported("`is`", expression.span),
             (
                 ExpressionKind::Integer { .. }
                 | ExpressionKind::Double(_)
@@ -289,6 +297,12 @@ impl<'all, 'text> Scope<'all, 'text> {
             ) => Meaning::Value,
         };
         self.set_meaning(id, meaning);
+    }
+
+    fn unsupported(&mut self, what: &str, span: Span) -> Meaning {
+        self.errors
+            .report(span, format!("{what} is not supported yet"));
+        Meaning::Unknown
     }
 
     /// A name that stands for a value.
@@ -312,6 +326,8 @@ impl<'all, 'text> Scope<'all, 'text> {
             format!("{name} is a class, not a value")
         } else if self.index.is_type(self.class, self.package, id) {
             format!("{name} is a type, not a value")
+        } else if text.eq_ignore_ascii_case("self") {
+            "`self` is not supported yet".to_owned()
         } else {
             format!("unknown name {name}")
         };
@@ -332,6 +348,8 @@ impl<'all, 'text> Scope<'all, 'text> {
         }
         let message = if self.index.class(id).is_some() {
             "a cast to a class is not supported yet".to_owned()
+        } else if text.eq_ignore_ascii_case("new") {
+            "`new` is not supported yet".to_owned()
         } else {
             format!("unknown function {}", quoted(text))
         };

@@ -307,7 +307,16 @@ pub(crate) enum ExpressionKind<'text> {
     Double(f64),
     /// `true` or `false`
     Truth(bool),
+    Null,
+    /// What stands between quotes, as the script writes it.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
+    Text(&'text str),
+    /// The same between single quotes, which is a name.
+    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
+    QuotedName(&'text str),
     Name(&'text str),
+    /// `super`, which is the object seen as one of its parent class.
+    Super,
     /// `object.name`
     Member(ExpressionId, Name<'text>),
     /// `function(arguments)`
@@ -324,6 +333,9 @@ pub(crate) enum ExpressionKind<'text> {
     Change(BinaryOperator, ExpressionId, ExpressionId),
     /// `++` or `--`
     Step(Step, ExpressionId),
+    /// `object is class`
+    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
+    Is(ExpressionId, ExpressionId),
 }
 
 #[derive(Clone, Copy, Debug)]

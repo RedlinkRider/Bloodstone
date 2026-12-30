@@ -48,11 +48,13 @@ impl<'text> Reader<'text, '_> {
                 }
                 TokenKind::Unreadable => {
                     self.advance();
+                    self.skip_text();
                     continue;
                 }
                 TokenKind::Identifier(word) if word.eq_ignore_ascii_case("version") => {
                     let _reported: Parsed<()> = self.unsupported();
                     self.advance();
+                    self.skip_text();
                     continue;
                 }
                 _ => self.unexpected("a class"),
@@ -63,6 +65,13 @@ impl<'text> Reader<'text, '_> {
             }
         }
         tree
+    }
+
+    /// Skips the text that belongs to something unsupported before it.
+    fn skip_text(&mut self) {
+        if let Some(TokenKind::Text(_)) = self.peek() {
+            self.advance();
+        }
     }
 
     fn class(&mut self, tree: &mut Tree<'text>) -> Parsed<()> {

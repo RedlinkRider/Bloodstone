@@ -157,12 +157,20 @@ fn fractional_numbers_are_read() {
 }
 
 #[test]
-fn unsupported_literals_are_reported_once_and_kept() {
-    for text in ["\"a\"", "\"\"", "\"a\\\"b\\\\\" c\"", "'a b'", "#Include"] {
-        let (kinds, messages) = read(text);
+fn text_is_kept_without_its_quotes() {
+    let text = TokenKind::Text;
+    assert_eq!(kinds("\"a\""), [text("a")]);
+    assert_eq!(kinds("\"\""), [text("")]);
+    assert_eq!(
+        kinds(r#""a\"b\\" c" 'a b'"#),
+        [text(r#"a\"b\\" c"#), TokenKind::QuotedName("a b")]
+    );
+}
 
-        assert_eq!(kinds, [TokenKind::Unreadable], "{text}");
-        assert_eq!(messages.len(), 1, "{text}");
-        assert!(messages[0].ends_with("not supported yet"), "{text}");
-    }
+#[test]
+fn an_included_file_is_reported_once() {
+    let (kinds, messages) = read("#Include");
+
+    assert_eq!(kinds, [TokenKind::Unreadable]);
+    assert_eq!(messages, ["`#include` is not supported yet"]);
 }
