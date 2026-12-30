@@ -258,7 +258,7 @@ pub(crate) enum ExpressionKind<'text> {
     /// `object.name`
     Member(ExpressionId, Name<'text>),
     /// `function(arguments)`
-    Call(ExpressionId, Vec<ExpressionId>),
+    Call(ExpressionId, Vec<Argument<'text>>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
     Unary(UnaryOperator, ExpressionId),
     /// Evaluates the second part only if the first one does not settle it.
@@ -271,6 +271,13 @@ pub(crate) enum ExpressionKind<'text> {
     Change(BinaryOperator, ExpressionId, ExpressionId),
     /// `++` or `--`
     Step(Step, ExpressionId),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Argument<'text> {
+    /// The parameter in `parameter: value`
+    pub(crate) name: Option<Name<'text>>,
+    pub(crate) value: Root,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

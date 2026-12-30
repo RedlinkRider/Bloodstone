@@ -3,8 +3,8 @@
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{
-    BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, LogicalOperator, Root, Step,
-    UnaryOperator,
+    Argument, BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, LogicalOperator,
+    Root, Step, UnaryOperator,
 };
 use crate::source::Span;
 
@@ -271,16 +271,25 @@ impl<'text> Reader<'text, '_> {
     }
 
     /// Reads arguments up to the closing bracket.
-    fn arguments(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<Vec<ExpressionId>> {
+    fn arguments(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<Vec<Argument<'text>>> {
         let mut arguments = Vec::new();
         if self.accept(Sign::RightRound) {
             return Ok(arguments);
         }
         loop {
-            if self.is_at(Sign::Comma) || self.is_at(Sign::RightRound) {
-                return self.fail("leaving out an argument is not supported yet");
-            }
-            arguments.push(self.operators(body, depth + 1)?);
+            let has_name = self.peek_name().is_some()
+                && self.peek_second() == Some(TokenKind::Sign(Sign::Colon));
+            let name = if has_name {
+                let name = self.name("the name of a parameter")?;
+                self.advance();
+                Some(name)
+            } else {
+                None
+            };
+            let first = ExpressionId(body.expressions.len());
+            let id = self.operators(body, depth + 1)?;
+            let value = Root { id, first };
+            arguments.push(Argument { name, value });
             if !self.accept(Sign::Comma) {
                 self.expect(Sign::RightRound, "`,` or `)`")?;
                 return Ok(arguments);

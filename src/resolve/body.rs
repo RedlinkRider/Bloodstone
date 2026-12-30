@@ -267,7 +267,11 @@ impl<'all, 'text> Scope<'all, 'text> {
             (ExpressionKind::Name(text), Role::Called) => self.function(text, expression.span),
             (ExpressionKind::Name(text), Role::Value) => self.value(text, expression.span),
             (ExpressionKind::Member(object, name), _) => self.member(*object, *name, role),
-            (ExpressionKind::Call(called, _), _) => {
+            (ExpressionKind::Call(called, arguments), _) => {
+                for name in arguments.iter().filter_map(|it| it.name) {
+                    let message = "an argument with a name is not supported yet";
+                    self.errors.report(name.span, message);
+                }
                 if !self.is_named(*called) {
                     let message = "only a function can be called";
                     self.errors.report(expression.span, message);

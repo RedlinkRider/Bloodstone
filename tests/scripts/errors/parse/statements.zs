@@ -10,8 +10,8 @@ class Statements
 	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
 	static void NoCondition() { if true; } // ERROR: expected `(` after `if`, found `true`
 	static void NoBranch(int a) { if (a) else a = 1; } // ERROR: expected a statement, found `else`
-	static int NoArgument() { return F(1,,2); } // ERROR: leaving out an argument is not supported yet
-	static int Named() { return F(a: 1); } // ERROR: expected `,` or `)`, found `:`
+	static int NoArgument() { return F(1,,2); } // ERROR: expected a value, found `,`
+	static int Named() { return F(a: ); } // ERROR: expected a value, found `)`
 	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
 	static int NoMember() { return a.1; } // ERROR: expected `;`, found `.1`
 	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`

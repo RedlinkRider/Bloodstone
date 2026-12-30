@@ -27,7 +27,11 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
         ExpressionKind::Name(name) => (*name).to_owned(),
         ExpressionKind::Member(object, name) => format!("{}.{}", shown(body, *object), name.text),
         ExpressionKind::Call(function, arguments) => {
-            let arguments: Vec<_> = arguments.iter().map(|&it| shown(body, it)).collect();
+            let arguments = arguments.iter().map(|it| {
+                let name = it.name.map(|name| format!("{}: ", name.text));
+                name.unwrap_or_default() + &shown(body, it.value.id)
+            });
+            let arguments: Vec<_> = arguments.collect();
             format!("{}[{}]", shown(body, *function), arguments.join(", "))
         }
         ExpressionKind::Double(value) => format!("{value:?}"),
@@ -251,6 +255,14 @@ fn sums_are_read_from_the_left() {
 }
 
 #[test]
+fn arguments_can_have_a_name() {
+    assert_eq!(
+        returned("F(1, b: a ? b : c, default: G(x: 2))"),
+        "return F[1, b: (a ? b : c), default: G[x: 2]]"
+    );
+}
+
+#[test]
 fn calls_and_members_bind_before_sums() {
     assert_eq!(
         returned("a + B.F(1, G() - 2).c"),
@@ -302,7 +314,8 @@ fn an_expression_comes_after_its_parts() {
             ExpressionKind::Logical(_, left, right) => vec![*left, *right],
             ExpressionKind::Member(object, _) => vec![*object],
             ExpressionKind::Call(function, arguments) => {
-                [&[*function], arguments.as_slice()].concat()
+                let arguments = arguments.iter().map(|it| it.value.id);
+                [*function].into_iter().chain(arguments).collect()
             }
             ExpressionKind::Binary(_, left, right) | ExpressionKind::Assign(left, right) => {
                 vec![*left, *right]

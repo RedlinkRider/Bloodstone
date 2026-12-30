@@ -678,7 +678,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    fn call(&mut self, id: FunctionId, arguments: &[parsed::ExpressionId], span: Span) -> Found {
+    fn call(&mut self, id: FunctionId, arguments: &[parsed::Argument<'_>], span: Span) -> Found {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
@@ -687,7 +687,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let expected = least..=parameters.len();
         self.count(function.name.text, expected, arguments.len(), span);
         // All of them, so that each mistake is reported.
-        let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
+        let values: Vec<_> = arguments.iter().map(|it| self.value(it.value.id)).collect();
         let Some(mut values) = values.into_iter().collect::<Option<Vec<_>>>() else {
             return Found::Neither;
         };
@@ -733,9 +733,9 @@ impl<'all, 'text> Checker<'all, 'text> {
     }
 
     /// Checks a type that is called like a function, such as `int(1.5)`.
-    fn cast(&mut self, needed: Type, arguments: &[parsed::ExpressionId], span: Span) -> Found {
+    fn cast(&mut self, needed: Type, arguments: &[parsed::Argument<'_>], span: Span) -> Found {
         let is_one = self.count(type_name(needed), 1..=1, arguments.len(), span);
-        let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
+        let values: Vec<_> = arguments.iter().map(|it| self.value(it.value.id)).collect();
         let (true, [Some(value)]) = (is_one, &values[..]) else {
             return Found::Neither;
         };
