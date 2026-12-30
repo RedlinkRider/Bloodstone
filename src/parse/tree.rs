@@ -9,7 +9,7 @@ pub(crate) struct Tree<'text> {
     /// Those outside of the classes.
     pub(crate) constants: Vec<Constant<'text>>,
     pub(crate) enumerations: Vec<Name<'text>>,
-    /// The values of all constants. The block is empty.
+    /// The values of all constants and parameters. The block is empty.
     pub(crate) values: Body<'text>,
 }
 
@@ -113,6 +113,8 @@ impl TypeName<'_> {
 pub(crate) struct Parameter<'text> {
     pub(crate) type_name: TypeName<'text>,
     pub(crate) name: Name<'text>,
+    /// Among the values of the package.
+    pub(crate) default: Option<Root>,
 }
 
 /// The statements of a function, and all expressions in them.

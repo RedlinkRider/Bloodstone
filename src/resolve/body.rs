@@ -75,7 +75,7 @@ pub(super) fn resolve_body<'text>(
     }
 }
 
-/// Resolves the values of the constants of all packages.
+/// Resolves the values of the constants and parameters of all packages.
 pub(super) fn resolve_values<'text>(
     values: Vec<tree::Body<'text>>,
     program: &Resolved<'text>,
@@ -83,12 +83,19 @@ pub(super) fn resolve_values<'text>(
     errors: &mut Errors,
 ) -> Vec<Body<'text>> {
     let mut constants = program.constants.iter().enumerate().peekable();
+    let mut functions = program.functions.iter().peekable();
     let values = values.into_iter().enumerate().map(|(package, tree)| {
         let mut scope = Scope::new(&tree, package, &program.index, names, errors);
         while let Some((index, constant)) = constants.next_if(|(_, it)| it.package == package) {
             scope.defined = Some(ConstantId(index));
             scope.class = constant.class;
             scope.root(constant.value);
+        }
+        scope.defined = None;
+        while let Some(function) = functions.next_if(|it| it.package == package) {
+            scope.class = Some(function.class);
+            let defaults = function.defaults.iter();
+            defaults.for_each(|value| scope.root(*value));
         }
         let (meanings, types) = (scope.meanings, scope.types);
         Body {

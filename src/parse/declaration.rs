@@ -84,7 +84,9 @@ impl<'text> Reader<'text, '_> {
                     let name = self.enumeration(&mut class.constants, &mut tree.values);
                     name.map(|it| class.enumerations.push(it))
                 }
-                _ => self.function().map(|it| class.functions.push(it)),
+                _ => self
+                    .function(&mut tree.values)
+                    .map(|it| class.functions.push(it)),
             };
             if result.is_err() {
                 self.skip_declaration(braces);
@@ -149,7 +151,8 @@ impl<'text> Reader<'text, '_> {
         Ok(enumeration)
     }
 
-    fn function(&mut self) -> Parsed<Function<'text>> {
+    /// Reads a function. The default values of its parameters go to `values`.
+    fn function(&mut self, values: &mut Body<'text>) -> Parsed<Function<'text>> {
         let (mut is_static, mut is_native) = (false, false);
         loop {
             if self.accept_keyword(Keyword::Static) {
@@ -177,7 +180,7 @@ impl<'text> Reader<'text, '_> {
             return self.fail("a variable in a class is not supported yet");
         }
         self.expect(Sign::LeftRound, "`(`")?;
-        let parameters = self.parameters()?;
+        let parameters = self.parameters(values)?;
         if let Some(TokenKind::Keyword(Keyword::Const | Keyword::Unsafe)) = self.peek() {
             return self.unsupported();
         }
@@ -200,7 +203,7 @@ impl<'text> Reader<'text, '_> {
     }
 
     /// Reads parameters up to the closing bracket.
-    fn parameters(&mut self) -> Parsed<Vec<Parameter<'text>>> {
+    fn parameters(&mut self, values: &mut Body<'text>) -> Parsed<Vec<Parameter<'text>>> {
         let mut parameters = Vec::new();
         if self.accept(Sign::RightRound) {
             return Ok(parameters);
@@ -224,10 +227,16 @@ impl<'text> Reader<'text, '_> {
                 return self.unsupported();
             }
             let name = self.name("the name of the parameter")?;
-            parameters.push(Parameter { type_name, name });
-            if self.is_at(Sign::Assign) {
-                return self.fail("a default value is not supported yet");
-            }
+            let default = if self.accept(Sign::Assign) {
+                Some(self.expression(values)?)
+            } else {
+                None
+            };
+            parameters.push(Parameter {
+                type_name,
+                name,
+                default,
+            });
             if !self.accept(Sign::Comma) {
                 self.expect(Sign::RightRound, "`,` or `)`")?;
                 return Ok(parameters);

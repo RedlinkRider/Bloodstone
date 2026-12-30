@@ -18,7 +18,7 @@ pub(crate) struct Resolved<'text> {
     pub(crate) index: Index,
     pub(crate) functions: Vec<Function<'text>>,
     pub(crate) constants: Vec<Constant<'text>>,
-    /// The values of the constants of each package.
+    /// The values of the constants and parameters of each package.
     pub(crate) values: Vec<Body<'text>>,
 }
 
@@ -63,7 +63,11 @@ struct Class {
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) class: ClassId,
+    pub(crate) package: usize,
     pub(crate) signature: Signature,
+    /// The values of the last parameters, which a call may leave out. They are
+    /// among those of the package.
+    pub(crate) defaults: Vec<Root>,
     /// Missing if the host implements the function.
     pub(crate) body: Option<Body<'text>>,
 }
@@ -207,6 +211,8 @@ impl<'text> Resolved<'text> {
             self.functions.push(Function {
                 name,
                 class: id,
+                package,
+                defaults: defaults(&function, errors),
                 signature: self.index.signature(&function, id, package, errors),
                 body: None,
             });
@@ -394,6 +400,17 @@ impl Index {
             result: self.type_named(function.result, &self.names, Some(class), package, errors),
         }
     }
+}
+
+/// The default values of a function.
+fn defaults(function: &tree::Function<'_>, errors: &mut Errors) -> Vec<Root> {
+    let is_optional = |it: &&tree::Parameter<'_>| it.default.is_some();
+    let optional = function.parameters.iter().skip_while(|it| !is_optional(it));
+    for parameter in optional.clone().filter(|it| !is_optional(it)) {
+        let message = "a parameter after one with a default value needs one too";
+        errors.report(parameter.name.span, message);
+    }
+    optional.filter_map(|it| it.default).collect()
 }
 
 fn already_exists(what: &str, name: Name<'_>, errors: &mut Errors) {

@@ -234,6 +234,15 @@ static int First(int a, int a) { return a; }     // First(1, 2) is 1
 
 The body is ignored. Known only from the source of UZDoom `b3a66d026a`.
 
+### A default value is known while loading
+
+The default value of a parameter can be made only of constants. It cannot call a function or use another parameter.
+
+```c
+static int A(int a, int b = 5) { return a + b; }     // fine
+static int B(int a, int b = a) { return a + b; }     // error
+```
+
 ## Not copied
 
 Here UZDoom gives random results or crashes, so no mod can rely on it.

@@ -4,6 +4,8 @@ mod constant;
 mod named;
 pub(crate) mod tree;
 
+use std::ops::RangeInclusive;
+
 use crate::bytecode::type_name;
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
@@ -11,7 +13,7 @@ use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 use constant::Constant;
-use named::constants;
+use named::{constants, defaults};
 use parsed::{BinaryOperator, Step, UnaryOperator};
 use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
@@ -20,11 +22,15 @@ use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, St
 /// reported.
 pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Body>> {
     let constants = constants(program, errors);
+    let defaults = defaults(program, &constants, errors);
     let functions = program.functions.iter();
     functions
         .map(|function| {
             let body = function.body.as_ref()?;
-            let checker = Checker::new(program, &constants, body, errors);
+            let checker = Checker {
+                defaults: &defaults,
+                ..Checker::new(program, &constants, body, errors)
+            };
             Some(checker.body(&function.signature))
         })
         .collect()
@@ -44,6 +50,9 @@ struct Checker<'all, 'text> {
     program: &'all Resolved<'text>,
     /// The values of the constants. One is missing after an error.
     constants: &'all [Option<Constant>],
+    /// The default values of each function. One is missing after an error, and
+    /// all are while they are worked out.
+    defaults: &'all [Vec<Option<Constant>>],
     /// The type that `return` needs, if any.
     result: Option<Type>,
     body: &'all resolve::Body<'text>,
@@ -71,6 +80,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         Self {
             program,
             constants,
+            defaults: &[],
             result: None,
             body,
             locals: Vec::new(),
@@ -461,34 +471,58 @@ impl<'all, 'text> Checker<'all, 'text> {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
-        let expected = function.signature.parameters.len();
+        let parameters = &function.signature.parameters;
+        let least = parameters.len() - function.defaults.len().min(parameters.len());
+        let expected = least..=parameters.len();
         self.count(function.name.text, expected, arguments.len(), span);
         // All of them, so that each mistake is reported.
         let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
-        let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
+        let Some(mut values) = values.into_iter().collect::<Option<Vec<_>>>() else {
             return Found::Neither;
         };
-        for (value, needed) in values.iter().zip(&function.signature.parameters) {
+        for (value, needed) in values.iter().zip(parameters) {
             self.convert(*value, *needed);
+        }
+        let defaults = self.defaults.get(id.index());
+        for (index, needed) in parameters.iter().enumerate().skip(values.len()) {
+            let value = index.checked_sub(least).and_then(|it| *defaults?.get(it)?);
+            // Without a value there is an error in any case.
+            let value = value.unwrap_or(Constant::Int(0));
+            if let Found::Value(value) = self.add(value.converted(*needed), Some(*needed), span) {
+                values.push(value);
+            }
         }
         let result = function.signature.result;
         self.add(ExpressionKind::Call(id, values), result, span)
     }
 
     /// Reports a wrong number of arguments.
-    fn count(&mut self, name: &str, expected: usize, found: usize, span: Span) -> bool {
-        if found != expected {
+    fn count(
+        &mut self,
+        name: &str,
+        expected: RangeInclusive<usize>,
+        found: usize,
+        span: Span,
+    ) -> bool {
+        let fits = expected.contains(&found);
+        if !fits {
             let name = quoted(name);
-            let plural = if expected == 1 { "" } else { "s" };
-            let message = format!("{name} takes {expected} argument{plural}, found {found}");
+            let (least, most) = expected.into_inner();
+            let plural = if most == 1 { "" } else { "s" };
+            let number = if least == most {
+                most.to_string()
+            } else {
+                format!("{least} to {most}")
+            };
+            let message = format!("{name} takes {number} argument{plural}, found {found}");
             self.errors.report(span, message);
         }
-        found == expected
+        fits
     }
 
     /// Checks a type that is called like a function, such as `int(1.5)`.
     fn cast(&mut self, needed: Type, arguments: &[parsed::ExpressionId], span: Span) -> Found {
-        let is_one = self.count(type_name(Some(needed)), 1, arguments.len(), span);
+        let is_one = self.count(type_name(Some(needed)), 1..=1, arguments.len(), span);
         let values: Vec<_> = arguments.iter().map(|it| self.value(*it)).collect();
         let (true, [Some(value)]) = (is_one, &values[..]) else {
             return Found::Neither;

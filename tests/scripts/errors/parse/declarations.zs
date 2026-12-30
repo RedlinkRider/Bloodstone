@@ -16,7 +16,7 @@ class Declarations
 	private int Secret() { return 1; } // ERROR: `private` is not supported yet
 	string Text() { return 1; } // ERROR: the type `string` is not supported yet
 	int, int Two() { return 1; } // ERROR: a function with several results is not supported yet
-	void Default(int a = 1) {} // ERROR: a default value is not supported yet
+	void Default(int a = ) {} // ERROR: expected a value, found `)`
 	void Changes(out int a) {} // ERROR: `out` is not supported yet
 	void Constant() const {} // ERROR: `const` is not supported yet
 	static int (int a) { return 1; } // ERROR: expected the name of the function, found `(`

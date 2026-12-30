@@ -1,9 +1,9 @@
-//! The values of constants with a name.
+//! The values of constants with a name and of parameters.
 
 use super::Checker;
 use super::constant::Constant;
 use crate::error::{Errors, quoted};
-use crate::parse::tree::ExpressionKind;
+use crate::parse::tree::{ExpressionKind, Root};
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::types::Type;
 
@@ -82,19 +82,46 @@ fn named_in(
     })
 }
 
-impl Checker<'_, '_> {
-    fn named(mut self, constant: &resolve::Constant<'_>) -> Option<Constant> {
-        let root = self.root(constant.value)?;
-        let Some(value) = self.constant(root.id) else {
-            let message = "this is not known while loading, so it cannot be a constant";
-            self.errors.report(self.span(constant.value.id), message);
-            return None;
+/// Finds the default values of the parameters of each function. One is missing
+/// after an error.
+// QUIRK(a-default-value-is-known-while-loading): seen in UZDoom 5.0.4.
+pub(super) fn defaults(
+    program: &Resolved<'_>,
+    constants: &[Option<Constant>],
+    errors: &mut Errors,
+) -> Vec<Vec<Option<Constant>>> {
+    let functions = program.functions.iter().map(|function| {
+        let Some(body) = program.values.get(function.package) else {
+            return Vec::new();
         };
+        let values = function.defaults.iter().map(|value| {
+            let mut checker = Checker::new(program, constants, body, errors);
+            checker.known(*value).map(|(value, _)| value)
+        });
+        values.collect()
+    });
+    functions.collect()
+}
+
+impl Checker<'_, '_> {
+    /// The value and type of an expression that has to be a constant.
+    fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
+        let checked = self.root(root)?;
+        let value = self.constant(checked.id);
+        if value.is_none() {
+            let message = "this is not known while loading, so it cannot be a constant";
+            self.errors.report(self.span(root.id), message);
+        }
+        Some((value?, self.type_of(checked.id)))
+    }
+
+    fn named(mut self, constant: &resolve::Constant<'_>) -> Option<Constant> {
+        let (value, result) = self.known(constant.value)?;
         let expression = self.body.tree.expressions.get(constant.value.id.0);
         let is_sum = expression.is_some_and(|it| matches!(it.kind, ExpressionKind::Binary(..)));
         // QUIRK(a-constant-cannot-be-a-bool): but `1 < 2` is accepted, as 1. Seen
         // in UZDoom 5.0.4.
-        if self.type_of(root.id) == Some(Type::Bool) && !is_sum {
+        if result == Some(Type::Bool) && !is_sum {
             let message = "a constant cannot be a `bool`; use 0 or 1";
             self.errors.report(self.span(constant.value.id), message);
             return None;
