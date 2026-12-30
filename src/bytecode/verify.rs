@@ -34,6 +34,7 @@ impl Bytecode {
             let is_valid = match *instruction {
                 Instruction::LoadInt { to, .. } => exists(to),
                 Instruction::Move { to, from }
+                | Instruction::AddConstantInt { to, from, .. }
                 | Instruction::NegInt { to, from }
                 | Instruction::NotInt { to, from }
                 | Instruction::IsZero { to, from }

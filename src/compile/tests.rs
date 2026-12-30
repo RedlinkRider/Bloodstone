@@ -71,8 +71,7 @@ fn arguments_stand_in_a_row() {
 #[test]
 fn values_wait_behind_the_parameters_and_make_room() {
     let expected = [
-        "load.int r2 = 1",
-        "sub.int r2 = r1 - r2",
+        "add.int r2 = r1 - 1",
         "sub.int r2 = r0 - r2",
         "load.int r3 = 1",
         "add.int r3 = r3 + r0",
@@ -92,8 +91,7 @@ fn each_statement_starts_with_free_registers() {
     let expected = [
         "load.int r2 = 1",
         "call r2 = T.Zero()",
-        "load.int r3 = 7",
-        "sub.int r2 = r2 - r3",
+        "add.int r2 = r2 - 7",
         "return r2",
     ];
     assert_eq!(instructions("1; b; return Zero() - 7;"), expected);
@@ -129,11 +127,10 @@ fn an_assignment_whose_value_is_used_keeps_it() {
 #[test]
 fn a_condition_jumps_around_what_it_rules_out() {
     let expected = [
-        "jump.int 4 if r1 <= r0",
-        "load.int r2 = 1",
-        "add.int r0 = r0 + r2",
-        "jump 6",
-        "jump 6 if !r1",
+        "jump.int 3 if r1 <= r0",
+        "add.int r0 = r0 + 1",
+        "jump 5",
+        "jump 5 if !r1",
         "load.int r0 = 2",
         "return r0",
     ];
@@ -163,10 +160,9 @@ fn the_parts_of_a_condition_jump_at_once() {
 fn a_round_of_a_loop_has_one_jump() {
     let expected = [
         "load.int r2 = 0",
-        "jump 5",
+        "jump 4",
         "add.int r0 = r0 + r2",
-        "load.int r3 = 1",
-        "add.int r2 = r2 + r3",
+        "add.int r2 = r2 + 1",
         "jump.int 2 if r2 < r1",
         "return r0",
     ];
@@ -188,7 +184,7 @@ fn a_loop_without_a_condition_only_jumps() {
 
 #[test]
 fn constants_are_calculated_while_loading() {
-    let expected = ["load.int r2 = 7", "add.int r2 = r0 + r2", "return r2"];
+    let expected = ["add.int r2 = r0 + 7", "return r2"];
     assert_eq!(instructions("return a + (1 + 2 * 3);"), expected);
     // Nothing remains of the part that is not needed.
     let expected = ["load.int r2 = 1", "return r2"];
@@ -200,7 +196,7 @@ fn a_function_has_at_most_256_registers() {
     let nested = |levels| {
         let (open, close) = ("-a + (".repeat(levels), ")".repeat(levels));
         listing(&format!(
-            "class T {{ static int F(int a, int b) {{ return {open}1{close}; }} }}"
+            "class T {{ static int F(int a, int b) {{ return {open}-b{close}; }} }}"
         ))
     };
     let parameters = |count| {

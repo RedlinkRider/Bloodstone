@@ -136,7 +136,7 @@ fn a_failure_tells_what_was_running() {
 
 #[test]
 fn exactly_as_many_calls_and_instructions_run_as_allowed() {
-    // Three nested calls, and eight instructions.
+    // Three nested calls, and seven instructions.
     let bytecode = compiled(
         "static int F() { return G() + 1; } static int G() { return H(); } \
          static int H() { return 1; }",
@@ -151,11 +151,11 @@ fn exactly_as_many_calls_and_instructions_run_as_allowed() {
         call(&mut machine, &bytecode, &[])
     };
 
-    // F: call, load, add, return. G: call, return. H: load, return.
-    assert_eq!(limited(8, 3), Ok(2));
-    assert_eq!(limited(7, 3), Err(Stop::Instructions));
-    assert_eq!(limited(8, 2), Err(Stop::Depth));
-    assert_eq!(limited(8, 0), Err(Stop::Depth));
+    // F: call, add, return. G: call, return. H: load, return.
+    assert_eq!(limited(7, 3), Ok(2));
+    assert_eq!(limited(6, 3), Err(Stop::Instructions));
+    assert_eq!(limited(7, 2), Err(Stop::Depth));
+    assert_eq!(limited(7, 0), Err(Stop::Depth));
 }
 
 #[test]
@@ -261,6 +261,7 @@ fn numbers_are_calculated() {
         (Instruction::OrderInt { to, left, right }, -1),
         (Instruction::NegInt { to, from }, 7),
         (Instruction::NotInt { to, from }, 6),
+        (Instruction::AddConstantInt { to, from, value: 9 }, 2),
     ] {
         assert_eq!(result_of(instruction, -7, 2), expected, "{instruction:?}");
     }

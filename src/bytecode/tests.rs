@@ -156,6 +156,16 @@ fn calculations(to: Register, left: Register, right: Register) -> Vec<Instructio
         Instruction::XorInt { to, left, right },
         Instruction::OrderInt { to, left, right },
         Instruction::NegInt { to, from: left },
+        Instruction::AddConstantInt {
+            to,
+            from: left,
+            value: -5,
+        },
+        Instruction::AddConstantInt {
+            to,
+            from: left,
+            value: i32::MIN,
+        },
         Instruction::NotInt { to, from: left },
     ]
 }
@@ -184,8 +194,10 @@ fn the_listing_shows_calculations() {
    9  a.zs:1  xor.int   r2 = r0 ^ r1
   10  a.zs:1  order.int r2 = r0 <>= r1
   11  a.zs:1  neg.int   r2 = -r0
-  12  a.zs:1  not.int   r2 = ~r0
-  13  a.zs:1  return    r2
+  12  a.zs:1  add.int   r2 = r0 - 5
+  13  a.zs:1  add.int   r2 = r0 - 2147483648
+  14  a.zs:1  not.int   r2 = ~r0
+  15  a.zs:1  return    r2
 ";
     assert_eq!(text, expected);
 }

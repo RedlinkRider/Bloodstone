@@ -249,6 +249,9 @@ fn run_function(
                 let sum = int(registers, left).wrapping_add(int(registers, right));
                 set_int(registers, to, sum);
             }
+            Instruction::AddConstantInt { to, from, value } => {
+                set_int(registers, to, int(registers, from).wrapping_add(value));
+            }
             Instruction::SubInt { to, left, right } => {
                 let difference = int(registers, left).wrapping_sub(int(registers, right));
                 set_int(registers, to, difference);

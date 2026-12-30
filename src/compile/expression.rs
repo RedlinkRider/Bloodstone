@@ -15,6 +15,8 @@ pub(super) enum Use {
     /// An argument, which has to stand in line with the others.
     Argument,
     Nothing,
+    /// A constant that becomes a part of the instruction, not a value.
+    Constant(i32),
     /// It is only asked whether it is true. If that is `when`, the code goes on
     /// at the label, otherwise behind the expression.
     Jump {
@@ -104,6 +106,22 @@ impl Compiler<'_> {
                 self.set_use(then, Use::Chosen { otherwise, end });
                 Some((id, otherwise, end))
             }
+            ExpressionKind::Binary(operator, _, right) => {
+                let constant = match self.body.expressions.get(right.0).map(|it| &it.kind) {
+                    Some(&ExpressionKind::Integer(value)) => Some(value),
+                    Some(&ExpressionKind::Truth(value)) => Some(value.into()),
+                    _ => None,
+                };
+                let added = match operator {
+                    BinaryOperator::Add => constant,
+                    BinaryOperator::Subtract => constant.map(i32::wrapping_neg),
+                    _ => None,
+                };
+                if let Some(value) = added {
+                    self.set_use(right, Use::Constant(value));
+                }
+                None
+            }
             _ => None,
         }
     }
@@ -117,6 +135,8 @@ impl Compiler<'_> {
     ) -> Compiled<Register> {
         let (span, purpose) = (expression.span, self.use_of(id));
         let mut place = match (&expression.kind, purpose, labels) {
+            // It has no place.
+            (_, Use::Constant(_), _) => return Ok(Register(0)),
             // Its parts have done the jumps already.
             (ExpressionKind::Unary(UnaryOperator::LogicalNot, value), Use::Jump { .. }, _) => {
                 return Ok(self.place(*value));
@@ -224,9 +244,11 @@ impl Compiler<'_> {
                 (to, instruction)
             }
             ExpressionKind::Binary(operator, left, right) => {
-                let (left, right) = self.operands(left, right);
+                let from = self.place(left);
+                let right = self.right(right);
+                self.release(from);
                 let to = self.take()?;
-                (to, binary(operator, to, left, right))
+                (to, calculate(operator, to, from, right))
             }
             ExpressionKind::Call(function, ref arguments) => {
                 return self.call(function, arguments, span);
@@ -257,6 +279,16 @@ impl Compiler<'_> {
         };
         self.add(instruction, span);
         Ok(first)
+    }
+
+    /// The second part of a calculation, whose register is free afterwards.
+    fn right(&mut self, id: ExpressionId) -> Right {
+        if let Use::Constant(value) = self.use_of(id) {
+            return Right::Added(value);
+        }
+        let place = self.place(id);
+        self.release(place);
+        Right::Place(place)
     }
 
     /// The places of two parts, whose registers are free afterwards.
@@ -306,6 +338,21 @@ impl Compiler<'_> {
         if let Some(entry) = self.uses.get_mut(id.0) {
             *entry = purpose;
         }
+    }
+}
+
+/// The second part of a calculation.
+#[derive(Clone, Copy)]
+enum Right {
+    Place(Register),
+    /// A constant to be added.
+    Added(i32),
+}
+
+fn calculate(operator: BinaryOperator, to: Register, from: Register, right: Right) -> Instruction {
+    match right {
+        Right::Place(right) => binary(operator, to, from, right),
+        Right::Added(value) => Instruction::AddConstantInt { to, from, value },
     }
 }
 

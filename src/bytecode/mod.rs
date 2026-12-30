@@ -61,6 +61,12 @@ pub(crate) enum Instruction {
         left: Register,
         right: Register,
     },
+    /// Adds a constant.
+    AddConstantInt {
+        to: Register,
+        from: Register,
+        value: i32,
+    },
     SubInt {
         to: Register,
         left: Register,
@@ -222,6 +228,7 @@ impl Instruction {
             Self::LoadInt { to, .. }
             | Self::Move { to, .. }
             | Self::AddInt { to, .. }
+            | Self::AddConstantInt { to, .. }
             | Self::SubInt { to, .. }
             | Self::MulInt { to, .. }
             | Self::DivInt { to, .. }

@@ -60,6 +60,11 @@ impl Bytecode {
             Instruction::AddInt { to, left, right } => {
                 writeln!(out, "add.int   r{} = r{} + r{}", to.0, left.0, right.0)
             }
+            Instruction::AddConstantInt { to, from, value } => {
+                let sign = if value < 0 { '-' } else { '+' };
+                let value = value.unsigned_abs();
+                writeln!(out, "add.int   r{} = r{} {sign} {value}", to.0, from.0)
+            }
             Instruction::SubInt { to, left, right } => {
                 writeln!(out, "sub.int   r{} = r{} - r{}", to.0, left.0, right.0)
             }
