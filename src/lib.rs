@@ -1,10 +1,13 @@
 //! An implementation of ZScript, the scripting language of the ZDoom family of
 //! Doom source ports, for Rust programs.
 //!
-//! Bloodstone understands only a small part of the language so far: classes
-//! with `static` functions that have variables of the types `int`, `double` and
-//! `bool`, calculate, compare, decide with `if`, repeat with loops and call each
-//! other. They can also call functions that the game offers as [`Natives`].
+//! Bloodstone understands only a part of the language so far: functions that
+//! calculate with `int`, `uint`, `double` and `bool`, and classes with fields,
+//! methods, inheritance and virtual functions. There are no structs, vectors,
+//! text or actors yet.
+//!
+//! Scripts can call functions that the game offers as [`Natives`], and an
+//! [`Object`] stands for an object of a script in the game.
 //!
 //! ```
 //! use bloodstone::{Limits, Natives, Package, Program, Session};

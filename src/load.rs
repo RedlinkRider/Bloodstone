@@ -46,11 +46,10 @@ const BUILT_IN: Package<'_> = Package::new(
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// For now they can contain classes with `static` functions that take and
-    /// give `int`, `double` and `bool`, have variables, calculate, compare, decide
-    /// with `if` and `switch`, repeat with loops, call each other and give several
-    /// results, constants and enumerations. A class can have a parent, and variables that
-    /// nothing can use yet. Anything else is an error that says so.
+    /// For now they can contain classes with fields, methods, constants and
+    /// enumerations. Classes can inherit from each other and override virtual
+    /// functions. Values are `int`, `uint`, `double`, `bool` or objects. Anything
+    /// else, such as a struct or text, is an error.
     ///
     /// # Errors
     ///

@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, variables, conditions, loops, operators for numbers and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts and the host can call each other. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers and for classes with fields, methods and virtual functions. Scripts and the host can call each other and pass objects. Structs, vectors, text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -73,13 +73,14 @@ Tests use a tiny host of their own with a few functions and objects. If somethin
 
 ## What the host does
 
-A host, such as Redlink, takes five steps. All are built, except for included files:
+A host, such as Redlink, takes six steps. All are built, except for included files:
 
 1. **Load.** It hands over the scripts, later also a way to get included files by name, and gets either a checked program or a list of all errors found, each with file and line.
 2. **Find.** It looks up a script's function once, by name and by the Rust types it will pass and receive. If they fit the script, it gets a handle, and later calls need neither a search nor a check of the types.
 3. **Offer.** It registers its functions under the class and name that scripts declare as `native`.
 4. **Start.** It opens a [session](#three-parts) for a running game, with its functions and with limits on time, memory and call depth. Every native function that is missing or has other types is reported here.
 5. **Call.** It passes the handle, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
+6. **Clean up.** Once per frame, it lets the session [free the objects that nothing needs](#objects-and-cleanup). It names those that it wants to keep.
 
 For the script [rules.zs](../samples/rules.zs), that looks like this:
 
@@ -95,6 +96,20 @@ natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount: i32| {
 
 let mut session = Session::start(&program, &natives, Limits::default())?;
 session.call(&attack, (40, 15), &mut game)?;
+```
+
+An object of a script reaches the host as an `Object`, whatever its class. The host never declares the classes of scripts, as new ones come from mods. For [duel.zs](../samples/duel.zs):
+
+```rust
+let start = program.function::<(i32, i32), Option<Object>>("Duel", "Start")?;
+let fight = program.function::<(Option<Object>,), bool>("Duel", "Fight")?;
+
+let duel = session.call(&start, (60, 50), &mut game)?;
+session.keep(duel)?;
+while session.call(&fight, (duel,), &mut game)? {
+    session.collect(&mut game)?;
+}
+session.release(duel)?;
 ```
 
 A script and the host know each other only by these names. The script never sees the host's data, and Bloodstone passes it on without looking inside.
@@ -124,7 +139,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session with objects that only scripts know. Structs, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
+Of this, the [bytecode](#bytecode) for numbers and objects is built, and a program and a session with objects that only scripts know. Structs, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
 
 ### Three parts
 

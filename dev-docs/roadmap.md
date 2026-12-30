@@ -4,16 +4,16 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`. Classes have fields, methods, inheritance and virtual functions, and unused objects are freed.
 
-- [ ] **Structs and classes.** Fields, methods, `new`, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
+- [ ] **Structs and places.** `struct`, `out` parameters, `mixin` and `extend class`. The first two need references to a place, such as a field of an object. See [Three parts](architecture.md#three-parts).
 
 ## Goal for `v0.1.0`
 
 A small game can keep its rules in Bloodstone. The owner still decides [when a version is cut](versioning/README.md#version-numbers). All of these have to hold:
 
-- **The language:** classes, vectors and the maths functions work, which are the steps up to "Vectors and maths". Each has test scripts that give the same results in UZDoom.
-- **One whole example:** a sample script written for Bloodstone, such as a duel between two monsters. It has classes that inherit from each other, creates and destroys objects, and keeps them from one call to the next. It gives the same results in UZDoom.
+- **The language:** classes, structs, vectors and the maths functions work, which are the steps up to "Vectors and maths". Each has test scripts that give the same results in UZDoom.
+- **One whole example:** a sample script written for Bloodstone, such as a duel between two monsters. It has classes that inherit from each other, creates and destroys objects, and keeps them from one call to the next. It gives the same results in UZDoom. [duel.zs](../samples/duel.zs) does all of this.
 - **A real game:** a small trial in Redlink, so that the interface for hosts has met one.
 - **Safety:** no known script crashes or hangs Bloodstone, or takes gigabytes of memory. The [bugs](#bugs) below that concern this are fixed.
 
@@ -29,13 +29,15 @@ Each step widens the path and brings the syntax it needs to the parser.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
 - [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error. Another, known only from the source of UZDoom `b3a66d026a`: before 4.13, arguments with a name are only for parameters with a default value, and have to stand in their order. Bloodstone allows more.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.
-- [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. A first look at three small ones (2026-12-30, UZDoom 5.0.4, one laptop, not a benchmark): Bloodstone took 0.35, 0.12 and 0.41 seconds, UZDoom without that compiler 1.02, 0.23 and 0.58, and with it 0.03, 0.02 and 0.09. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
+- [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. A first look at three small ones (2026-12-30, UZDoom 5.0.4, one laptop, not a benchmark): Bloodstone took 0.35, 0.12 and 0.41 seconds, UZDoom without that compiler 1.02, 0.23 and 0.58, and with it 0.03, 0.02 and 0.09. With objects (same day and laptop), Bloodstone was faster than UZDoom without that compiler, too. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
 
 ## Bugs
 
 Known faults, each with the script that shows it.
 
 - [ ] **The largest scripts take gigabytes of memory while loading.** Loading needs 100 to 150 times the size of the text: 2.5 GB for one of 16 MiB, the largest allowed, that only repeats `a+` (2026-12-30). The number of scripts has no limit either. All of UZDoom's own scripts together have 2.2 MB. A smaller limit, for all scripts together, or smaller syntax trees would help.
+
+- [ ] **Some reserved words are accepted as names of functions.** UZDoom 5.0.4 refuses a function named `clearscope`, `flagdef`, `foreach`, `function`, `internal`, `play`, `ui`, `unsafe`, `version` or `virtualscope`. Bloodstone accepts it, so a script written with it may not load in UZDoom.
 
 ## Documentation maintenance
 
@@ -47,6 +49,7 @@ None recorded.
 
 Ideas outside the current work. An entry here is not a promise.
 
+- [ ] Freeing unused objects in small steps, spread over several frames. With 100 new objects in each frame, the longest pause was 0.09 ms with 1,000 objects in use, 0.8 ms with 10,000 and 8.6 ms with 100,000 (2026-12-30, one laptop, not a benchmark). A frame at 60 per second has 16.7 ms, so only the last would be felt, sooner on a weak machine.
 - [ ] Calls whose types are known only while running, for a game's console and for the `run` command. That command now tries the possible types itself, and knows only `int` and `void`, so it cannot call a function that takes or gives a `bool` or `double`.
 - [ ] Stand-ins for `native` functions in the `run` command, which show each call. Scripts that declare any do not run there now.
 - [ ] Running each package under the rules of its own ZScript version. Bloodstone would read the `version` line, or let the host choose, and then behave as UZDoom does for that version. Until then all scripts follow the newest rules. The known differences are listed under "Scopes and versions" above.

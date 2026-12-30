@@ -5,6 +5,7 @@
 mod cli;
 mod collect;
 mod damaged;
+mod duel;
 mod interface;
 mod natives;
 mod nested;

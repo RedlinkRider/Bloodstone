@@ -21,9 +21,8 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 Run a small script for each and record the result as a test, following [Reproducing behavior](engineering-standards.md#reproducing-behavior).
 
-- [ ] Using a null reference, and reading outside an array.
-- [ ] What a local variable, a field and an array element give after `Destroy()`, within the same function and in the next call.
-- [ ] When and in which order `OnDestroy` runs for objects that nothing refers to.
+- [ ] Reading outside an array.
+- [ ] What an array element gives after `Destroy()`. A field gives null, and a local variable [still reaches the object](quirks.md#only-fields-forget-a-destroyed-object).
 - [ ] Which errors stop loading, and which are only warnings.
 - [ ] What happens to the rest of the game when a script fails while running.
 
