@@ -2,7 +2,7 @@
 //! time. A condition needs that to know what it rules out.
 
 use super::Checker;
-use super::tree::{ExpressionId, ExpressionKind};
+use super::tree::{ExpressionId, ExpressionKind, Place};
 use crate::double;
 use crate::integer;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
@@ -135,8 +135,12 @@ impl Checker<'_, '_> {
     pub(super) fn start(&self, mut id: ExpressionId) -> ExpressionId {
         while let Some(expression) = self.checked.expressions.get(id.0) {
             id = match &expression.kind {
+                ExpressionKind::Assign(Place::Field { object, .. }, _)
+                | ExpressionKind::Change(Place::Field { object, .. }, ..)
+                | ExpressionKind::Step(Place::Field { object, .. }, _) => *object,
                 ExpressionKind::Convert(first)
                 | ExpressionKind::Field(first, _)
+                | ExpressionKind::Owner(first)
                 | ExpressionKind::Unary(_, first)
                 | ExpressionKind::Binary(_, first, _)
                 | ExpressionKind::Logical(_, first, _)

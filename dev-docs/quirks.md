@@ -297,7 +297,13 @@ A constant can be read through an object, as in `imp.SIZE`. Only the class of th
 
 ### Float is double
 
-For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Setting a field is not supported yet.
+For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Only a field that is a `float` really has 32 bits. It rounds what it is set to, while the value of the whole expression stays as it was:
+
+```c
+double same = it.weight = tenth;   // with `float weight` and 0.1 in `tenth`
+it.weight == tenth                 // false
+same == tenth                      // true
+```
 
 ### Large numbers lose their upper bits
 

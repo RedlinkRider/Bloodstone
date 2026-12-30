@@ -1,10 +1,10 @@
 //! Objects: where they fit, and their members.
 
-use super::tree::{ExpressionId, ExpressionKind};
+use super::tree::{ExpressionId, ExpressionKind, Place};
 use super::{Checker, Found, NO_NUMBER};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
-use crate::resolve::Member;
+use crate::resolve::{Meaning, Member};
 use crate::source::Span;
 use crate::types::Type;
 
@@ -141,5 +141,70 @@ impl Checker<'_, '_> {
         };
         self.errors.report(name.span, message);
         Found::Neither
+    }
+
+    /// The variable or field that an expression sets, and its type.
+    pub(super) fn target(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
+        let (mut variable, expressions) = (id, &self.body.tree.expressions);
+        // QUIRK(a-step-before-a-variable-is-the-variable): so `++x = 5` sets it,
+        // while `x++ = 5` is an error. Seen in UZDoom 5.0.4.
+        while let Some(&parsed::ExpressionKind::Step(step, inner)) =
+            expressions.get(variable.0).map(|it| &it.kind)
+            && step.is_before
+        {
+            variable = inner;
+        }
+        if let Some(&Meaning::Local(local)) = self.body.meanings.get(variable.0) {
+            // It is missing if its declaration has an error.
+            let result = self.locals.get(local).copied().flatten();
+            return result.map(|result| (Place::Local(local), result));
+        }
+        if self.body.meanings.get(variable.0) == Some(&Meaning::Member)
+            && let Found::Value(named) = self.found(id)
+            && let Some(expression) = self.checked.expressions.get(named.0)
+        {
+            let place = match expression.kind {
+                ExpressionKind::Field(object, field) => Some((object, field)),
+                ExpressionKind::Step(Place::Field { object, field, .. }, _) => {
+                    Some((object, field))
+                }
+                // A constant.
+                _ => None,
+            };
+            if let Some((object, field)) = place {
+                let place = Place::Field {
+                    object,
+                    field,
+                    named,
+                };
+                return expression.result.map(|result| (place, result));
+            }
+        }
+        if !matches!(self.found(id), Found::Neither) {
+            let message = "only a variable can be set to a value";
+            self.errors.report(self.span(id), message);
+        }
+        None
+    }
+
+    /// Leaves out reading a field whose old value does not matter, so that only
+    /// its object is found. Gives the expression that does this.
+    pub(super) fn only_owner(&mut self, place: Place) -> Option<ExpressionId> {
+        let Place::Field { named, .. } = place else {
+            return None;
+        };
+        let mut next = Some(named);
+        while let Some(expression) = next.and_then(|it| self.checked.expressions.get_mut(it.0)) {
+            let (object, inner) = match expression.kind {
+                ExpressionKind::Step(Place::Field { object, named, .. }, _) => {
+                    (object, Some(named))
+                }
+                ExpressionKind::Field(object, _) => (object, None),
+                _ => break,
+            };
+            expression.kind = ExpressionKind::Owner(object);
+            next = inner;
+        }
+        Some(named)
     }
 }

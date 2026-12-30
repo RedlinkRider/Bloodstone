@@ -19,7 +19,8 @@ use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
 use tree::{
-    Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement, Switch, Target,
+    Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch,
+    Target,
 };
 
 /// Checks all functions. The result has one entry for each, which is missing
@@ -332,20 +333,23 @@ impl<'all, 'text> Checker<'all, 'text> {
     ) -> Option<Statement> {
         let call = self.several(span, targets.len(), value);
         let targets = targets.iter().map(|root| {
-            // Only what variable it is matters, as the result replaces what
-            // `++a` leaves there.
-            self.expressions(*root);
-            self.target(root.id)
+            // Only what variable or field it is matters, as the result replaces
+            // what `++a` leaves there.
+            let first = self.expressions(*root);
+            let (place, to) = self.target(root.id)?;
+            let id = self.only_owner(place).unwrap_or(first);
+            Some((place, Root { id, first }, to))
         });
         let targets: Vec<_> = targets.collect();
         let (call, results) = call?;
         let targets = targets.into_iter().zip(results).map(|(target, from)| {
-            let (local, to) = target?;
+            let (place, root, to) = target?;
             if !self.fits(*from, to) {
                 self.mismatch(span, *from, to);
             }
             Some(Target {
-                local,
+                place,
+                root,
                 from: *from,
                 to,
             })
@@ -370,7 +374,8 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (call, results) = call?;
         let targets = (first..).zip(results).take(count);
         let targets = targets.map(|(local, &from)| Target {
-            local,
+            place: Place::Local(local),
+            root: call,
             from,
             to: from,
         });
@@ -950,8 +955,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         value: parsed::ExpressionId,
     ) -> Option<(ExpressionKind, Type)> {
         let value = self.value(value);
-        let (local, result) = self.target(target)?;
+        let (place, result) = self.target(target)?;
         let value = value?;
+        self.only_owner(place);
         // QUIRK(a-fraction-becomes-a-uint-in-two-ways): this is the other one.
         // Seen in UZDoom 5.0.4.
         let needed = if result.is_whole() && self.type_of(value) != Some(result) {
@@ -960,7 +966,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             result
         };
         self.convert(value, needed);
-        Some((ExpressionKind::Assign(local, value), result))
+        Some((ExpressionKind::Assign(place, value), result))
     }
 
     fn change(
@@ -971,7 +977,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
         let value = self.value(value);
-        let (local, result) = self.target(target)?;
+        let (place, result) = self.target(target)?;
         let value = value?;
         if result.is_object() || result != Type::Bool && self.is_object(value) {
             self.errors.report(span, NO_NUMBER);
@@ -981,14 +987,14 @@ impl<'all, 'text> Checker<'all, 'text> {
             && self.is_double(value)
             && let Found::Value(old) = self.found(target)
         {
-            // The variable is read and converted before the value is evaluated,
+            // The variable or field is read and converted before the value is evaluated,
             // as in `i = i + 1.5`.
             let (sum, _) = self.binary(operator, old, value, span)?;
             let Found::Value(sum) = self.add(sum, Some(Type::Double), span) else {
                 return None;
             };
             self.convert(sum, Type::Int);
-            return Some((ExpressionKind::Assign(local, sum), result));
+            return Some((ExpressionKind::Assign(place, sum), result));
         }
         if result == Type::Double {
             if needs_bits(operator) {
@@ -1013,7 +1019,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(span, message);
             return None;
         }
-        Some((ExpressionKind::Change(local, operator, value), result))
+        Some((ExpressionKind::Change(place, operator, value), result))
     }
 
     fn step(
@@ -1022,7 +1028,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         target: parsed::ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
-        let (local, result) = self.target(target)?;
+        let (place, result) = self.target(target)?;
         if result == Type::Bool {
             let message = "`++` and `--` cannot change a `bool`";
             self.errors.report(span, message);
@@ -1032,34 +1038,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(span, NO_NUMBER);
             return None;
         }
-        Some((ExpressionKind::Step(local, step), result))
-    }
-
-    /// The variable that an expression sets, and its type.
-    fn target(&mut self, id: parsed::ExpressionId) -> Option<(usize, Type)> {
-        let mut variable = id;
-        // QUIRK(a-step-before-a-variable-is-the-variable): so `++x = 5` sets it,
-        // while `x++ = 5` is an error. Seen in UZDoom 5.0.4.
-        while let Some(&parsed::ExpressionKind::Step(step, inner)) = self
-            .body
-            .tree
-            .expressions
-            .get(variable.0)
-            .map(|it| &it.kind)
-            && step.is_before
-        {
-            variable = inner;
-        }
-        if let Some(&Meaning::Local(local)) = self.body.meanings.get(variable.0) {
-            // It is missing if its declaration has an error.
-            let result = self.locals.get(local).copied().flatten();
-            return result.map(|result| (local, result));
-        }
-        if !matches!(self.found(id), Found::Neither) {
-            let message = "only a variable can be set to a value";
-            self.errors.report(self.span(id), message);
-        }
-        None
+        Some((ExpressionKind::Step(place, step), result))
     }
 
     fn type_of(&self, id: ExpressionId) -> Option<Type> {

@@ -312,7 +312,6 @@ pub(crate) enum Instruction {
         from: Register,
     },
     /// Rounds to 32 bits, which is all that a `float` field holds.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
     DoubleToFloat {
         to: Register,
         from: Register,
@@ -329,7 +328,6 @@ pub(crate) enum Instruction {
         object: Register,
         field: u16,
     },
-    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
     StoreField {
         object: Register,
         field: u16,

@@ -44,7 +44,7 @@ pub(crate) enum Statement {
     Continue(Span),
     /// A new variable with its number. Without a value it starts as 0.
     Local(Span, usize, Option<Root>),
-    /// Sets variables to the first results of a call.
+    /// Sets variables or fields to the first results of a call.
     SetAll {
         span: Span,
         call: Root,
@@ -88,13 +88,15 @@ impl Statement {
     }
 }
 
-/// A variable that takes one of several results.
+/// A variable or field that takes one of several results.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Target {
-    pub(crate) local: usize,
+    pub(crate) place: Place,
+    /// Finds the object, if it is a field.
+    pub(crate) root: Root,
     /// The type of the result.
     pub(crate) from: Type,
-    /// The type of the variable.
+    /// The type of the variable or field.
     pub(crate) to: Type,
 }
 
@@ -176,6 +178,9 @@ pub(crate) enum ExpressionKind {
     Local(usize),
     /// A field of an object, which is read at once.
     Field(ExpressionId, Field),
+    /// The object of a field that the expression around it sets. It has no
+    /// value itself.
+    Owner(ExpressionId),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
     /// Gives a value another type, as a script asked for.
@@ -187,12 +192,27 @@ pub(crate) enum ExpressionKind {
     Logical(LogicalOperator, ExpressionId, ExpressionId),
     /// The condition and both values.
     Conditional(ExpressionId, ExpressionId, ExpressionId),
-    /// Sets a variable, and has the value that it was set to.
-    Assign(usize, ExpressionId),
-    /// Calculates with a variable and sets it to the result, which is the value.
+    /// Sets a variable or field, and has the value that it was set to.
+    Assign(Place, ExpressionId),
+    /// Calculates with a variable or field and sets it to the result, which is the value.
     /// The other part is a `double` exactly if the variable is, which also tells
     /// whether the calculation has a sign.
-    Change(usize, BinaryOperator, ExpressionId),
-    /// Adds 1 to a variable or subtracts it.
-    Step(usize, Step),
+    Change(Place, BinaryOperator, ExpressionId),
+    /// Adds 1 to a variable or field or subtracts it.
+    Step(Place, Step),
+}
+
+/// What can be set to a value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Place {
+    /// A variable with its number.
+    Local(usize),
+    Field {
+        object: ExpressionId,
+        field: Field,
+        /// The expression that names the field. It comes before the new value.
+        /// If the old one is needed, it has that, and otherwise it is an
+        /// [`ExpressionKind::Owner`].
+        named: ExpressionId,
+    },
 }

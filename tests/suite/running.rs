@@ -1,6 +1,6 @@
 //! Finding and calling script functions, as a host does.
 
-use bloodstone::{CallErrorKind, FindErrorKind, Limits, Natives, Program, Session};
+use bloodstone::{CallError, CallErrorKind, FindErrorKind, Limits, Natives, Program, Session};
 
 use crate::interface::load;
 
@@ -235,6 +235,37 @@ fn division_by_0_is_an_error_at_its_place() {
         );
         assert!(session.call(&function, (7, 2), &mut ()).is_ok());
     }
+}
+
+/// Seen in UZDoom 5.0.4, which also evaluates the new value before it notices.
+#[test]
+fn a_field_of_null_is_an_error_at_its_place() {
+    let program = program(
+        "T next; int x;\n\
+         static int Read(T a) { return 1 +\n a.x; }\n\
+         static void Set(T a) { a.x\n = 1; }\n\
+         static void Change(T a) { a.x++; }\n\
+         static int ReadNull() { return Read(null); }\n\
+         static void SetNull() { Set(null); }\n\
+         static void ChangeNull() { Change(null); }\n\
+         static int Deep() { return new(\"T\").next.next.x; }",
+    );
+    let mut session = started(&program, Limits::default());
+    let mut lines = Vec::new();
+    let read = program.function::<(), i32>("T", "ReadNull").unwrap();
+    let deep = program.function::<(), i32>("T", "Deep").unwrap();
+    for function in [read, deep] {
+        lines.push(session.call(&function, (), &mut ()).unwrap_err());
+    }
+    for name in ["SetNull", "ChangeNull"] {
+        let function = program.function::<(), ()>("T", name).unwrap();
+        lines.push(session.call(&function, (), &mut ()).unwrap_err());
+    }
+
+    let is_null = |it: &CallError| it.kind() == CallErrorKind::NullObject;
+    assert!(lines.iter().all(is_null), "{lines:?}");
+    let lines = lines.iter().map(|it| it.trace()[0].line());
+    assert_eq!(lines.collect::<Vec<_>>(), [5, 12, 6, 8]);
 }
 
 #[test]

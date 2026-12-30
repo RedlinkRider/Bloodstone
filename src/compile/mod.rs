@@ -1,12 +1,15 @@
 //! The fourth stage: from checked functions to bytecode.
 
 mod expression;
+mod field;
 mod label;
+
+use std::collections::BTreeSet;
 
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
 };
-use crate::check::tree::{Block, Body, Loop, Root, Statement, Switch, Target};
+use crate::check::tree::{Block, Body, Loop, Place, Root, Statement, Switch, Target};
 use crate::error::Errors;
 use crate::resolve::{self, Resolved};
 use crate::source::Span;
@@ -80,6 +83,8 @@ struct Compiler<'all> {
     places: Vec<Register>,
     /// The first register that is free.
     free: usize,
+    /// The registers of the variables that the expression compiled now sets.
+    changed: BTreeSet<u8>,
     /// Variables that are arguments of a call, and the registers in line that
     /// they are copied to before it.
     waiting: Vec<(Register, Register, Span)>,
@@ -113,6 +118,7 @@ impl<'all> Compiler<'all> {
             uses: vec![Use::Value; body.expressions.len()],
             places: vec![Register(0); body.expressions.len()],
             free: parameters,
+            changed: BTreeSet::new(),
             waiting: Vec::new(),
             labels: Labels::default(),
             open: Vec::new(),
@@ -218,21 +224,35 @@ impl<'all> Compiler<'all> {
         is_new: bool,
     ) -> Compiled<()> {
         let first = self.root(call, Use::Value)?;
+        let end = usize::from(first.0) + targets.len();
         for (index, target) in (usize::from(first.0)..).zip(targets) {
             let from = register(index)?;
             // New variables come to stand where the results are already, unless
             // a `switch` has given them another place.
-            if is_new && self.place_of(target.local).is_none() {
-                let to = self.place_local(target.local)?;
+            if let Place::Local(local) = target.place
+                && is_new
+                && self.place_of(local).is_none()
+            {
+                let to = self.place_local(local)?;
                 if from != to {
                     self.add(Instruction::Move { to, from }, span);
                 }
                 continue;
             }
             let from = self.convert(from, target.from, target.to, span)?;
-            let to = self.variable(target.local);
-            if !self.redirect(from, to) {
-                self.add(Instruction::Move { to, from }, span);
+            match target.place {
+                Place::Local(local) => {
+                    let to = self.variable(local);
+                    if !self.redirect(from, to) {
+                        self.add(Instruction::Move { to, from }, span);
+                    }
+                }
+                Place::Field { field, .. } => {
+                    // The other results are still needed.
+                    self.free = self.free.max(end);
+                    let object = self.root(target.root, Use::Value)?;
+                    self.store(object, field, from, span)?;
+                }
             }
         }
         Ok(())
@@ -281,7 +301,13 @@ impl<'all> Compiler<'all> {
                     ref targets,
                     is_new: true,
                     ..
-                } => (span, targets.iter().map(|it| it.local).collect()),
+                } => {
+                    let locals = targets.iter().filter_map(|it| match it.place {
+                        Place::Local(local) => Some(local),
+                        Place::Field { .. } => None,
+                    });
+                    (span, locals.collect())
+                }
                 _ => continue,
             };
             for index in declared {

@@ -3,8 +3,8 @@
 use super::label::Label;
 use super::{Compiled, Compiler, TooManyRegisters};
 use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Root};
-use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
+use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root};
+use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
 
@@ -15,6 +15,8 @@ pub(super) enum Use {
     /// An argument, which has to stand in line with the others.
     Argument,
     Nothing,
+    /// The old value of a field, behind whose object it has to stand.
+    Old,
     /// A constant that becomes a part of the instruction, not a value.
     Constant(i32),
     /// It is only asked whether it is true. If that is `when`, the code goes on
@@ -41,6 +43,7 @@ impl Compiler<'_> {
         self.set_use(root.id, purpose);
         // From the end, where each expression comes before its parts.
         let mut owned = Vec::new();
+        self.changed.clear();
         for id in parts.clone().rev() {
             if let Some(expression) = body.expressions.get(id) {
                 owned.extend(self.give_uses(ExpressionId(id), &expression.kind));
@@ -66,6 +69,17 @@ impl Compiler<'_> {
         kind: &ExpressionKind,
     ) -> Option<(ExpressionId, Label, Label)> {
         let purpose = self.use_of(id);
+        match *kind {
+            ExpressionKind::Assign(place, _)
+            | ExpressionKind::Change(place, ..)
+            | ExpressionKind::Step(place, _) => match place {
+                Place::Local(index) => {
+                    self.changed.insert(self.variable(index).0);
+                }
+                Place::Field { named, .. } => self.set_use(named, Use::Old),
+            },
+            _ => {}
+        }
         match *kind {
             ExpressionKind::Call(_, ref arguments) => {
                 for argument in arguments {
@@ -252,14 +266,62 @@ impl Compiler<'_> {
                     _ => Ok(self.place(value)),
                 };
             }
+            ExpressionKind::Owner(object) => return self.owner(object, span),
             ExpressionKind::Field(object, field) => {
-                let from = self.place(object);
-                self.release(from);
+                let from = if matches!(self.use_of(id), Use::Old) {
+                    self.owner(object, span)?
+                } else {
+                    let from = self.place(object);
+                    self.release(from);
+                    from
+                };
                 let to = self.take()?;
                 let (object, field) = (from, field.index);
                 (to, Instruction::LoadField { to, object, field })
             }
-            ExpressionKind::Assign(index, value) => {
+            ExpressionKind::Assign(Place::Field { object, field, .. }, value) => {
+                return self.set_field(id, object, field, self.place(value), span);
+            }
+            ExpressionKind::Change(
+                Place::Field {
+                    object,
+                    field,
+                    named,
+                },
+                operator,
+                value,
+            ) => {
+                let old = self.place(named);
+                let right = self.right(value);
+                self.release(old);
+                let to = self.take()?;
+                match right {
+                    Right::Place(right) if expression.result == Some(Type::Double) => {
+                        self.add_double(operator, to, old, right, span);
+                    }
+                    _ => {
+                        let is_unsigned = expression.result == Some(Type::Uint);
+                        self.add(calculate(operator, to, old, right, is_unsigned), span);
+                    }
+                }
+                return self.set_field(id, object, field, to, span);
+            }
+            ExpressionKind::Step(
+                Place::Field {
+                    object,
+                    field,
+                    named,
+                },
+                step,
+            ) => {
+                let old = self.place(named);
+                let is_old_needed = !step.is_before && !matches!(self.use_of(id), Use::Nothing);
+                let to = if is_old_needed { self.take()? } else { old };
+                self.add_step(to, old, step, expression.result, span)?;
+                self.store(self.place(object), field, to, span)?;
+                return self.over(id, object, old, span);
+            }
+            ExpressionKind::Assign(Place::Local(index), value) => {
                 return self.set(id, self.variable(index), self.place(value), span);
             }
             ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),
@@ -299,7 +361,7 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, calculate(operator, to, from, right, is_unsigned))
             }
-            ExpressionKind::Change(index, operator, value) => {
+            ExpressionKind::Change(Place::Local(index), operator, value) => {
                 let variable = self.variable(index);
                 if expression.result == Some(Type::Double) {
                     let from = self.place(value);
@@ -324,7 +386,7 @@ impl Compiler<'_> {
                 );
                 return self.set(id, variable, result, span);
             }
-            ExpressionKind::Step(index, step) => {
+            ExpressionKind::Step(Place::Local(index), step) => {
                 let variable = self.variable(index);
                 // Before the variable, it gives the variable itself, which is
                 // read later: `++x + x++` is 5 if `x` was 1.
@@ -335,18 +397,7 @@ impl Compiler<'_> {
                     self.add(Instruction::Move { to, from: variable }, span);
                     to
                 };
-                let (to, from, value) = (variable, variable, if step.adds { 1 } else { -1 });
-                let instruction = if expression.result == Some(Type::Double) {
-                    let right = self.take()?;
-                    let one = self.load_double(right, value.into());
-                    self.add(one, span);
-                    self.release(right);
-                    let left = from;
-                    Instruction::AddDouble { to, left, right }
-                } else {
-                    Instruction::AddConstantInt { to, from, value }
-                };
-                self.add(instruction, span);
+                self.add_step(variable, variable, step, expression.result, span)?;
                 return Ok(place);
             }
             ExpressionKind::Call(function, ref arguments) => {
@@ -357,6 +408,30 @@ impl Compiler<'_> {
         };
         self.add(instruction, span);
         Ok(to)
+    }
+
+    /// Adds the calculation of `++` or `--`.
+    fn add_step(
+        &mut self,
+        to: Register,
+        from: Register,
+        step: Step,
+        result: Option<Type>,
+        span: Span,
+    ) -> Compiled<()> {
+        let value = if step.adds { 1 } else { -1 };
+        let instruction = if result == Some(Type::Double) {
+            let right = self.take()?;
+            let one = self.load_double(right, value.into());
+            self.add(one, span);
+            self.release(right);
+            let left = from;
+            Instruction::AddDouble { to, left, right }
+        } else {
+            Instruction::AddConstantInt { to, from, value }
+        };
+        self.add(instruction, span);
+        Ok(())
     }
 
     /// Removes the last instruction if it turns the truth of a value around, and
@@ -551,11 +626,11 @@ impl Compiler<'_> {
         }
     }
 
-    fn place(&self, id: ExpressionId) -> Register {
+    pub(super) fn place(&self, id: ExpressionId) -> Register {
         self.places.get(id.0).copied().unwrap_or(Register(0))
     }
 
-    fn use_of(&self, id: ExpressionId) -> Use {
+    pub(super) fn use_of(&self, id: ExpressionId) -> Use {
         self.uses.get(id.0).copied().unwrap_or(Use::Value)
     }
 
