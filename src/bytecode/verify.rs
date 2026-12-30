@@ -11,6 +11,11 @@ impl Bytecode {
     ///
     /// Fails with the function and what is wrong with it.
     pub(crate) fn verify(&self) -> Result<(), (FunctionId, &'static str)> {
+        for id in self.classes.iter().flat_map(|it| it.virtuals.iter()) {
+            if self.function(*id).is_none() {
+                return Err((*id, "a class has a function that does not exist"));
+            }
+        }
         for (index, function) in self.functions.iter().enumerate() {
             let id = FunctionId::new(index);
             if let Some(code) = &function.code {
@@ -134,7 +139,7 @@ impl Bytecode {
                     fits(called, first, code.registers)
                 }
                 Instruction::CallNative { function, first } => {
-                    let called = self.function(function).filter(|it| it.code.is_none());
+                    let called = self.function(function).filter(|it| it.is_native());
                     fits(called, first, code.registers)
                 }
                 Instruction::Return => signature.results.is_empty(),

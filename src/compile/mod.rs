@@ -48,6 +48,7 @@ pub(crate) fn compile(
     let classes = index.classes().map(|id| Class {
         name: index.class_name(id),
         fields: index.field_count(id),
+        virtuals: index.virtuals(id),
     });
     Bytecode {
         classes: classes.collect(),

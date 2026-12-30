@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::source::{Sources, Span};
 use crate::types::{ClassId, FunctionId, Signature, Type};
@@ -50,6 +52,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
     let class = Class {
         name: "Monster".into(),
         fields: 2,
+        virtuals: Arc::default(),
     };
     Bytecode {
         classes: vec![class],
@@ -642,4 +645,13 @@ fn faulty_instructions_for_objects_are_refused() {
         assert!(index == 0 || !verified(with_objects(R2, R1, 0), index));
     }
     assert!(!verified(with_objects(R0, R1, 1), 0));
+}
+
+#[test]
+fn faulty_tables_of_virtual_functions_are_refused() {
+    let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
+    bytecode.classes[0].virtuals = Arc::new(vec![id(1)]);
+    assert!(bytecode.verify().is_ok());
+    bytecode.classes[0].virtuals = Arc::new(vec![id(1), id(3)]);
+    assert!(bytecode.verify().is_err(), "no such function");
 }

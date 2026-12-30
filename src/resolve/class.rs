@@ -261,6 +261,12 @@ impl Index {
         self.classes.get(class.index())?.parent
     }
 
+    /// The virtual functions of a class.
+    pub(crate) fn virtuals(&self, class: ClassId) -> Arc<Vec<FunctionId>> {
+        let class = self.classes.get(class.index());
+        class.map(|it| it.virtuals.clone()).unwrap_or_default()
+    }
+
     /// What a name means in a class and in each of its parents that has it.
     pub(super) fn members(&self, class: ClassId, name: NameId) -> impl Iterator<Item = Member> {
         let lineage = self.lineage(class);

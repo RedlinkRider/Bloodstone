@@ -26,6 +26,8 @@ pub(crate) struct Class {
     pub(crate) name: Arc<str>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
+    /// The virtual functions of its objects, each at its place.
+    pub(crate) virtuals: Arc<Vec<FunctionId>>,
 }
 
 #[derive(Debug)]

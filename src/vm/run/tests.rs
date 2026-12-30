@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::super::program::Program;
 use super::{Failure, Linked, Machine, Shared, Stop, int_from_bits, int_to_bits};
 use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
@@ -55,7 +57,11 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
 
 fn class(name: &str, fields: usize) -> Class {
     let name = name.into();
-    Class { name, fields }
+    Class {
+        name,
+        fields,
+        virtuals: Arc::default(),
+    }
 }
 
 fn machine() -> Machine {
