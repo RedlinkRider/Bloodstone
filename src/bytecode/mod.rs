@@ -37,9 +37,28 @@ pub(crate) struct Code {
     pub(crate) registers: usize,
     /// The numbers for [`Instruction::LoadDouble`].
     pub(crate) doubles: Vec<f64>,
+    /// Where each [`Instruction::Switch`] leads.
+    pub(crate) switches: Vec<Cases>,
     pub(crate) instructions: Vec<Instruction>,
     /// Where each instruction comes from.
     pub(crate) spans: Vec<Span>,
+}
+
+/// The instructions that a `switch` may go on at.
+#[derive(Debug, Default)]
+pub(crate) struct Cases {
+    /// One for each value, in their order, so that it is found quickly.
+    pub(crate) targets: Vec<(i32, u32)>,
+    /// The one for all other values.
+    pub(crate) otherwise: u32,
+}
+
+impl Cases {
+    pub(crate) fn target(&self, value: i32) -> u32 {
+        let found = self.targets.binary_search_by_key(&value, |it| it.0);
+        let target = found.ok().and_then(|index| self.targets.get(index));
+        target.map_or(self.otherwise, |it| it.1)
+    }
 }
 
 /// A numbered place for a value within a running function.
@@ -283,6 +302,12 @@ pub(crate) enum Instruction {
         left: Register,
         right: Register,
         target: u32,
+    },
+    /// Goes on where the function's [`Cases`] of that number say.
+    #[cfg_attr(not(test), expect(dead_code, reason = "`compile` will use it next"))]
+    Switch {
+        value: Register,
+        index: u32,
     },
     /// Calls a script function. The arguments stand in the registers from
     /// `first` on, which become the first registers of the called function.

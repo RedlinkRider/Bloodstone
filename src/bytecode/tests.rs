@@ -1,4 +1,4 @@
-use super::{Bytecode, Code, Function, Instruction, Register};
+use super::{Bytecode, Cases, Code, Function, Instruction, Register};
 use crate::source::{Sources, Span};
 use crate::types::{FunctionId, Signature, Type};
 
@@ -35,6 +35,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
             doubles: vec![0.1, -3.0],
             instructions: instructions.to_vec(),
             spans,
+            ..Code::default()
         })
     };
     let two = [
@@ -332,6 +333,57 @@ fn faulty_conditions_are_refused() {
     for instruction in faulty.concat() {
         assert!(!is_valid(instruction), "{instruction:?}");
     }
+}
+
+/// A `switch` that leads back to itself, with these targets.
+fn choosing(targets: Vec<(i32, u32)>, otherwise: u32, index: u32) -> Bytecode {
+    let mut bytecode = program(1, &[Instruction::Switch { value: R0, index }]);
+    let code = bytecode.functions[2].code.as_mut().unwrap();
+    code.switches.push(Cases { targets, otherwise });
+    bytecode
+}
+
+#[test]
+fn the_listing_shows_a_switch() {
+    let bytecode = choosing(vec![(-5, 0), (7, 0)], 0, 0);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  switch    r0: -5 to 0, 7 to 0, otherwise 0
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn a_faulty_switch_is_refused() {
+    assert!(choosing(vec![], 0, 0).verify().is_ok());
+    for faulty in [
+        choosing(vec![], 0, 1),
+        choosing(vec![], 1, 0),
+        choosing(vec![(1, 0), (2, 1)], 0, 0),
+        choosing(vec![(2, 0), (1, 0)], 0, 0),
+        choosing(vec![(1, 0), (1, 0)], 0, 0),
+        program(
+            1,
+            &[Instruction::Switch {
+                value: R2,
+                index: 0,
+            }],
+        ),
+    ] {
+        assert!(faulty.verify().is_err(), "{faulty:?}");
+    }
+    let mut elsewhere = choosing(vec![], 0, 0);
+    let code = elsewhere.functions[2].code.as_mut().unwrap();
+    code.instructions[0] = Instruction::Switch {
+        value: R1,
+        index: 0,
+    };
+    assert!(elsewhere.verify().is_err());
 }
 
 #[test]

@@ -443,6 +443,11 @@ fn run_function(
                     *next = target as usize;
                 }
             }
+            Instruction::Switch { value, index } => {
+                let cases = code.switches.get(index as usize);
+                let cases = cases.ok_or(Stop::Broken)?;
+                *next = cases.target(int(registers, value)) as usize;
+            }
             Instruction::Call { function, first } => return Ok(Step::Call(function, first)),
             Instruction::CallNative { function, first } => {
                 return Ok(Step::CallNative(function, first));

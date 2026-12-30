@@ -1,6 +1,6 @@
 use super::super::program::Program;
 use super::{Failure, Linked, Machine, Stop, int_from_bits, int_to_bits};
-use crate::bytecode::{Bytecode, Code, Function, Instruction, Register};
+use crate::bytecode::{Bytecode, Cases, Code, Function, Instruction, Register};
 use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
@@ -30,6 +30,10 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         doubles: vec![2.5],
         spans: vec![Span::default(); instructions.len()],
         instructions,
+        switches: vec![Cases {
+            targets: vec![(i32::MIN, 3), (-1, 1), (4, 3), (i32::MAX, 1)],
+            otherwise: 5,
+        }],
     };
     let function = Function {
         class: "T".into(),
@@ -404,5 +408,32 @@ fn faulty_bytecode_is_an_error() {
     ] {
         let program = assembled(0, 0, instructions);
         assert_eq!(call(&mut machine(), &program, &[]), Err(Stop::Broken));
+    }
+}
+
+#[test]
+fn a_switch_goes_on_at_the_case_of_the_value() {
+    let load = |value| {
+        let to = Register(0);
+        let end = Instruction::ReturnValue { from: to };
+        [Instruction::LoadInt { to, value }, end]
+    };
+    let switch = Instruction::Switch {
+        value: Register(0),
+        index: 0,
+    };
+    let instructions = [&[switch][..], &load(10), &load(20), &load(30)].concat();
+    let program = assembled(1, 1, instructions);
+
+    for (value, expected) in [
+        (i32::MIN, 20),
+        (-1, 10),
+        (4, 20),
+        (i32::MAX, 10),
+        (0, 30),
+        (i32::MIN + 1, 30),
+        (5, 30),
+    ] {
+        assert_eq!(call(&mut machine(), &program, &[value]), Ok(expected));
     }
 }

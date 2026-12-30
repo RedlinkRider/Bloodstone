@@ -77,6 +77,15 @@ impl Bytecode {
                     exists(to) && exists(left) && exists(right)
                 }
                 Instruction::Jump { target } => leads(target),
+                Instruction::Switch { value, index } => {
+                    let cases = code.switches.get(index as usize);
+                    exists(value)
+                        && cases.is_some_and(|it| {
+                            leads(it.otherwise)
+                                && it.targets.iter().all(|(_, target)| leads(*target))
+                                && it.targets.is_sorted_by(|a, b| a.0 < b.0)
+                        })
+                }
                 Instruction::JumpIfZero { value, target }
                 | Instruction::JumpIfNotZero { value, target } => exists(value) && leads(target),
                 Instruction::JumpIfEqualInt {
@@ -116,7 +125,10 @@ impl Bytecode {
         }
         match code.instructions.last() {
             Some(
-                Instruction::Return | Instruction::ReturnValue { .. } | Instruction::Jump { .. },
+                Instruction::Return
+                | Instruction::ReturnValue { .. }
+                | Instruction::Jump { .. }
+                | Instruction::Switch { .. },
             ) => Ok(()),
             _ => Err("the last instruction does not leave the function"),
         }

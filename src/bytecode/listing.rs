@@ -208,6 +208,17 @@ impl Bytecode {
             } => {
                 writeln!(out, "jump.int  {target} if r{} <= r{}", left.0, right.0)
             }
+            Instruction::Switch { value, index } => {
+                write!(out, "switch    r{}: ", value.0)?;
+                let cases = code.switches.get(index as usize);
+                let Some(cases) = cases else {
+                    return writeln!(out, "missing cases");
+                };
+                for (value, target) in &cases.targets {
+                    write!(out, "{value} to {target}, ")?;
+                }
+                writeln!(out, "otherwise {}", cases.otherwise)
+            }
             Instruction::Call { function, first } => {
                 write!(out, "call      ")?;
                 self.call(function, first.0, out)
