@@ -252,6 +252,13 @@ impl Compiler<'_> {
                     _ => Ok(self.place(value)),
                 };
             }
+            ExpressionKind::Field(object, field) => {
+                let from = self.place(object);
+                self.release(from);
+                let to = self.take()?;
+                let (object, field) = (from, field.index);
+                (to, Instruction::LoadField { to, object, field })
+            }
             ExpressionKind::Assign(index, value) => {
                 return self.set(id, self.variable(index), self.place(value), span);
             }

@@ -13,7 +13,8 @@ use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, FunctionId, Signature, Type};
 use body::{resolve_body, resolve_values};
-use class::{Class, Member};
+use class::Class;
+pub(crate) use class::Member;
 
 /// All classes, functions and constants, in the order of the packages and their text.
 #[derive(Debug, Default)]
@@ -99,6 +100,8 @@ pub(crate) enum Meaning {
     Constant(ConstantId),
     /// The class before the name of a function or constant. It is not a value.
     Class(ClassId),
+    /// A name behind an object, whose type tells what it means.
+    Member,
     /// A call of `new`, which creates an object of the class.
     New(ClassId),
     /// Nothing, which has been reported.
@@ -321,7 +324,7 @@ impl Index {
 
     /// A function of a class or of its parents.
     pub(crate) fn find_function(&self, class: ClassId, name: &str) -> Option<FunctionId> {
-        match self.member(class, self.names.find(name)?)? {
+        match self.member_named(class, name)? {
             Member::Function(function) => Some(function),
             _ => None,
         }

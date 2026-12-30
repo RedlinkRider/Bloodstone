@@ -1,9 +1,10 @@
-//! Where objects of a class fit.
+//! Objects: where they fit, and their members.
 
 use super::tree::{ExpressionId, ExpressionKind};
-use super::{Checker, NO_NUMBER};
+use super::{Checker, Found, NO_NUMBER};
 use crate::error::quoted;
-use crate::parse::tree::BinaryOperator;
+use crate::parse::tree::{self as parsed, BinaryOperator, Name};
+use crate::resolve::Member;
 use crate::source::Span;
 use crate::types::Type;
 
@@ -98,5 +99,47 @@ impl Checker<'_, '_> {
                 None
             }
         }
+    }
+
+    /// A name behind an object.
+    pub(super) fn member(
+        &mut self,
+        object: parsed::ExpressionId,
+        name: Name<'_>,
+        span: Span,
+    ) -> Found {
+        let Some(object) = self.value(object) else {
+            return Found::Neither;
+        };
+        let Some(found) = self.type_of(object) else {
+            return Found::Neither;
+        };
+        let text = quoted(name.text);
+        let Type::Object(class) = found else {
+            let message = format!("{} has no member {text}", self.described(found));
+            self.errors.report(name.span, message);
+            return Found::Neither;
+        };
+        let message = match self.program.index.member_named(class, name.text) {
+            Some(Member::Field(field)) => {
+                let kind = field
+                    .result
+                    .map(|it| (ExpressionKind::Field(object, field), it));
+                return self.add_found(kind, span);
+            }
+            Some(Member::Constant(constant)) => {
+                // QUIRK(an-object-before-a-constant-is-ignored): not even a call
+                // that gives it runs. Seen in UZDoom 5.0.4.
+                let first = self.start(object);
+                self.checked.expressions.truncate(first.0);
+                return self.named_constant(constant, span);
+            }
+            Some(Member::Function(_)) => format!("{text} is a function, not a value"),
+            Some(Member::Enumeration) | None => {
+                format!("{} has no member {text}", self.described(found))
+            }
+        };
+        self.errors.report(name.span, message);
+        Found::Neither
     }
 }

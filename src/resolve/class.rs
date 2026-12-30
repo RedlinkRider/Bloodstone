@@ -39,7 +39,7 @@ pub(super) struct Class {
 
 /// What a name means in a class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum Member {
+pub(crate) enum Member {
     Function(FunctionId),
     /// Also one of the names in an enumeration.
     Constant(ConstantId),
@@ -268,6 +268,11 @@ impl Index {
             field.index = field.index.saturating_add(above);
         }
         Some(member)
+    }
+
+    /// The same for the text of a name.
+    pub(crate) fn member_named(&self, class: ClassId, name: &str) -> Option<Member> {
+        self.member(class, self.names.find(name)?)
     }
 
     /// The same, but without the constant that is `defined` there.

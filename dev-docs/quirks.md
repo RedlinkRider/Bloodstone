@@ -291,9 +291,13 @@ The two values of `?:` have to be objects of the same class, or one of them `nul
 Monster a = is_strong ? new("Imp") : new("Monster");   // error
 ```
 
+### An object before a constant is ignored
+
+A constant can be read through an object, as in `imp.SIZE`. Only the class of the object matters: it can be `null`, and a call that gives it does not even run.
+
 ### Float is double
 
-For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Fields are not supported yet, so nothing is known about them here.
+For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Setting a field is not supported yet.
 
 ### Large numbers lose their upper bits
 

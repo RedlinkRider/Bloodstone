@@ -11,7 +11,7 @@ use std::ops::RangeInclusive;
 
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
-use crate::resolve::{self, Meaning, Resolved};
+use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 use arguments::{MAX_ADDED, Part, too_many_added};
@@ -634,13 +634,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
                 _ => Found::Neither,
             },
-            (_, Meaning::Constant(constant)) => match self.constants.get(constant.0) {
-                Some(Some(value)) => {
-                    let result = value.natural_type();
-                    self.add(value.converted(result), Some(result), span)
-                }
-                _ => Found::Neither,
-            },
+            (_, Meaning::Constant(constant)) => self.named_constant(constant, span),
+            (&parsed::ExpressionKind::Member(object, name), Meaning::Member) => {
+                self.member(object, name, span)
+            }
             (_, Meaning::New(class)) => {
                 self.add(ExpressionKind::New(class), Some(Type::Object(class)), span)
             }
@@ -730,6 +727,16 @@ impl<'all, 'text> Checker<'all, 'text> {
                 | parsed::ExpressionKind::Is(..),
                 _,
             ) => Found::Neither,
+        }
+    }
+
+    fn named_constant(&mut self, id: ConstantId, span: Span) -> Found {
+        match self.constants.get(id.0) {
+            Some(Some(value)) => {
+                let result = value.natural_type();
+                self.add(value.converted(result), Some(result), span)
+            }
+            _ => Found::Neither,
         }
     }
 

@@ -132,10 +132,11 @@ impl Checker<'_, '_> {
     }
 
     /// The first of the parts of an expression, which stand in a row before it.
-    fn start(&self, mut id: ExpressionId) -> ExpressionId {
+    pub(super) fn start(&self, mut id: ExpressionId) -> ExpressionId {
         while let Some(expression) = self.checked.expressions.get(id.0) {
             id = match &expression.kind {
                 ExpressionKind::Convert(first)
+                | ExpressionKind::Field(first, _)
                 | ExpressionKind::Unary(_, first)
                 | ExpressionKind::Binary(_, first, _)
                 | ExpressionKind::Logical(_, first, _)

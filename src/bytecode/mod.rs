@@ -324,7 +324,6 @@ pub(crate) enum Instruction {
         class: ClassId,
     },
     // These two end the call if `object` is `null`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
     LoadField {
         to: Register,
         object: Register,

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Type};
+use crate::types::{ClassId, Field, FunctionId, Type};
 
 /// The statements of a function, and all expressions in them that are values
 /// or calls. The parts of an expression always come before it.
@@ -174,6 +174,8 @@ pub(crate) enum ExpressionKind {
     New(ClassId),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
+    /// A field of an object, which is read at once.
+    Field(ExpressionId, Field),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
     /// Gives a value another type, as a script asked for.

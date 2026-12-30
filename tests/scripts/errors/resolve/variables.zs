@@ -11,7 +11,7 @@ class Variables
 	static void TooLate() { { int y; } y = 1; } // ERROR: unknown name `y`
 	static void SetFunction() { F = 1; } // ERROR: `F` is a function, not a value
 	static void SetClass() { Other = 1; } // ERROR: `Other` is a class, not a value
-	static void HidesClass() { int other; Other.F(); } // ERROR: a member of something other than a class is not supported yet
+	static void HidesClass() { int other; Other.F(); } // ERROR: calling a function of an object is not supported yet
 	static void OnlyInside(int a) { if (a) int x = 1; x = 2; } // ERROR: unknown name `x`
 	static void OnlyInElse(int a) { if (a) ; else { int x; } a = x; } // ERROR: unknown name `x`
 	static void Inner() { do { int x; } while (x) } // ERROR: unknown name `x`

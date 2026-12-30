@@ -433,7 +433,7 @@ impl<'all, 'text> Scope<'all, 'text> {
         expression.map(|it| it.span).unwrap_or_default()
     }
 
-    /// `object.name`, where only a class can be the object for now.
+    /// `object.name`, where the object can also be a class.
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
             (Some(&Meaning::Class(class)), Role::Called) => {
@@ -458,7 +458,12 @@ impl<'all, 'text> Scope<'all, 'text> {
             }
             // The object has its own error, as a name that is no value.
             (Some(Meaning::Unknown), _) => return Meaning::Unknown,
-            _ => "a member of something other than a class is not supported yet".to_owned(),
+            (_, Role::Called) => "calling a function of an object is not supported yet".to_owned(),
+            // The objects in a constant are never known.
+            _ if self.defined.is_some() => {
+                "this is not known while loading, so it cannot be a constant".to_owned()
+            }
+            _ => return Meaning::Member,
         };
         self.errors.report(name.span, message);
         Meaning::Unknown

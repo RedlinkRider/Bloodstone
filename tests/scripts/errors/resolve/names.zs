@@ -7,13 +7,13 @@ class Names
 	static int NotCalled() { return Value; } // ERROR: `Value` is a function, not a value
 	static int NotAValue() { return Other; } // ERROR: `Other` is a class, not a value
 	static int Constant() { return Other.One; } // ERROR: `One` is a function, not a value
-	static int OfValue(int a) { return a.One(); } // ERROR: a member of something other than a class is not supported yet
+	static int OfValue(int a) { return a.One(); } // ERROR: calling a function of an object is not supported yet
 	static int Twice() { return Value()(); } // ERROR: only a function can be called
 	static int Number() { return 1(2); } // ERROR: only a function can be called
 	static int Cast() { return Other(1); } // ERROR: a cast to a class is not supported yet
 	static int Two() { return x + F(y); } // ERROR: unknown name `x` // ERROR: unknown function `F` // ERROR: unknown name `y`
 
-	static int Hidden(int Other) { return Other.One(); } // ERROR: a member of something other than a class is not supported yet
+	static int Hidden(int Other) { return Other.One(); } // ERROR: calling a function of an object is not supported yet
 	static int Third() { return 1; }
 	static int HiddenToo() { return Third.One(); } // ERROR: `Third` is a function, not a value
 }

@@ -22,3 +22,9 @@ class Hides
 	static int Call() { return new(5); }
 	const MADE = new("Hides"); // ERROR: text is not supported yet
 }
+
+class Object3
+{
+	const Size = 5;
+	const OfObject = new("Object3").Size; // ERROR: this is not known while loading, so it cannot be a constant
+}

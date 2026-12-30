@@ -20,8 +20,6 @@ class Constants
 	static int NotCalled() { return Other.G; } // ERROR: `G` is a function, not a value
 	static int Global() { return Constants.Wrong; } // ERROR: this class has no constant `Wrong`
 	static int Called() { return Inside(); } // ERROR: unknown function `Inside`
-	static int Hidden() { return Third.One; } // ERROR: a member of something other than a class is not supported yet
-	static int OfConstant() { return Two.One; } // ERROR: a member of something other than a class is not supported yet
 }
 
 class Other { static int G() { return 1; } }
