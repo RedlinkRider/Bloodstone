@@ -7,7 +7,8 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use tree::{Body, Expression, ExpressionId, ExpressionKind, Statement};
+use parsed::Block;
+use tree::{Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
 /// if the host implements the function. It may be used only if no error was
@@ -21,7 +22,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<B
                 program,
                 signature: &function.signature,
                 body,
-                found: Vec::with_capacity(body.tree.expressions.len()),
+                found: vec![Found::Neither; body.tree.expressions.len()],
                 checked: Body::default(),
                 errors,
             };
@@ -44,7 +45,7 @@ struct Checker<'all, 'text> {
     program: &'all Resolved<'text>,
     signature: &'all Signature,
     body: &'all resolve::Body<'text>,
-    /// One entry for each expression of the syntax tree looked at so far.
+    /// One entry for each expression of the syntax tree.
     found: Vec<Found>,
     checked: Body,
     errors: &'all mut Errors,
@@ -53,50 +54,72 @@ struct Checker<'all, 'text> {
 impl Checker<'_, '_> {
     fn body(mut self) -> Body {
         let body = self.body;
-        for (expression, meaning) in body.tree.expressions.iter().zip(&body.meanings) {
-            let found = self.expression(expression, *meaning);
-            self.found.push(found);
+        let block = &body.tree.block;
+        self.checked.statements = self.block(block);
+        if self.signature.result.is_some() && !block.statements.last().is_some_and(returns) {
+            self.no_return(block);
         }
-        for statement in &body.tree.statements {
-            self.statement(statement);
-        }
-        if self.signature.result.is_some() {
-            self.ending(&body.tree);
-        }
-        self.checked.end = body.tree.end;
+        self.checked.end = block.end;
         self.checked
     }
 
-    /// Whether a function that gives a value ends with `return`.
-    fn ending(&mut self, tree: &parsed::Body<'_>) {
-        let is_return = |it: &parsed::Statement| matches!(it, parsed::Statement::Return(..));
-        let after = tree.statements.iter().rev().take_while(|it| !is_return(it));
-        // QUIRK: only the last statement counts, so `return 1; F();` is an
-        // error although its end is never reached. Seen in UZDoom 5.0.4.
-        let (span, message) = match after.last() {
-            Some(&parsed::Statement::Evaluate(first)) if tree.statements.iter().any(is_return) => {
-                let first = tree.expressions.get(first.0).map(|it| it.span);
+    /// Reports that a function which gives a value does not end with `return`.
+    fn no_return(&mut self, block: &Block) {
+        if let Some(parsed::Statement::Block(last)) = block.statements.last()
+            && last.statements.iter().any(returns)
+        {
+            return self.no_return(last);
+        }
+        let last_return = block.statements.iter().rposition(returns);
+        let next = last_return.and_then(|index| block.statements.get(index + 1));
+        let (span, message) = match next {
+            Some(next) => {
                 let message = "this never runs; `return` has to be the last statement here";
-                (first.unwrap_or(tree.end), message)
+                (self.start_of(next), message)
             }
-            None if !tree.statements.is_empty() => return,
-            _ => (
-                tree.end,
+            None => (
+                block.end,
                 "the function has to end with `return` and a value",
             ),
         };
         self.errors.report(span, message);
     }
 
-    fn statement(&mut self, statement: &parsed::Statement) {
-        let checked = match *statement {
+    /// The place of a statement, or of its first part.
+    fn start_of(&self, statement: &parsed::Statement) -> Span {
+        match statement {
+            parsed::Statement::Block(block) => block.start,
+            parsed::Statement::Return(span, _) => *span,
+            parsed::Statement::Evaluate(value) => self.span(value.id),
+        }
+    }
+
+    fn block(&mut self, block: &Block) -> Vec<Statement> {
+        let statements = block.statements.iter();
+        statements.filter_map(|it| self.statement(it)).collect()
+    }
+
+    /// Checks a statement. What is missing has been reported.
+    fn statement(&mut self, statement: &parsed::Statement) -> Option<Statement> {
+        match *statement {
+            parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
+            parsed::Statement::Evaluate(root) => {
+                let first = self.expressions(root);
+                match self.found(root.id) {
+                    Found::Value(id) | Found::Nothing(id) => {
+                        Some(Statement::Evaluate(Root { id, first }))
+                    }
+                    Found::Neither => None,
+                }
+            }
             parsed::Statement::Return(span, value) => {
+                let first = value.map(|root| self.expressions(root));
                 let value = match (value, self.signature.result) {
-                    (Some(value), Some(_)) => self.value(value),
+                    (Some(root), Some(_)) => Some(self.value(root.id)?),
                     (None, None) => None,
-                    (Some(value), None) => {
+                    (Some(root), None) => {
                         let message = "a `void` function cannot return a value";
-                        self.errors.report(self.span(value), message);
+                        self.errors.report(self.span(root.id), message);
                         None
                     }
                     (None, Some(_)) => {
@@ -104,14 +127,27 @@ impl Checker<'_, '_> {
                         None
                     }
                 };
-                Statement::Return(span, value)
+                let root = value.zip(first).map(|(id, first)| Root { id, first });
+                Some(Statement::Return(span, root))
             }
-            parsed::Statement::Evaluate(id) => match self.found(id) {
-                Found::Value(id) | Found::Nothing(id) => Statement::Evaluate(id),
-                Found::Neither => return,
-            },
-        };
-        self.checked.statements.push(checked);
+        }
+    }
+
+    /// Checks an expression with all its parts. Gives the place that the first
+    /// of them has among the checked ones.
+    fn expressions(&mut self, root: parsed::Root) -> ExpressionId {
+        let first = ExpressionId(self.checked.expressions.len());
+        let body = self.body;
+        for id in root.parts() {
+            let expression = body.tree.expressions.get(id.0);
+            if let Some((expression, meaning)) = expression.zip(body.meanings.get(id.0)) {
+                let found = self.expression(expression, *meaning);
+                if let Some(place) = self.found.get_mut(id.0) {
+                    *place = found;
+                }
+            }
+        }
+        first
     }
 
     fn expression(&mut self, expression: &parsed::Expression<'_>, meaning: Meaning) -> Found {
@@ -200,6 +236,17 @@ impl Checker<'_, '_> {
 
     fn found(&self, id: parsed::ExpressionId) -> Found {
         self.found.get(id.0).copied().unwrap_or(Found::Neither)
+    }
+}
+
+/// Whether a statement counts as one that always returns.
+// QUIRK: only the last statement of a block counts, so `return 1; F();` does
+// not, although its end is never reached. Seen in UZDoom 5.0.4.
+fn returns(statement: &parsed::Statement) -> bool {
+    match statement {
+        parsed::Statement::Block(block) => block.statements.last().is_some_and(returns),
+        parsed::Statement::Return(..) => true,
+        parsed::Statement::Evaluate(_) => false,
     }
 }
 

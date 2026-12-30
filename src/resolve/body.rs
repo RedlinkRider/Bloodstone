@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use super::{Body, Meaning, Resolved, Unresolved};
 use crate::error::{Errors, quoted};
 use crate::names::NameId;
-use crate::parse::tree::{self, ExpressionId, ExpressionKind, Name};
+use crate::parse::tree::{self, Block, ExpressionId, ExpressionKind, Name, Root, Statement};
 use crate::source::Span;
 use crate::types::ClassId;
 
@@ -46,13 +46,7 @@ impl<'text> Resolved<'text> {
             meanings: vec![Meaning::Unknown; count],
             errors,
         };
-        // From the end, where each expression comes before its parts.
-        for id in (0..count).rev().map(ExpressionId) {
-            scope.give_roles(id);
-        }
-        for id in (0..count).map(ExpressionId) {
-            scope.expression(id);
-        }
+        scope.block(&body.tree.block);
         let meanings = scope.meanings;
         Body {
             tree: body.tree,
@@ -62,6 +56,26 @@ impl<'text> Resolved<'text> {
 }
 
 impl<'text> Scope<'_, 'text> {
+    fn block(&mut self, block: &Block) {
+        for statement in &block.statements {
+            match statement {
+                Statement::Block(block) => self.block(block),
+                Statement::Return(_, None) => {}
+                Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
+            }
+        }
+    }
+
+    fn root(&mut self, root: Root) {
+        // From the end, where each expression comes before its parts.
+        for id in root.parts().rev() {
+            self.give_roles(id);
+        }
+        for id in root.parts() {
+            self.expression(id);
+        }
+    }
+
     /// Tells the parts of an expression what it makes of them.
     fn give_roles(&mut self, id: ExpressionId) {
         let tree = self.tree;

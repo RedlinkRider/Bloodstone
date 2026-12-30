@@ -1,5 +1,5 @@
 use super::parse;
-use super::tree::{BinaryOperator, Body, ExpressionId, ExpressionKind, Statement, Tree};
+use super::tree::{BinaryOperator, Block, Body, ExpressionId, ExpressionKind, Statement, Tree};
 use crate::error::Errors;
 use crate::source::{Sources, Span};
 
@@ -58,20 +58,32 @@ fn outline(text: &str) -> Vec<String> {
                 parameters.join(", ")
             ));
             let Some(body) = function.body else { continue };
-            assert_eq!(at(body.end), "}");
-            for statement in &body.statements {
-                if let Statement::Return(span, _) = statement {
-                    assert!(at(*span).eq_ignore_ascii_case("return"));
-                }
-                lines.push(match statement {
-                    Statement::Return(_, None) => "return".to_owned(),
-                    Statement::Return(_, Some(value)) => format!("return {}", shown(&body, *value)),
-                    Statement::Evaluate(value) => shown(&body, *value),
-                });
-            }
+            block(&body, &body.block, text, &mut lines);
         }
     }
     lines
+}
+
+fn block(body: &Body<'_>, block: &Block, text: &str, lines: &mut Vec<String>) {
+    let at = |span: Span| &text[span.start as usize..span.end as usize];
+    assert_eq!([at(block.start), at(block.end)], ["{", "}"]);
+    for statement in &block.statements {
+        let line = match statement {
+            Statement::Block(inner) => {
+                lines.push("{".to_owned());
+                self::block(body, inner, text, lines);
+                "}".to_owned()
+            }
+            Statement::Return(span, value) => {
+                assert!(at(*span).eq_ignore_ascii_case("return"));
+                value.map_or("return".to_owned(), |value| {
+                    format!("return {}", shown(body, value.id))
+                })
+            }
+            Statement::Evaluate(value) => shown(body, value.id),
+        };
+        lines.push(line);
+    }
 }
 
 /// The only statement of a function that returns `value`.
@@ -149,6 +161,14 @@ fn an_expression_comes_after_its_parts() {
     }
     assert_eq!(body.expressions[0].span.start, 28);
     assert_eq!(body.expressions.last().unwrap().span.start, 27);
+}
+
+#[test]
+fn blocks_can_be_nested() {
+    assert_eq!(
+        outline("class A { int F() { G(1); { ; { return 2 + a; } } {} } }")[2..],
+        ["G[1]", "{", "{", "return (2 + a)", "}", "}", "{", "}"]
+    );
 }
 
 #[test]

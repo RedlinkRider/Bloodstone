@@ -1,7 +1,7 @@
 //! The fourth stage: from checked functions to bytecode.
 
 use crate::bytecode::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Body, Expression, ExpressionId, ExpressionKind, Statement};
+use crate::check::tree::{Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
 use crate::error::Errors;
 use crate::parse::tree::BinaryOperator;
 use crate::resolve::Resolved;
@@ -53,7 +53,7 @@ struct Compiler<'all> {
     parameters: usize,
     /// Which expressions are arguments, and so need a register in line.
     is_argument: Vec<bool>,
-    /// Where the value of each expression so far is.
+    /// Where the value of each expression is, once it is compiled.
     places: Vec<Register>,
     /// The first register that is free.
     free: usize,
@@ -81,7 +81,7 @@ impl<'all> Compiler<'all> {
             body,
             parameters,
             is_argument,
-            places: Vec::with_capacity(body.expressions.len()),
+            places: vec![Register(0); body.expressions.len()],
             free: parameters,
             code,
         }
@@ -91,37 +91,51 @@ impl<'all> Compiler<'all> {
         if self.parameters > MAX_REGISTERS {
             return Err(TooManyRegisters);
         }
-        for statement in &self.body.statements {
-            match *statement {
-                Statement::Evaluate(value) => self.expressions_up_to(value)?,
-                Statement::Return(span, None) => self.add(Instruction::Return, span),
-                Statement::Return(span, Some(value)) => {
-                    self.expressions_up_to(value)?;
-                    let from = self.place(value);
-                    self.add(Instruction::ReturnValue { from }, span);
-                }
-            }
-            self.free = self.parameters;
-        }
-        if !matches!(self.body.statements.last(), Some(Statement::Return(..))) {
+        self.statements(&self.body.statements)?;
+        if !ends_with_return(&self.body.statements) {
             self.add(Instruction::Return, self.body.end);
         }
         Ok(self.code)
     }
 
-    /// Compiles the expressions of a statement, of which `last` is the whole.
-    fn expressions_up_to(&mut self, last: ExpressionId) -> Result<(), TooManyRegisters> {
-        let body = self.body;
-        let next = self.places.len()..=last.0;
-        for expression in body.expressions.get(next).unwrap_or_default() {
-            let place = self.expression(expression)?;
-            self.places.push(place);
+    fn statements(&mut self, statements: &[Statement]) -> Result<(), TooManyRegisters> {
+        for statement in statements {
+            match *statement {
+                Statement::Block(ref statements) => self.statements(statements)?,
+                Statement::Evaluate(value) => {
+                    self.root(value)?;
+                }
+                Statement::Return(span, None) => self.add(Instruction::Return, span),
+                Statement::Return(span, Some(value)) => {
+                    let from = self.root(value)?;
+                    self.add(Instruction::ReturnValue { from }, span);
+                }
+            }
+            self.free = self.parameters;
         }
         Ok(())
     }
 
+    /// Compiles an expression with all its parts and returns where its value
+    /// will be.
+    fn root(&mut self, root: Root) -> Result<Register, TooManyRegisters> {
+        let body = self.body;
+        let parts = (root.first.0..=root.id.0).map(ExpressionId);
+        for (id, expression) in parts.zip(body.expressions.iter().skip(root.first.0)) {
+            let place = self.expression(id, expression)?;
+            if let Some(entry) = self.places.get_mut(id.0) {
+                *entry = place;
+            }
+        }
+        Ok(self.place(root.id))
+    }
+
     /// Compiles the next expression and returns where its value will be.
-    fn expression(&mut self, expression: &Expression) -> Result<Register, TooManyRegisters> {
+    fn expression(
+        &mut self,
+        id: ExpressionId,
+        expression: &Expression,
+    ) -> Result<Register, TooManyRegisters> {
         let (to, instruction) = match expression.kind {
             ExpressionKind::Integer(value) => {
                 let to = self.take()?;
@@ -129,7 +143,7 @@ impl<'all> Compiler<'all> {
             }
             ExpressionKind::Parameter(index) => {
                 let from = register(index)?;
-                if self.is_argument.get(self.places.len()) != Some(&true) {
+                if self.is_argument.get(id.0) != Some(&true) {
                     return Ok(from);
                 }
                 let to = self.take()?;
@@ -185,6 +199,13 @@ impl<'all> Compiler<'all> {
     fn add(&mut self, instruction: Instruction, span: Span) {
         self.code.instructions.push(instruction);
         self.code.spans.push(span);
+    }
+}
+
+fn ends_with_return(statements: &[Statement]) -> bool {
+    match statements.last() {
+        Some(Statement::Block(statements)) => ends_with_return(statements),
+        last => matches!(last, Some(Statement::Return(..))),
     }
 }
 

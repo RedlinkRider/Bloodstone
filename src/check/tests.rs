@@ -1,5 +1,5 @@
 use super::check;
-use super::tree::{Body, ExpressionId, ExpressionKind, Statement};
+use super::tree::{Body, ExpressionId, ExpressionKind, Root, Statement};
 use crate::error::Errors;
 use crate::parse::parse;
 use crate::parse::tree::BinaryOperator;
@@ -44,9 +44,12 @@ fn only_values_and_calls_remain_with_their_types() {
     assert_eq!(found.collect::<Vec<_>>(), expected);
     // Both the difference and the call are placed where they start.
     assert!(body.expressions[2].span.start > body.expressions[3].span.start);
-    assert_eq!(body.statements[0], Statement::Evaluate(ExpressionId(3)));
-    let last = &body.statements[1];
-    assert!(matches!(last, Statement::Return(_, Some(ExpressionId(4)))));
+    let [first, last] = [(3, 0), (4, 4)].map(|(id, first)| Root {
+        id: ExpressionId(id),
+        first: ExpressionId(first),
+    });
+    assert_eq!(body.statements[0], Statement::Evaluate(first));
+    assert!(matches!(&body.statements[1], Statement::Return(_, Some(root)) if *root == last));
 }
 
 /// Seen in UZDoom 5.0.4, as the errors in `tests/scripts/errors/check`.
@@ -54,6 +57,7 @@ fn only_values_and_calls_remain_with_their_types() {
 fn what_fits_is_accepted() {
     checked(
         "class A { static void V() { return; F(1); } static void W() {} \
+         static int G() { { { return 1; } } } \
          static int F(int a) { 1; F(a); V(); return F(4000000000u) + 1u; } }",
     );
 }

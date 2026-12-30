@@ -51,21 +51,46 @@ pub(crate) struct Parameter<'text> {
 /// and no script can nest so deeply that this uses up the stack.
 #[derive(Debug, Default)]
 pub(crate) struct Body<'text> {
-    pub(crate) statements: Vec<Statement>,
+    pub(crate) block: Block,
     pub(crate) expressions: Vec<Expression<'text>>,
-    /// The closing brace.
+}
+
+/// Statements between curly brackets. How deeply they nest is limited, so the
+/// stages can go through them with functions that call themselves.
+#[derive(Debug, Default)]
+pub(crate) struct Block {
+    pub(crate) statements: Vec<Statement>,
+    /// The opening bracket.
+    pub(crate) start: Span,
+    /// The closing bracket.
     pub(crate) end: Span,
 }
 
 #[derive(Debug)]
 pub(crate) enum Statement {
-    Return(Span, Option<ExpressionId>),
+    Block(Block),
+    Return(Span, Option<Root>),
     /// An expression whose value is not used, such as a call.
-    Evaluate(ExpressionId),
+    Evaluate(Root),
+}
+
+/// An expression that is not a part of another one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Root {
+    pub(crate) id: ExpressionId,
+    /// The first of its parts. All of them stand between that and `id`.
+    pub(crate) first: ExpressionId,
+}
+
+impl Root {
+    /// The places of the expression and all its parts.
+    pub(crate) fn parts(self) -> impl DoubleEndedIterator<Item = ExpressionId> {
+        (self.first.0..=self.id.0).map(ExpressionId)
+    }
 }
 
 /// The place of an expression in its [`Body`].
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct ExpressionId(pub(crate) usize);
 
 #[derive(Debug)]

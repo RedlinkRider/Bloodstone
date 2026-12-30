@@ -2,7 +2,7 @@
 
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{BinaryOperator, Body, Expression, ExpressionId, ExpressionKind};
+use super::tree::{BinaryOperator, Body, Expression, ExpressionId, ExpressionKind, Root};
 use crate::source::Span;
 
 /// How deeply brackets and arguments may be nested. Reading them uses the
@@ -12,8 +12,10 @@ const MAX_DEPTH: usize = 256;
 
 impl<'text> Reader<'text, '_> {
     /// Reads an expression into `body`.
-    pub(super) fn expression(&mut self, body: &mut Body<'text>) -> Parsed<ExpressionId> {
-        self.sum(body, 0)
+    pub(super) fn expression(&mut self, body: &mut Body<'text>) -> Parsed<Root> {
+        let first = ExpressionId(body.expressions.len());
+        let id = self.sum(body, 0)?;
+        Ok(Root { id, first })
     }
 
     /// `depth` counts the expressions that this one is nested in.

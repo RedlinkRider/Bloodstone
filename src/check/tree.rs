@@ -10,16 +10,25 @@ use crate::types::{FunctionId, Type};
 pub(crate) struct Body {
     pub(crate) statements: Vec<Statement>,
     pub(crate) expressions: Vec<Expression>,
-    /// The closing brace.
+    /// The closing bracket.
     pub(crate) end: Span,
 }
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) enum Statement {
     /// Has a value exactly if the function gives one.
-    Return(Span, Option<ExpressionId>),
+    Return(Span, Option<Root>),
     /// An expression whose value is not used.
-    Evaluate(ExpressionId),
+    Evaluate(Root),
+    Block(Vec<Statement>),
+}
+
+/// An expression that is not a part of another one.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Root {
+    pub(crate) id: ExpressionId,
+    /// The first of its parts. All of them stand between that and `id`.
+    pub(crate) first: ExpressionId,
 }
 
 /// The place of an expression in its [`Body`].

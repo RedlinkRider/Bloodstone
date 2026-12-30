@@ -30,4 +30,6 @@ class Types
 		Nothing(); // ERROR: this never runs; `return` has to be the last statement here
 		Nothing();
 	}
+	static int NotLastBlock() { return 1; {} } // ERROR: this never runs; `return` has to be the last statement here
+	static int NotLastInBlock() { { return 1; One(1); } } // ERROR: this never runs; `return` has to be the last statement here
 }

@@ -3,6 +3,7 @@
 mod declaration;
 mod expression;
 mod reader;
+mod statement;
 mod token;
 mod tokenize;
 pub(crate) mod tree;

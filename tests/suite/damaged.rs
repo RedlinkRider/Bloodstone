@@ -60,6 +60,11 @@ fn long_and_deep_scripts() {
         repeated("(", 10_000),
         repeated(")", 10_000)
     )));
+    survive(&format!(
+        "class A {{ static void F() {{ {} {} }} }}",
+        repeated("{", 10_000),
+        repeated("}", 10_000)
+    ));
     survive(&function(&format!("1{}", repeated(" + 1", 100_000))));
 }
 
