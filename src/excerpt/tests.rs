@@ -89,6 +89,11 @@ fn long_lines_are_cut_around_the_mark() {
     assert_eq!(line, format!("{}...", &long[..80]));
     assert_eq!(marks, "^".repeat(80));
 
+    // The last wide character would need the columns 80 and 81.
+    let [line, marks] = drawn(&format!("a{}b", "\u{4e00}".repeat(50)), 0..151);
+    assert_eq!(line, format!("a{}...", "\u{4e00}".repeat(39)));
+    assert_eq!(marks, "^".repeat(79));
+
     let accents = "\u{301}".repeat(1_000);
     let [line, _] = drawn(&accents, 1_000..1_002);
     assert!(line.chars().count() < 200);

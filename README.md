@@ -41,6 +41,12 @@ Bloodstone hosts a command-line interface for manual use. This shows the instruc
 cargo run -- bytecode samples/rules.zs
 ```
 
+This checks scripts, and shows each error with a mark under the faulty part:
+
+```sh
+cargo run -- check samples/rules.zs
+```
+
 A program uses the library like this:
 
 ```rust

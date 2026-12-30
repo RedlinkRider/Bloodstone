@@ -4,9 +4,8 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script.
 
-- [ ] **A `check` command with readable errors.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and shows each error with its line and a mark under the faulty part, as the Rust compiler does. The library only reports facts: the file, the place and the message. Drawing them is a module of its own that knows nothing about ZScript and that no stage uses.
 - [ ] **A command that runs a function**, with an option for each limit of a session: instructions, nested calls of both kinds and memory.
 
 ## Then

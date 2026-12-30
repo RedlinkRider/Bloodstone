@@ -41,9 +41,9 @@ void Rules.Attack(int r0, int r1)
    2  samples/rules.zs:9  return
 ";
 
-/// Runs `bytecode` and gives the standard output, or the errors if it failed.
-fn bytecode(arguments: &[&str]) -> Result<String, String> {
-    let output = bloodstone(&[&["bytecode"], arguments].concat());
+/// Runs the tool and gives the standard output, or the errors if it failed.
+fn shown(arguments: &[&str]) -> Result<String, String> {
+    let output = bloodstone(arguments);
     let text = |bytes| String::from_utf8(bytes).unwrap();
     if output.status.success() {
         assert!(output.stderr.is_empty());
@@ -51,6 +51,10 @@ fn bytecode(arguments: &[&str]) -> Result<String, String> {
     }
     assert!(output.stdout.is_empty());
     Err(text(output.stderr))
+}
+
+fn bytecode(arguments: &[&str]) -> Result<String, String> {
+    shown(&[&["bytecode"], arguments].concat())
 }
 
 /// A new file for one test.
@@ -113,11 +117,81 @@ fn mistakes_in_a_bytecode_command_are_explained() {
         (vec![rules, "-o", "missing/folder"], "cannot write missing"),
         (
             vec![faulty.to_str().unwrap()],
-            "faulty.zs:2: unknown name `b`",
+            "faulty.zs:2:27\n  |\n2 | { static int F() { return b; } }\n  |                           ^\n\nerror: found 1 error\n",
         ),
     ] {
         let error = bytecode(&arguments).unwrap_err();
         assert!(error.starts_with("error: "), "{error}");
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+fn check(arguments: &[&str]) -> Result<String, String> {
+    shown(&[&["check"], arguments].concat())
+}
+
+#[test]
+fn scripts_are_checked_together_in_their_order() {
+    let test = "tests/scripts/test.zs";
+    let calls = "tests/scripts/run/calls/calls.zs";
+    assert_eq!(check(&[test, calls]), Ok("no errors found\n".to_owned()));
+    // Without the class `Test`.
+    assert!(check(&[calls]).unwrap_err().contains("--> tests/scripts"));
+}
+
+#[test]
+fn each_error_is_shown_in_its_own_script() {
+    let [first, second] = ["first.zs", "second.zs"].map(temporary);
+    fs::write(&first, "class A { static int F() { return one; } }").unwrap();
+    fs::write(&second, "class B\n{\n\tstatic int F() { return two; }\n}").unwrap();
+    let [one, two] = [&first, &second].map(|it| it.to_str().unwrap());
+
+    let expected = format!(
+        "\
+error: unknown name `one`
+ --> {one}:1:35
+  |
+1 | class A {{ static int F() {{ return one; }} }}
+  |                                   ^^^
+
+error: unknown name `two`
+ --> {two}:3:26
+  |
+3 |     static int F() {{ return two; }}
+  |                             ^^^
+
+error: found 2 errors
+"
+    );
+    assert_eq!(check(&[one, two]), Err(expected));
+}
+
+#[test]
+fn many_errors_are_counted_but_not_all_shown() {
+    let script = temporary("many.zs");
+    let calls = "F(x); ".repeat(150);
+    fs::write(
+        &script,
+        format!("class A {{ static void F() {{ {calls} }} }}"),
+    )
+    .unwrap();
+    let error = check(&[script.to_str().unwrap()]).unwrap_err();
+
+    assert!(error.ends_with("\nerror: found 150 errors, 100 of them shown\n"));
+    assert_eq!(error.matches("unknown name").count(), 100);
+}
+
+#[test]
+fn mistakes_in_a_check_command_are_explained() {
+    for (arguments, expected) in [
+        (vec![], "`check` needs a script"),
+        (vec!["samples/rules.zs", "-x"], "unknown option: -x"),
+        (
+            vec!["samples/rules.zs", "missing.zs"],
+            "cannot read missing.zs: ",
+        ),
+    ] {
+        let error = check(&arguments).unwrap_err();
         assert!(error.contains(expected), "{error}");
     }
 }
