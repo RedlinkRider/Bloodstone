@@ -18,10 +18,6 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the `bytecode` command will show the listing")
-)]
 mod bytecode;
 mod check;
 mod compile;
@@ -38,5 +34,5 @@ pub use error::{LoadError, ScriptError};
 pub use load::Package;
 pub use vm::{
     Arguments, Call, CallError, CallErrorKind, CallPlace, FindError, FindErrorKind, FunctionHandle,
-    Limits, LinkError, NativeFunction, Natives, Program, Returned, Session,
+    Limits, LinkError, Listing, NativeFunction, Natives, Program, Returned, Session,
 };

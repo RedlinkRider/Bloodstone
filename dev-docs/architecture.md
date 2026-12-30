@@ -118,11 +118,11 @@ Players download mods from strangers, and each mod is a program that runs on the
 * It reads files from disk, which the library never does.
 * It has no dependencies of its own, because everyone who uses the library would have to download them too.
 * A command appears only when the library can do its work.
-* The first commands check a script, run a function and [show the bytecode](#showing-it).
+* The first command [shows the bytecode](#showing-it). The next ones check a script and run a function.
 
 ## The core
 
-Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session without objects. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
+Of this, the first instructions of the [bytecode](#bytecode) are built, and a program and a session without objects. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
 
 ### Three parts
 

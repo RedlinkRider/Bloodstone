@@ -8,5 +8,5 @@ mod session;
 
 pub use convert::{Arguments, Returned};
 pub use natives::{Call, LinkError, NativeFunction, Natives};
-pub use program::{FindError, FindErrorKind, FunctionHandle, Program};
+pub use program::{FindError, FindErrorKind, FunctionHandle, Listing, Program};
 pub use session::{CallError, CallErrorKind, CallPlace, Limits, Session};

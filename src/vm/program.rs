@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::convert::{Arguments, Returned, signature};
-use crate::bytecode::{Bytecode, type_name};
+use crate::bytecode::{Bytecode, Function, type_name};
 use crate::error::quoted;
 use crate::resolve::Index;
 use crate::source::Sources;
@@ -51,21 +51,7 @@ impl Program {
         class: &str,
         name: &str,
     ) -> Result<FunctionHandle<A, R>, FindError> {
-        let index = &self.0.index;
-        let Some(class_id) = index.find_class(class) else {
-            let message = format!("there is no class {}", quoted(class));
-            return Err(FindError::new(FindErrorKind::UnknownClass, message));
-        };
-        let id = index.find_function(class_id, name);
-        let found = id.and_then(|id| Some((id, self.0.bytecode.function(id)?)));
-        let Some((id, function)) = found else {
-            let message = format!(
-                "the class {} has no function {}",
-                quoted(class),
-                quoted(name)
-            );
-            return Err(FindError::new(FindErrorKind::UnknownFunction, message));
-        };
+        let (id, function) = self.find(class, name)?;
         let full_name = function.full_name();
         if function.code.is_none() {
             let message = format!("`{full_name}` is `native`, so it is no script function");
@@ -82,6 +68,56 @@ impl Program {
             program: self.clone(),
             id,
             types: PhantomData,
+        })
+    }
+
+    /// Shows the bytecode of all functions, in the order of the scripts.
+    ///
+    /// ```
+    /// use bloodstone::{Package, Program};
+    ///
+    /// let script = "class Numbers { static int Add(int a, int b) { return a + b; } }";
+    /// let program = Program::load(&[Package::new("numbers.zs", script)])?;
+    ///
+    /// println!("{}", program.listing());
+    /// # Ok::<(), bloodstone::LoadError>(())
+    /// ```
+    #[must_use]
+    pub const fn listing(&self) -> Listing<'_> {
+        Listing {
+            program: self,
+            only: None,
+        }
+    }
+
+    /// Shows the bytecode of one function.
+    ///
+    /// # Errors
+    ///
+    /// Fails if there is no such function.
+    pub fn function_listing(&self, class: &str, name: &str) -> Result<Listing<'_>, FindError> {
+        let (id, _) = self.find(class, name)?;
+        Ok(Listing {
+            program: self,
+            only: Some(id),
+        })
+    }
+
+    fn find(&self, class: &str, name: &str) -> Result<(FunctionId, &Function), FindError> {
+        let index = &self.0.index;
+        let Some(class_id) = index.find_class(class) else {
+            let message = format!("there is no class {}", quoted(class));
+            return Err(FindError::new(FindErrorKind::UnknownClass, message));
+        };
+        let id = index.find_function(class_id, name);
+        let found = id.and_then(|id| Some((id, self.0.bytecode.function(id)?)));
+        found.ok_or_else(|| {
+            let message = format!(
+                "the class {} has no function {}",
+                quoted(class),
+                quoted(name)
+            );
+            FindError::new(FindErrorKind::UnknownFunction, message)
         })
     }
 
@@ -108,6 +144,36 @@ pub(super) fn described(signature: &Signature) -> String {
         types.push("...");
     }
     format!("{} ({})", type_name(signature.result), types.join(", "))
+}
+
+/// Bytecode as text for people, made by [`Program::listing`]. Displaying it
+/// writes one line for each instruction, with its place in the script.
+///
+/// The same scripts always give the same text, so two of them can be compared.
+/// Its form may change in any version, so do not let a program read it.
+#[derive(Clone, Copy, Debug)]
+pub struct Listing<'a> {
+    program: &'a Program,
+    only: Option<FunctionId>,
+}
+
+impl Display for Listing<'_> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let Loaded {
+            bytecode, sources, ..
+        } = self.program.loaded();
+        if let Some(only) = self.only {
+            let function = bytecode.function(only).ok_or(fmt::Error)?;
+            return bytecode.list(function, sources, formatter);
+        }
+        for (index, function) in bytecode.functions.iter().enumerate() {
+            if index > 0 {
+                formatter.write_str("\n")?;
+            }
+            bytecode.list(function, sources, formatter)?;
+        }
+        Ok(())
+    }
 }
 
 /// A script function, found by [`Program::function`]. `A` are its arguments,

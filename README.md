@@ -35,7 +35,11 @@ Run the executable’s help:
 cargo run -- --help
 ```
 
-Bloodstone hosts a command-line interface for manual use.
+Bloodstone hosts a command-line interface for manual use. This shows the instructions that a script is compiled into:
+
+```sh
+cargo run -- bytecode samples/rules.zs
+```
 
 A program uses the library like this:
 

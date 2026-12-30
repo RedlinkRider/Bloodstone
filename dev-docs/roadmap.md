@@ -4,17 +4,15 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-**The vertical slice: a thin path through every layer.** A test already calls the function in [add.zs](../samples/add.zs) with 2 and 3 and gets 5. Another one calls `Attack` in [rules.zs](../samples/rules.zs), which calls the `Hurt` of a small test host. Together they pass through [every stage](architecture.md#one-functions-journey) and both directions of the [host](architecture.md#the-host), with almost no language behind them.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode.
 
-Each step is one commit, with a rough count of production lines:
-
-- [ ] **Show the bytecode** (~100). The [command](architecture.md#showing-it) that prints the listing or writes it to a file.
+- [ ] **A `check` command with readable errors.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and shows each error with its line and a mark under the faulty part, as the Rust compiler does. The library only reports facts: the file, the place and the message. Drawing them is a module of its own that knows nothing about ZScript and that no stage uses.
+- [ ] **A command that runs a function**, with an option for each limit of a session: instructions, nested calls of both kinds and memory.
 
 ## Then
 
-Each step widens the slice and brings the syntax it needs to the parser.
+Each step widens the path and brings the syntax it needs to the parser.
 
-- [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function, with an option for each limit of a session: instructions, nested calls of both kinds and memory.
 - [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).

@@ -13,12 +13,6 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 - [ ] Compare with `zscript_parser` on the same scripts, outside this repository. List which of UZDoom's scripts Bloodstone reads.
 - [ ] [Credit](engineering-standards.md#crediting-zscript_parser) every adapted part, in the same commit.
 
-## First running script
-
-The goal is the [vertical slice](roadmap.md#now). [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run.
-
-- [ ] Show the bytecode of both with the [command-line tool](architecture.md#showing-it).
-
 ## Afterwards
 
 - [ ] With loops: test that an endless one ends with an error at the host's limit.

@@ -7,4 +7,5 @@
 - Loading, finding and calling script functions: `Program::load`, `Program::function` and `Session::call`. Scripts can contain classes with `static` functions that take and give `int`, add, subtract and call each other.
 - `Natives`, the functions that a game offers to scripts, with access to its own data. Missing ones and ones with other types are reported when a session starts. They can call scripts again with `Call::call`.
 - Errors with file and line for mistakes in scripts, and for everything not supported yet.
+- The bytecode of a script as text: `Program::listing`, `Program::function_listing` and the command `bloodstone bytecode`.
 - `Limits` for each call: instructions, nested calls of scripts and of the game's functions, and memory.

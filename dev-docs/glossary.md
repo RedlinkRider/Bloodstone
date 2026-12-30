@@ -31,5 +31,4 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Sign.** An operator or punctuation mark, such as `+` or `{`.
 * **Stage.** One step on the way from source text to a running script. See [the stages](architecture.md#the-stages).
 * **Token.** The smallest piece of a script: a word, a sign or a number.
-* **Vertical slice.** The first working path through every layer, with as little of the language as possible.
 * **Virtual machine.** The part that runs bytecode. In code: `vm`.
