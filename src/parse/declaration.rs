@@ -5,10 +5,21 @@ use super::statement::starts_statement;
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{
     BinaryOperator, Body, Class, Constant, Expression, ExpressionId, ExpressionKind, Field,
-    Function, Modifier, Modifiers, Name, Parameter, Root, Tree, TypeName, is_unsupported_type,
+    Function, Mixin, Modifier, Modifiers, Name, Parameter, Root, Tree, TypeName,
+    is_unsupported_type,
 };
 use crate::error::quoted;
 use crate::source::Span;
+
+/// What a class or struct is read as.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Form {
+    Whole,
+    /// Behind `extend`
+    Extension,
+    /// Behind `mixin`
+    Mixin,
+}
 
 /// The words that can stand behind the name of a class and its parent.
 const CLASS_MODIFIERS: &[(Keyword, Modifier)] = &[
@@ -34,7 +45,21 @@ impl<'text> Reader<'text, '_> {
         let mut tree = Tree::default();
         while let Some(kind) = self.peek() {
             let result = match kind {
-                TokenKind::Keyword(Keyword::Class) => self.class(&mut tree),
+                TokenKind::Keyword(Keyword::Class | Keyword::Struct) => {
+                    let class = self.class(Form::Whole, &mut tree.values);
+                    class.map(|it| tree.classes.push(it))
+                }
+                TokenKind::Keyword(Keyword::Extend) => {
+                    self.advance();
+                    let class = self.class(Form::Extension, &mut tree.values);
+                    class.map(|it| tree.extensions.push(it))
+                }
+                TokenKind::Keyword(Keyword::Mixin) => {
+                    self.advance();
+                    let mut values = Body::default();
+                    let class = self.class(Form::Mixin, &mut values);
+                    class.map(|class| tree.mixins.push(Mixin { class, values }))
+                }
                 TokenKind::Keyword(Keyword::Const) => {
                     let constant = self.constant(&mut tree.values);
                     constant.map(|it| tree.constants.push(it))
@@ -42,9 +67,6 @@ impl<'text> Reader<'text, '_> {
                 TokenKind::Keyword(Keyword::Enum) => {
                     let name = self.enumeration(&mut tree.constants, &mut tree.values);
                     name.map(|it| tree.enumerations.push(it))
-                }
-                TokenKind::Keyword(Keyword::Extend | Keyword::Mixin | Keyword::Struct) => {
-                    self.unsupported()
                 }
                 TokenKind::Unreadable => {
                     self.advance();
@@ -74,17 +96,31 @@ impl<'text> Reader<'text, '_> {
         }
     }
 
-    fn class(&mut self, tree: &mut Tree<'text>) -> Parsed<()> {
-        self.advance();
-        let name = self.name("the name of the class")?;
-        let parent = if self.accept(Sign::Colon) {
-            Some(self.name("the name of the parent class")?)
+    /// Reads a class or struct from the word that says which. The values of its
+    /// constants and parameters go to `values`.
+    fn class(&mut self, form: Form, values: &mut Body<'text>) -> Parsed<Class<'text>> {
+        let is_struct = form != Form::Mixin && self.accept_keyword(Keyword::Struct);
+        if !is_struct && !self.accept_keyword(Keyword::Class) {
+            return self.unexpected(match form {
+                Form::Mixin => "`class`",
+                _ => "`class` or `struct`",
+            });
+        }
+        let name = self.name(if is_struct {
+            "the name of the struct"
         } else {
-            None
-        };
-        let modifiers = self.modifiers(CLASS_MODIFIERS);
+            "the name of the class"
+        })?;
+        let (mut parent, mut modifiers) = (None, Modifiers::default());
+        if form == Form::Whole && !is_struct {
+            if self.accept(Sign::Colon) {
+                parent = Some(self.name("the name of the parent class")?);
+            }
+            modifiers = self.modifiers(CLASS_MODIFIERS);
+        }
         // Without brackets, the class is the whole rest of the script.
-        let has_brackets = !self.accept(Sign::Semicolon);
+        let can_be_open = form != Form::Mixin && !is_struct;
+        let has_brackets = !(can_be_open && self.accept(Sign::Semicolon));
         if has_brackets {
             if let Some(TokenKind::Keyword(_)) = self.peek() {
                 return self.unsupported();
@@ -94,30 +130,49 @@ impl<'text> Reader<'text, '_> {
         let braces = self.braces;
         let mut class = Class {
             name,
+            is_struct,
             parent,
             modifiers,
             constants: Vec::new(),
             enumerations: Vec::new(),
             fields: Vec::new(),
             functions: Vec::new(),
+            mixins: Vec::new(),
+            structs: Vec::new(),
         };
         while !(has_brackets && self.is_at(Sign::RightCurly)) {
             if self.peek().is_none() {
                 if has_brackets {
-                    let _reported: Parsed<()> = self.unexpected("`}` at the end of the class");
+                    let _reported: Parsed<()> = self.unexpected(if is_struct {
+                        "`}` at the end of the struct"
+                    } else {
+                        "`}` at the end of the class"
+                    });
                 }
                 break;
             }
             let result = match self.peek() {
                 Some(TokenKind::Keyword(Keyword::Const)) => {
-                    let constant = self.constant(&mut tree.values);
+                    let constant = self.constant(values);
                     constant.map(|it| class.constants.push(it))
                 }
                 Some(TokenKind::Keyword(Keyword::Enum)) => {
-                    let name = self.enumeration(&mut class.constants, &mut tree.values);
+                    let name = self.enumeration(&mut class.constants, values);
                     name.map(|it| class.enumerations.push(it))
                 }
-                _ => self.member(&mut class, &mut tree.values),
+                Some(TokenKind::Keyword(Keyword::Mixin)) => match (form, is_struct) {
+                    (Form::Mixin, _) => self.fail("a mixin cannot take in another one"),
+                    (_, true) => self.fail("a struct cannot take in a mixin"),
+                    _ => self.taken_mixin().map(|it| class.mixins.push(it)),
+                },
+                Some(TokenKind::Keyword(Keyword::Struct)) if is_struct => {
+                    self.fail("a struct cannot be declared within another one")
+                }
+                Some(TokenKind::Keyword(Keyword::Struct)) => {
+                    let inner = self.class(Form::Whole, values);
+                    inner.map(|it| class.structs.push(it))
+                }
+                _ => self.member(&mut class, values),
             };
             if result.is_err() {
                 self.skip_declaration(braces);
@@ -126,8 +181,18 @@ impl<'text> Reader<'text, '_> {
         if has_brackets {
             self.advance();
         }
-        tree.classes.push(class);
-        Ok(())
+        if is_struct {
+            self.accept(Sign::Semicolon);
+        }
+        Ok(class)
+    }
+
+    /// Reads `mixin name;` within a class.
+    fn taken_mixin(&mut self) -> Parsed<Name<'text>> {
+        self.advance();
+        let name = self.name("the name of the mixin")?;
+        self.expect(Sign::Semicolon, "`;`")?;
+        Ok(name)
     }
 
     /// Reads a constant, whose value goes to `values`.
@@ -289,23 +354,28 @@ impl<'text> Reader<'text, '_> {
             return Ok(parameters);
         }
         loop {
+            let mut is_out = false;
+            // `in` says what is so anyway.
+            while let Some(TokenKind::Keyword(word @ (Keyword::In | Keyword::Out))) = self.peek() {
+                is_out |= word == Keyword::Out;
+                self.advance();
+            }
             if let Some(
-                TokenKind::Keyword(Keyword::Class | Keyword::In | Keyword::Let | Keyword::Out)
-                | TokenKind::Sign(Sign::Ellipsis),
+                TokenKind::Keyword(Keyword::Class | Keyword::Let) | TokenKind::Sign(Sign::Ellipsis),
             ) = self.peek()
             {
                 return self.unsupported();
             }
             let type_name = self.type_name("the type of a parameter")?;
             if parameters.is_empty()
+                && !is_out
                 && matches!(type_name, TypeName::Void)
                 && self.accept(Sign::RightRound)
             {
                 return Ok(parameters);
             }
-            if self.is_at(Sign::And) {
-                return self.unsupported();
-            }
+            // An older way to write `out`.
+            is_out |= self.accept(Sign::And);
             let name = self.name("the name of the parameter")?;
             let default = if self.accept(Sign::Assign) {
                 Some(self.expression(values)?)
@@ -315,6 +385,7 @@ impl<'text> Reader<'text, '_> {
             parameters.push(Parameter {
                 type_name,
                 name,
+                is_out,
                 default,
             });
             if !self.accept(Sign::Comma) {

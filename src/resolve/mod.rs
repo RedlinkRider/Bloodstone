@@ -151,6 +151,7 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     // enumerations.
     let mut packages = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
+        refuse_parts(&tree, errors);
         for name in &tree.enumerations {
             let id = resolved.index.names.add(name.text);
             if !resolved.index.enumerations.insert((id, package)) {
@@ -206,6 +207,31 @@ fn unsupported(modifier: Modifier) -> String {
     format!("`{}` is not supported yet", modifier.word())
 }
 
+/// Reports parts of classes, and structs, which can be read but not used yet.
+fn refuse_parts(tree: &Tree<'_>, errors: &mut Errors) {
+    let mut refuse = |name: Name<'_>, what: &str| {
+        let message = format!("{what} {} is not supported yet", quoted(name.text));
+        errors.report(name.span, message);
+    };
+    let mixins = tree.mixins.iter().inspect(|it| {
+        refuse(it.class.name, "the mixin");
+    });
+    let classes = mixins.map(|it| &it.class).collect::<Vec<_>>();
+    for extension in &tree.extensions {
+        refuse(extension.name, "the extension of");
+    }
+    for class in classes.into_iter().chain(&tree.classes) {
+        for part in std::iter::once(class).chain(&class.structs) {
+            if part.is_struct {
+                refuse(part.name, "the struct");
+            }
+        }
+        for mixin in &class.mixins {
+            refuse(*mixin, "the mixin");
+        }
+    }
+}
+
 /// Reports what can be read but not understood yet.
 fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
     for &(modifier, span) in class.fields.iter().flat_map(|it| &it.modifiers.0) {
@@ -220,6 +246,9 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
         }
     }
     for function in &class.functions {
+        for parameter in function.parameters.iter().filter(|it| it.is_out) {
+            errors.report(parameter.name.span, "`out` is not supported yet");
+        }
         for &(modifier, span) in &function.modifiers.0 {
             if modifier == Modifier::Const {
                 errors.report(span, unsupported(modifier));

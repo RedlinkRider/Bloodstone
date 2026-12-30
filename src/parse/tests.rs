@@ -1,7 +1,7 @@
 use super::parse;
 use super::tree::{
-    BinaryOperator, Block, Body, Constant, ExpressionId, ExpressionKind, Modifiers, Statement,
-    Tree, TypeName, UnaryOperator,
+    BinaryOperator, Block, Body, Class, Constant, ExpressionId, ExpressionKind, Modifiers,
+    Statement, Tree, TypeName, UnaryOperator,
 };
 use crate::error::Errors;
 use crate::source::{Sources, Span};
@@ -131,14 +131,34 @@ fn words(modifiers: &Modifiers, text: &str) -> String {
 /// A tree in short, one line for each class, function and statement.
 fn outline(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
+    let tree = tree(text);
+    for class in tree.classes {
+        outline_class("", class, text, &mut lines);
+    }
+    for class in tree.extensions {
+        outline_class("extend ", class, text, &mut lines);
+    }
+    for mixin in tree.mixins {
+        outline_class("mixin ", mixin.class, text, &mut lines);
+        lines.push(format!("values {}", mixin.values.expressions.len()));
+    }
+    lines
+}
+
+fn outline_class(before: &str, class: Class<'_>, text: &str, lines: &mut Vec<String>) {
     let at = |span: Span| &text[span.start as usize..span.end as usize];
-    for class in tree(text).classes {
+    {
         assert_eq!(at(class.name.span), class.name.text);
         let parent = class.parent.map(|it| format!(": {} ", it.text));
         let parent = parent.unwrap_or_default();
         let modifiers = words(&class.modifiers, text);
-        let line = format!("class {} {parent}{modifiers}", class.name.text);
+        let word = if class.is_struct { "struct" } else { "class" };
+        let line = format!("{before}{word} {} {parent}{modifiers}", class.name.text);
         lines.push(line.trim_end().to_owned());
+        lines.extend(class.mixins.iter().map(|it| format!("mixin {}", it.text)));
+        for inner in class.structs {
+            outline_class("inner ", inner, text, lines);
+        }
         for field in class.fields {
             assert_eq!(at(field.name.span), field.name.text);
             let modifiers = words(&field.modifiers, text);
@@ -148,7 +168,10 @@ fn outline(text: &str) -> Vec<String> {
         for function in class.functions {
             let parameters = function.parameters.iter();
             let parameters: Vec<_> = parameters
-                .map(|it| format!("{} {}", short(it.type_name), it.name.text))
+                .map(|it| {
+                    let out = if it.is_out { "out " } else { "" };
+                    format!("{out}{} {}", short(it.type_name), it.name.text)
+                })
                 .collect();
             let results = function.results.iter().map(|it| format!("{it:?}"));
             let results: Vec<_> = results.collect();
@@ -160,10 +183,9 @@ fn outline(text: &str) -> Vec<String> {
                 parameters.join(", ")
             ));
             let Some(body) = function.body else { continue };
-            block(&body, &body.block, text, &mut lines);
+            block(&body, &body.block, text, lines);
         }
     }
-    lines
 }
 
 fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>) {
@@ -300,6 +322,51 @@ fn classes_have_fields_and_methods() {
             "class B : a",
         ]
     );
+}
+
+#[test]
+fn classes_have_parts_and_structs() {
+    let text = "struct S { int a; void F() {} }; struct Empty {}
+    extend class A { mixin M; int b; }
+    class A { struct Inner { const c = 1; }; struct Other { int d; } mixin M; mixin N; int e; }
+    mixin class M { const f = 1 + 2; struct InMixin { int g; } void G(int a = 3) {} }
+    extend struct S { int h; };
+    extend class A; int i;";
+    assert_eq!(
+        outline(text),
+        [
+            "struct S",
+            "Int a",
+            "Void F()",
+            "struct Empty",
+            "class A",
+            "mixin M",
+            "mixin N",
+            "inner struct Inner",
+            "inner struct Other",
+            "Int d",
+            "Int e",
+            "extend class A",
+            "mixin M",
+            "Int b",
+            "extend struct S",
+            "Int h",
+            "extend class A",
+            "Int i",
+            "mixin class M",
+            "inner struct InMixin",
+            "Int g",
+            "Void G(Int a)",
+            "values 4",
+        ]
+    );
+}
+
+#[test]
+fn parameters_can_set_variables() {
+    let text = "class A { void F(out int a, in int b, in out A c, uint & d, out out int e) {} }";
+    let expected = "Void F(out Int a, Int b, out A c, out Uint d, out Int e)";
+    assert_eq!(outline(text), ["class A", expected]);
 }
 
 #[test]

@@ -5,7 +5,11 @@ use crate::source::Span;
 /// What one package declares, in the order of its text.
 #[derive(Debug, Default)]
 pub(crate) struct Tree<'text> {
+    /// Classes and structs.
     pub(crate) classes: Vec<Class<'text>>,
+    /// What `extend` adds to them.
+    pub(crate) extensions: Vec<Class<'text>>,
+    pub(crate) mixins: Vec<Mixin<'text>>,
     /// Those outside of the classes.
     pub(crate) constants: Vec<Constant<'text>>,
     pub(crate) enumerations: Vec<Name<'text>>,
@@ -29,15 +33,30 @@ pub(crate) struct Name<'text> {
     pub(crate) span: Span,
 }
 
+/// Members that classes can take in with `mixin name;`.
+#[derive(Debug)]
+pub(crate) struct Mixin<'text> {
+    pub(crate) class: Class<'text>,
+    /// The values of its own constants and parameters.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no mixin is used yet"))]
+    pub(crate) values: Body<'text>,
+}
+
+/// A class or struct, or a part of one.
 #[derive(Debug)]
 pub(crate) struct Class<'text> {
     pub(crate) name: Name<'text>,
+    pub(crate) is_struct: bool,
     pub(crate) parent: Option<Name<'text>>,
     pub(crate) modifiers: Modifiers,
     pub(crate) constants: Vec<Constant<'text>>,
     pub(crate) enumerations: Vec<Name<'text>>,
     pub(crate) fields: Vec<Field<'text>>,
     pub(crate) functions: Vec<Function<'text>>,
+    /// The names of the mixins that it takes in.
+    pub(crate) mixins: Vec<Name<'text>>,
+    /// Those declared within a class. They contain no others.
+    pub(crate) structs: Vec<Class<'text>>,
 }
 
 /// A variable of each object of a class.
@@ -165,6 +184,8 @@ impl TypeName<'_> {
 pub(crate) struct Parameter<'text> {
     pub(crate) type_name: TypeName<'text>,
     pub(crate) name: Name<'text>,
+    /// Whether the function sets a variable of the caller.
+    pub(crate) is_out: bool,
     /// Among the values of the package.
     pub(crate) default: Option<Root>,
 }

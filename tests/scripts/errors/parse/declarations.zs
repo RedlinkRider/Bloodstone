@@ -1,10 +1,5 @@
 version "4.5" // ERROR: `version` is not supported yet
 
-struct Point // ERROR: `struct` is not supported yet
-{
-	int x;
-};
-
 class Child replaces Parent // ERROR: `replaces` is not supported yet
 {
 	int Skipped() { return ); }
@@ -23,7 +18,7 @@ class Declarations
 	const void Before() {} // ERROR: expected `=`, found `Before`
 	string Text() { return 1; } // ERROR: the type `string` is not supported yet
 	void Default(int a = ) {} // ERROR: expected a value, found `)`
-	void Changes(out int a) {} // ERROR: `out` is not supported yet
+	void Changes(out void) {} // ERROR: expected the name of the parameter, found `)`
 	static int (int a) { return 1; } // ERROR: expected the name of a variable or function, found `(`
 	static int NoType(a) { return 1; } // ERROR: expected the name of the parameter, found `)`
 	static int NoName(int) { return 1; } // ERROR: expected the name of the parameter, found `)`
