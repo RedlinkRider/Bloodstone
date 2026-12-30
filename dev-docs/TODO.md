@@ -15,6 +15,7 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 ## Afterwards
 
+- [ ] Maybe a fancy CLI response system like Rust already does it? If feasible...
 
 ## To find out in UZDoom
 
