@@ -66,11 +66,19 @@ pub(crate) struct Function<'text> {
     pub(crate) class: ClassId,
     pub(crate) package: usize,
     pub(crate) signature: Signature,
+    pub(crate) parameters: Vec<Name<'text>>,
     /// The values of the last parameters, which a call may leave out. They are
     /// among those of the package.
     pub(crate) defaults: Vec<Root>,
     /// Missing if the host implements the function.
     pub(crate) body: Option<Body<'text>>,
+}
+
+impl Function<'_> {
+    /// How many parameters have no default value. They come first.
+    pub(crate) fn required(&self) -> usize {
+        self.parameters.len().saturating_sub(self.defaults.len())
+    }
 }
 
 /// The body of a function, with a meaning for each of its expressions.
@@ -215,6 +223,7 @@ impl<'text> Resolved<'text> {
                 package,
                 defaults: defaults(&function, errors),
                 signature: self.index.signature(&function, id, package, errors),
+                parameters: function.parameters.iter().map(|it| it.name).collect(),
                 body: None,
             });
             // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in

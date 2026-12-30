@@ -334,6 +334,25 @@ Size a = 99;                          // allowed, and Large is 300
 
 `F()` calls the function `F`, even where a variable of that name exists. Anywhere else the name means the variable.
 
+### Arguments run in the order of the parameters
+
+Arguments with a name can stand in any order, but the text does not decide which is evaluated first.
+
+```c
+static int Sub(int a, int b) { return a - b; }
+Sub(b: First(), a: Second())                     // calls Second, then First
+```
+
+### The last value for a parameter counts
+
+A call may give a parameter two values. The first one is not evaluated, and not even checked. UZDoom also ignores an unknown name in it, which Bloodstone reports. This happens easily, because an argument without a name goes on behind the one before it:
+
+```c
+static int F(int a, int b = 2, int c = 3) { return a * 100 + b * 10 + c; }
+F(1, a: 4)                                       // 423, without the 1
+F(c: 5, a: 6, 7)                                 // 675: the 7 is for b
+```
+
 ### Of two equal parameters the first counts
 
 A function may have two parameters of the same name. The second one cannot be reached.

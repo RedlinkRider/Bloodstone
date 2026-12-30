@@ -1,5 +1,6 @@
 //! The third stage: whether the types fit.
 
+mod arguments;
 mod constant;
 mod named;
 pub(crate) mod tree;
@@ -13,9 +14,10 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
+use arguments::Part;
 use constant::Constant;
 use named::{constants, defaults};
-use parsed::{BinaryOperator, Step, UnaryOperator};
+use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
 use tree::{
     Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement, Switch, Target,
 };
@@ -75,6 +77,8 @@ struct Checker<'all, 'text> {
     found: Vec<Found>,
     /// The first of those parts.
     first: parsed::ExpressionId,
+    /// The default values added so far for calls that are not checked yet.
+    left_out: Vec<Option<ExpressionId>>,
     /// The open loops and `switch` statements, the innermost last.
     open: Vec<Open>,
     checked: Body,
@@ -98,6 +102,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             parameters: 0,
             found: Vec::new(),
             first: parsed::ExpressionId(0),
+            left_out: Vec::new(),
             open: Vec::new(),
             checked: Body::default(),
             errors,
@@ -569,14 +574,26 @@ impl<'all, 'text> Checker<'all, 'text> {
         let first = ExpressionId(self.checked.expressions.len());
         let body = self.body;
         self.found.clear();
+        self.found.resize(root.parts().count(), Found::Neither);
         self.first = root.first;
-        for id in root.parts() {
+        for part in self.order(root) {
+            let id = match part {
+                Part::Expression(id) => id,
+                Part::Default(function, index, span) => {
+                    let value = self.default(function, index, span);
+                    self.left_out.push(value);
+                    continue;
+                }
+            };
             let expression = body.tree.expressions.get(id.0);
             let found = match expression.zip(body.meanings.get(id.0)) {
                 Some((expression, meaning)) => self.expression(expression, *meaning),
                 None => Found::Neither,
             };
-            self.found.push(found);
+            let place = id.0 - root.first.0;
+            if let Some(place) = self.found.get_mut(place) {
+                *place = found;
+            }
         }
         first
     }
@@ -678,65 +695,30 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    fn call(&mut self, id: FunctionId, arguments: &[parsed::Argument<'_>], span: Span) -> Found {
+    fn call(&mut self, id: FunctionId, arguments: &[Argument<'_>], span: Span) -> Found {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
-        let parameters = &function.signature.parameters;
-        let least = parameters.len() - function.defaults.len().min(parameters.len());
-        let expected = least..=parameters.len();
-        self.count(function.name.text, expected, arguments.len(), span);
-        // All of them, so that each mistake is reported.
-        let values: Vec<_> = arguments.iter().map(|it| self.value(it.value.id)).collect();
-        let Some(mut values) = values.into_iter().collect::<Option<Vec<_>>>() else {
+        let Some(values) = self.arguments(id, function, arguments, span) else {
             return Found::Neither;
         };
-        for (value, needed) in values.iter().zip(parameters) {
-            self.convert(*value, *needed);
-        }
-        let defaults = self.defaults.get(id.index());
-        for (index, needed) in parameters.iter().enumerate().skip(values.len()) {
-            let value = index.checked_sub(least).and_then(|it| *defaults?.get(it)?);
-            // Without a value there is an error in any case.
-            let value = value.unwrap_or(Constant::Int(0));
-            if let Found::Value(value) = self.add(value.converted(*needed), Some(*needed), span) {
-                values.push(value);
-            }
-        }
         // QUIRK(of-several-results-a-value-is-the-first): seen in UZDoom 5.0.4.
         let result = function.signature.results.first().copied();
         self.add(ExpressionKind::Call(id, values), result, span)
     }
 
-    /// Reports a wrong number of arguments.
-    fn count(
-        &mut self,
-        name: &str,
-        expected: RangeInclusive<usize>,
-        found: usize,
-        span: Span,
-    ) -> bool {
-        let fits = expected.contains(&found);
-        if !fits {
-            let name = quoted(name);
-            let (least, most) = expected.into_inner();
-            let plural = if most == 1 { "" } else { "s" };
-            let number = if least == most {
-                most.to_string()
-            } else {
-                format!("{least} to {most}")
-            };
-            let message = format!("{name} takes {number} argument{plural}, found {found}");
+    /// Checks a type that is called like a function, such as `int(1.5)`.
+    fn cast(&mut self, needed: Type, arguments: &[Argument<'_>], span: Span) -> Found {
+        if arguments.len() != 1 {
+            let message = wrong_count(type_name(needed), 1..=1, arguments.len());
             self.errors.report(span, message);
         }
-        fits
-    }
-
-    /// Checks a type that is called like a function, such as `int(1.5)`.
-    fn cast(&mut self, needed: Type, arguments: &[parsed::Argument<'_>], span: Span) -> Found {
-        let is_one = self.count(type_name(needed), 1..=1, arguments.len(), span);
+        for name in arguments.iter().filter_map(|it| it.name) {
+            let message = "only an argument of a function can have a name";
+            self.errors.report(name.span, message);
+        }
         let values: Vec<_> = arguments.iter().map(|it| self.value(it.value.id)).collect();
-        let (true, [Some(value)]) = (is_one, &values[..]) else {
+        let [Some(value)] = &values[..] else {
             return Found::Neither;
         };
         let is_whole = |it: Type| it.is_whole();
@@ -1092,6 +1074,19 @@ const fn needs_bits(operator: BinaryOperator) -> bool {
             | BinaryOperator::BitOr
             | BinaryOperator::BitXor
     )
+}
+
+/// Tells how many arguments something takes.
+fn wrong_count(name: &str, expected: RangeInclusive<usize>, found: usize) -> String {
+    let name = quoted(name);
+    let (least, most) = expected.into_inner();
+    let plural = if most == 1 { "" } else { "s" };
+    let number = if least == most {
+        most.to_string()
+    } else {
+        format!("{least} to {most}")
+    };
+    format!("{name} takes {number} argument{plural}, found {found}")
 }
 
 #[cfg(test)]

@@ -15,7 +15,6 @@ class Names
 
 	static int Hidden(int Other) { return Other.One(); } // ERROR: a member of something other than a class is not supported yet
 	static int Third() { return 1; }
-	static int Named(int a) { return Named(a: 1); } // ERROR: an argument with a name is not supported yet
 	static int HiddenToo() { return Third.One(); } // ERROR: `Third` is a function, not a value
 }
 

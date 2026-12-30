@@ -4,9 +4,9 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`.
 
-- [ ] **Plain functions.** Variables, conditions, loops, operators and conversions for `int`, `uint`, `double` and `bool` are done. Missing: arguments with a name such as `F(1, size: 2)`.
+- [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 
 ## Goal for `v0.1.0`
 
@@ -19,11 +19,10 @@ Bloodstone runs the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoo
 
 Each step widens the path and brings the syntax it needs to the parser.
 
-- [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
 - [ ] **The first real library.** Load the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics), a maths library that mods use, and give the same results as UZDoom. Then its matrices and its hash map. They need vectors, `sin`, `cos` and `sqrt` besides classes, but no actors. The library stays outside this repository.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
-- [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error.
+- [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error. Another, known only from the source of UZDoom `b3a66d026a`: before 4.13, arguments with a name are only for parameters with a default value, and have to stand in their order. Bloodstone allows more.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.
 - [ ] **Performance.** Measure the same scripts here and in UZDoom, with and without its just-in-time compiler. A first look at three small ones (2026-12-30, UZDoom 5.0.4, one laptop, not a benchmark): Bloodstone took 0.35, 0.12 and 0.41 seconds, UZDoom without that compiler 1.02, 0.23 and 0.58, and with it 0.03, 0.02 and 0.09. Improve the design first, then allow [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine, then settle whether we need [a just-in-time compiler](architecture.md#do-we-need-a-just-in-time-compiler).
 
