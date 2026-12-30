@@ -4,6 +4,7 @@ mod constant;
 mod named;
 pub(crate) mod tree;
 
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use crate::bytecode::type_name;
@@ -15,7 +16,7 @@ use crate::types::{FunctionId, Signature, Type};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{BinaryOperator, Step, UnaryOperator};
-use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
+use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement, Switch};
 
 /// Checks all functions. The result has one entry for each, which is missing
 /// if the host implements the function. It may be used only if no error was
@@ -46,6 +47,14 @@ enum Found {
     Neither,
 }
 
+/// What a `break` can leave.
+#[derive(Clone, Copy)]
+struct Open {
+    is_loop: bool,
+    /// Whether a `break` or `continue` means it.
+    has_jump: bool,
+}
+
 struct Checker<'all, 'text> {
     program: &'all Resolved<'text>,
     /// The values of the constants. One is missing after an error.
@@ -64,8 +73,8 @@ struct Checker<'all, 'text> {
     found: Vec<Found>,
     /// The first of those parts.
     first: parsed::ExpressionId,
-    /// Whether each open loop has a `break` or `continue`, the innermost last.
-    loops: Vec<bool>,
+    /// The open loops and `switch` statements, the innermost last.
+    open: Vec<Open>,
     checked: Body,
     errors: &'all mut Errors,
 }
@@ -87,7 +96,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             parameters: 0,
             found: Vec::new(),
             first: parsed::ExpressionId(0),
-            loops: Vec::new(),
+            open: Vec::new(),
             checked: Body::default(),
             errors,
         }
@@ -132,6 +141,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         match statement {
             Statement::Block(block) => block.start,
             Statement::Loop(it) => it.start,
+            Statement::Switch(it) => it.start,
             Statement::Local(span, ..)
             | Statement::Break(span)
             | Statement::Continue(span)
@@ -147,16 +157,24 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn block(&mut self, block: &parsed::Block<'_>) -> Block {
         let mut statements = Vec::new();
         for statement in &block.statements {
-            if let parsed::Statement::Locals(locals) = statement {
-                statements.extend(locals.iter().filter_map(|it| self.local(it)));
-            } else {
-                statements.extend(self.statement(statement));
-            }
+            self.add_statement(statement, &mut statements);
         }
         Block {
             statements,
             start: block.start,
             end: block.end,
+        }
+    }
+
+    fn add_statement(
+        &mut self,
+        statement: &parsed::Statement<'_>,
+        statements: &mut Vec<Statement>,
+    ) {
+        if let parsed::Statement::Locals(locals) = statement {
+            statements.extend(locals.iter().filter_map(|it| self.local(it)));
+        } else {
+            statements.extend(self.statement(statement));
         }
     }
 
@@ -193,10 +211,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            // Name binding has refused the last two.
-            parsed::Statement::Locals(_)
-            | parsed::Statement::Switch { .. }
-            | parsed::Statement::Case(..) => None,
+            parsed::Statement::Locals(_) => None,
             parsed::Statement::If {
                 ref arms,
                 ref otherwise,
@@ -211,12 +226,34 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(self.simplified(arms, otherwise))
             }
             parsed::Statement::Loop(ref it) => self.repeated(it),
+            parsed::Statement::Switch {
+                start,
+                value,
+                ref body,
+            } => self.switch(start, value, body),
+            parsed::Statement::Case(span, _) => {
+                let message = "this has to stand directly between the brackets of a `switch`";
+                self.errors.report(span, message);
+                None
+            }
             parsed::Statement::Break(span) => {
-                self.jump(span, "`break` has to stand in a loop");
+                match self.open.last_mut() {
+                    Some(it) => it.has_jump = true,
+                    None => {
+                        let message = "`break` has to stand in a loop or `switch`";
+                        self.errors.report(span, message);
+                    }
+                }
                 Some(Statement::Break(span))
             }
             parsed::Statement::Continue(span) => {
-                self.jump(span, "`continue` has to stand in a loop");
+                match self.open.iter_mut().rev().find(|it| it.is_loop) {
+                    Some(it) => it.has_jump = true,
+                    None => {
+                        let message = "`continue` has to stand in a loop";
+                        self.errors.report(span, message);
+                    }
+                }
                 Some(Statement::Continue(span))
             }
             parsed::Statement::Evaluate(root) => self.evaluated(root).map(Statement::Evaluate),
@@ -253,12 +290,47 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
     }
 
-    /// Notes a jump of the innermost loop.
-    fn jump(&mut self, span: Span, outside: &str) {
-        match self.loops.last_mut() {
-            Some(has_jump) => *has_jump = true,
-            None => self.errors.report(span, outside),
+    /// Checks a `switch`. What is missing has been reported.
+    fn switch(
+        &mut self,
+        start: Span,
+        value: parsed::Root,
+        body: &parsed::Block<'_>,
+    ) -> Option<Statement> {
+        // QUIRK(a-switch-compares-whole-numbers): seen in UZDoom 5.0.4.
+        let value = self.root(value).map(|it| self.converted(it, Type::Int));
+        let (mut cases, mut otherwise) = (BTreeMap::new(), None);
+        let mut statements = Vec::new();
+        self.open.push(Open {
+            is_loop: false,
+            has_jump: false,
+        });
+        for statement in &body.statements {
+            // QUIRK(the-last-of-two-equal-cases-counts): also for `default`.
+            // Seen in UZDoom 5.0.4.
+            match statement {
+                parsed::Statement::Case(_, Some(root)) => {
+                    if let Some((value, _)) = self.known(*root) {
+                        cases.insert(value.int(), statements.len());
+                    }
+                }
+                parsed::Statement::Case(_, None) => otherwise = Some(statements.len()),
+                _ => self.add_statement(statement, &mut statements),
+            }
         }
+        let has_break = self.open.pop().is_some_and(|it| it.has_jump);
+        Some(Statement::Switch(Switch {
+            start,
+            value: value?,
+            cases,
+            otherwise,
+            has_break,
+            body: Block {
+                statements,
+                start: body.start,
+                end: body.end,
+            },
+        }))
     }
 
     /// Checks a loop. What is missing has been reported.
@@ -266,9 +338,12 @@ impl<'all, 'text> Checker<'all, 'text> {
         let condition = it.condition.map(|root| self.condition(root));
         let steps = it.steps.iter().filter_map(|step| self.evaluated(*step));
         let steps = steps.collect();
-        self.loops.push(false);
+        self.open.push(Open {
+            is_loop: true,
+            has_jump: false,
+        });
         let body = self.block(&it.body);
-        let has_jump = self.loops.pop() == Some(true);
+        let has_jump = self.open.pop().is_some_and(|it| it.has_jump);
         let condition = match condition {
             Some(condition) => Some((condition?, it.goes_on_if)),
             None => None,

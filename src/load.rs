@@ -29,7 +29,7 @@ impl Program {
     ///
     /// For now they can contain classes with `static` functions that take and
     /// give `int`, `double` and `bool`, have variables, calculate, compare, decide
-    /// with `if`, repeat with loops and call each other, constants and
+    /// with `if` and `switch`, repeat with loops and call each other, constants and
     /// enumerations. Anything else is an error that says so.
     ///
     /// # Errors

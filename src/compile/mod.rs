@@ -3,8 +3,8 @@
 mod expression;
 mod label;
 
-use crate::bytecode::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Block, Body, Loop, Root, Statement};
+use crate::bytecode::{Bytecode, Cases, Code, Function, Instruction, MAX_REGISTERS, Register};
+use crate::check::tree::{Block, Body, Loop, Root, Statement, Switch};
 use crate::error::Errors;
 use crate::resolve::Resolved;
 use crate::source::Span;
@@ -61,8 +61,9 @@ struct Compiler<'all> {
     /// Tells which functions the host implements.
     bodies: &'all [Option<Body>],
     body: &'all Body,
-    /// Where each variable is. Those in code that never runs have no place.
-    locals: Vec<Register>,
+    /// Where each variable is. Those in code that never runs have no place, and
+    /// neither have those that are not declared yet.
+    locals: Vec<Option<Register>>,
     /// How many registers the variables of the open blocks take.
     fixed: usize,
     /// What to do with each expression.
@@ -75,8 +76,11 @@ struct Compiler<'all> {
     /// they are copied to before it.
     waiting: Vec<(Register, Register, Span)>,
     labels: Labels,
-    /// Where `continue` and `break` lead in each open loop, the innermost last.
-    loops: Vec<(Label, Label)>,
+    /// Where `continue` and `break` lead in each open loop and `switch`, the
+    /// innermost last.
+    open: Vec<(Label, Label)>,
+    /// The labels of the cases of each `switch`, and the one for other values.
+    switches: Vec<(Vec<(i32, Label)>, Label)>,
     code: Code,
 }
 
@@ -89,14 +93,18 @@ impl<'all> Compiler<'all> {
         Self {
             bodies,
             body,
-            locals: (0..=u8::MAX).map(Register).take(parameters).collect(),
+            locals: (0..=u8::MAX)
+                .map(|it| Some(Register(it)))
+                .take(parameters)
+                .collect(),
             fixed: parameters,
             uses: vec![Use::Value; body.expressions.len()],
             places: vec![Register(0); body.expressions.len()],
             free: parameters,
             waiting: Vec::new(),
             labels: Labels::default(),
-            loops: Vec::new(),
+            open: Vec::new(),
+            switches: Vec::new(),
             code,
         }
     }
@@ -111,6 +119,15 @@ impl<'all> Compiler<'all> {
             self.add(Instruction::Return, block.end);
         }
         self.labels.fill_in(&mut self.code.instructions);
+        for (cases, otherwise) in &self.switches {
+            let cases = cases.iter();
+            self.code.switches.push(Cases {
+                targets: cases
+                    .map(|(value, label)| (*value, self.labels.target(*label)))
+                    .collect(),
+                otherwise: self.labels.target(*otherwise),
+            });
+        }
         Ok(self.code)
     }
 
@@ -133,13 +150,14 @@ impl<'all> Compiler<'all> {
                 ref otherwise,
             } => self.arms(arms, otherwise.as_ref())?,
             Statement::Loop(ref it) => self.repeated(it)?,
+            Statement::Switch(ref it) => self.switch(it)?,
             Statement::Break(span) => {
-                if let Some(&(_, end)) = self.loops.last() {
+                if let Some(&(_, end)) = self.open.last() {
                     self.jump(end, span);
                 }
             }
             Statement::Continue(span) => {
-                if let Some(&(next, _)) = self.loops.last() {
+                if let Some(&(next, _)) = self.open.last() {
                     self.jump(next, span);
                 }
             }
@@ -157,24 +175,70 @@ impl<'all> Compiler<'all> {
 
     /// Compiles a new variable. Its value is usually made in its register.
     fn local(&mut self, span: Span, index: usize, value: Option<Root>) -> Compiled<()> {
-        let to = register(self.fixed)?;
+        let placed = self.locals.get(index).copied().flatten();
+        let to = placed.map_or_else(|| register(self.fixed), Ok)?;
         let from = value
             .map(|value| self.root(value, Use::Value))
             .transpose()?;
-        self.free = self.fixed;
-        self.take()?;
+        if placed.is_none() {
+            self.place_local(index)?;
+        }
         match from {
             None => self.add(Instruction::LoadInt { to, value: 0 }, span),
-            Some(from) if from != to => self.add(Instruction::Move { to, from }, span),
-            Some(_) => {}
+            Some(from) if from == to || placed.is_some() && self.redirect(from, to) => {}
+            Some(from) => self.add(Instruction::Move { to, from }, span),
         }
+        Ok(())
+    }
+
+    /// Gives a variable the first register behind those of the others.
+    fn place_local(&mut self, index: usize) -> Compiled<Register> {
+        self.free = self.fixed;
+        let to = self.take()?;
+        self.fixed = self.free;
         if self.locals.len() <= index {
-            self.locals.resize(index + 1, Register(0));
+            self.locals.resize(index + 1, None);
         }
         if let Some(place) = self.locals.get_mut(index) {
-            *place = to;
+            *place = Some(to);
         }
-        self.fixed += 1;
+        Ok(to)
+    }
+
+    fn switch(&mut self, it: &Switch) -> Compiled<()> {
+        // A case may jump over the declaration of a variable and use it, so all
+        // of them start as 0 before.
+        for statement in &it.body.statements {
+            if let Statement::Local(span, index, _) = *statement {
+                let to = self.place_local(index)?;
+                self.add(Instruction::LoadInt { to, value: 0 }, span);
+            }
+        }
+        let value = self.root(it.value, Use::Value)?;
+        self.free = self.fixed;
+        let end = self.labels.create();
+        let count = it.body.statements.len();
+        let starts: Vec<_> = (0..=count).map(|_| self.labels.create()).collect();
+        let label = |index: &usize| starts.get(*index).copied().unwrap_or(end);
+        let cases = it.cases.iter().map(|(value, index)| (*value, label(index)));
+        let cases = cases.collect();
+        let otherwise = it.otherwise.as_ref().map_or(end, label);
+        let index = u32::try_from(self.switches.len()).unwrap_or(u32::MAX);
+        self.switches.push((cases, otherwise));
+        self.add(Instruction::Switch { value, index }, it.start);
+        // Outside of a loop there is no `continue`.
+        let next = self.open.last().map_or(end, |(next, _)| *next);
+        self.open.push((next, end));
+        for (statement, start) in it.body.statements.iter().zip(&starts) {
+            self.bind(*start);
+            self.statement(statement)?;
+            self.free = self.fixed;
+        }
+        self.open.pop();
+        if let Some(last) = starts.last() {
+            self.bind(*last);
+        }
+        self.bind(end);
         Ok(())
     }
 
@@ -209,9 +273,9 @@ impl<'all> Compiler<'all> {
             self.jump(check, it.start);
         }
         self.bind(start);
-        self.loops.push((next, end));
+        self.open.push((next, end));
         self.block(&it.body)?;
-        self.loops.pop();
+        self.open.pop();
         self.bind(next);
         for step in &it.steps {
             self.root(*step, Use::Nothing)?;
@@ -229,7 +293,8 @@ impl<'all> Compiler<'all> {
     }
 
     fn variable(&self, index: usize) -> Register {
-        self.locals.get(index).copied().unwrap_or(Register(0))
+        let place = self.locals.get(index).copied().flatten();
+        place.unwrap_or(Register(0))
     }
 
     /// Takes the first free register.

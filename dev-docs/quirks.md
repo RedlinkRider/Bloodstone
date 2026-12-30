@@ -85,6 +85,29 @@ static int A() { return 1; F(); }     // error
 
 UZDoom calls it a missing `return`. Bloodstone points at the code that never runs.
 
+A `switch` counts as returning if it has a `default`, no `break`, and `return` as its last statement. What the other cases do does not matter.
+
+### Variables of a switch live on
+
+The body of a `switch` has no variables of its own. They belong to the block around it, so they can be used behind it, and a name can be used only once.
+
+```c
+switch (a) { case 1: int x = 5; }
+x = 2;                                // fine
+```
+
+### The last of two equal cases counts
+
+A `switch` may name the same value twice, or `default`. The earlier one is never reached, except by running into it from the case above.
+
+```c
+switch (a) { case 1: return 1; case 1: return 2; }     // 2
+```
+
+### A switch compares whole numbers
+
+A `double` loses its fraction first, in the value and in the cases: `switch (1.9)` with a variable goes to `case 1.2:`.
+
 ### Bits bind more tightly than comparisons
 
 `&`, `^` and `|` come before `==`, `<` and the others. In C and Java it is the other way round.
@@ -267,6 +290,18 @@ Before a constant of a class is worked out, UZDoom uses one of the same name out
 const A = 1;
 class B { const X = A; const A = 2 + 3; }
 ```
+
+### A switch with a constant
+
+If the value of a `switch` is a constant, UZDoom never goes to `default`, and skips a case that matches if it is the first. Bloodstone treats it like any other value.
+
+### Jumps out of a switch
+
+`continue` in a `switch` that stands in no loop crashes UZDoom while loading, as does a `break` in an `if` if the function then ends without `return`. Bloodstone reports an error.
+
+### Variables that a case skips
+
+If a case jumps over `int x;` and then uses `x`, UZDoom gives it whatever was in memory. In Bloodstone it is 0.
 
 ## Limits that UZDoom does not have
 

@@ -105,7 +105,7 @@ pub(super) fn defaults(
 
 impl Checker<'_, '_> {
     /// The value and type of an expression that has to be a constant.
-    fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
+    pub(super) fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
         let checked = self.root(root)?;
         let value = self.constant(checked.id);
         if value.is_none() {

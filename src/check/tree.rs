@@ -1,5 +1,7 @@
 //! Functions whose types are known to fit.
 
+use std::collections::BTreeMap;
+
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
@@ -35,7 +37,8 @@ pub(crate) enum Statement {
         otherwise: Option<Block>,
     },
     Loop(Loop),
-    /// Leaves the innermost loop.
+    Switch(Switch),
+    /// Leaves the innermost loop or `switch`.
     Break(Span),
     /// Goes on with the next round of the innermost loop.
     Continue(Span),
@@ -62,6 +65,7 @@ impl Statement {
                     && otherwise.as_ref().is_some_and(Block::returns)
             }
             Self::Return(..) => true,
+            Self::Switch(it) => it.returns(),
             // QUIRK(loops-never-count-as-returning): not even
             // `while (true) { return 1; }`.
             // Seen in UZDoom 5.0.4.
@@ -71,6 +75,35 @@ impl Statement {
             | Self::Local(..)
             | Self::Evaluate(_) => false,
         }
+    }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Switch {
+    pub(crate) start: Span,
+    /// An `int`, or a `bool`, which has the same bits.
+    pub(crate) value: Root,
+    /// The statement in the body at which each value goes on.
+    pub(crate) cases: BTreeMap<i32, usize>,
+    /// The same for all other values. Without one the body is skipped.
+    pub(crate) otherwise: Option<usize>,
+    /// Whether a `break` leaves it.
+    pub(crate) has_break: bool,
+    /// Its variables belong to the block around it.
+    pub(crate) body: Block,
+}
+
+impl Switch {
+    /// Whether it counts as a statement that always returns.
+    // QUIRK(only-the-last-statement-counts-as-returning): so what stands before
+    // the last statement does not matter. Seen in UZDoom 5.0.4.
+    fn returns(&self) -> bool {
+        let end = self.body.statements.len();
+        let leads_to_end = self.cases.values().chain(&self.otherwise);
+        self.otherwise.is_some()
+            && !self.has_break
+            && leads_to_end.max() != Some(&end)
+            && self.body.returns()
     }
 }
 

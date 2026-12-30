@@ -246,3 +246,17 @@ fn a_function_has_at_most_256_registers() {
     assert!(parameters(256).is_ok());
     assert_eq!(parameters(257).unwrap_err(), refused);
 }
+
+#[test]
+fn a_switch_is_one_jump_and_its_variables_are_set_before() {
+    let body = "switch (a) { case 7: int x = b + 1; return x; case -2: a = 3; } return a;";
+    let expected = [
+        "load.int r2 = 0",
+        "switch r0: -2 to 4, 7 to 2, otherwise 5",
+        "add.int r2 = r1 + 1",
+        "return r2",
+        "load.int r0 = 3",
+        "return r0",
+    ];
+    assert_eq!(instructions(body), expected);
+}

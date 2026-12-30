@@ -304,7 +304,6 @@ pub(crate) enum Instruction {
         target: u32,
     },
     /// Goes on where the function's [`Cases`] of that number say.
-    #[cfg_attr(not(test), expect(dead_code, reason = "`compile` will use it next"))]
     Switch {
         value: Register,
         index: u32,

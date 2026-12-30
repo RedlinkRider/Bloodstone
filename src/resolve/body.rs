@@ -137,6 +137,17 @@ impl<'all, 'text> Scope<'all, 'text> {
     fn block(&mut self, block: &Block<'_>) {
         let hidden = self.hidden.len();
         self.depth += 1;
+        self.statements(block);
+        self.depth -= 1;
+        for (name, before) in self.hidden.drain(hidden..).rev() {
+            match before {
+                Some(local) => self.locals.insert(name, local),
+                None => self.locals.remove(&name),
+            };
+        }
+    }
+
+    fn statements(&mut self, block: &Block<'_>) {
         for statement in &block.statements {
             match statement {
                 Statement::Block(block) => self.block(block),
@@ -161,20 +172,20 @@ impl<'all, 'text> Scope<'all, 'text> {
                     conditions.for_each(|root| self.root(*root));
                     self.block(&it.body);
                 }
-                Statement::Switch { start, .. } | Statement::Case(start, _) => {
-                    let message = "`switch` is not supported yet";
-                    self.errors.report(*start, message);
+                Statement::Switch { value, body, .. } => {
+                    self.root(*value);
+                    // QUIRK(variables-of-a-switch-live-on): they belong to the
+                    // block around it. Seen in UZDoom 5.0.4.
+                    self.statements(body);
                 }
-                Statement::Return(_, None) | Statement::Break(_) | Statement::Continue(_) => {}
-                Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
+                Statement::Return(_, None)
+                | Statement::Case(_, None)
+                | Statement::Break(_)
+                | Statement::Continue(_) => {}
+                Statement::Return(_, Some(value))
+                | Statement::Case(_, Some(value))
+                | Statement::Evaluate(value) => self.root(*value),
             }
-        }
-        self.depth -= 1;
-        for (name, before) in self.hidden.drain(hidden..).rev() {
-            match before {
-                Some(local) => self.locals.insert(name, local),
-                None => self.locals.remove(&name),
-            };
         }
     }
 

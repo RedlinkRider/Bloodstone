@@ -477,7 +477,7 @@ impl Compiler<'_> {
 
     /// Lets the last instruction set `to` instead of `from`, if it sets that
     /// and `from` is only a value in between.
-    fn redirect(&mut self, from: Register, to: Register) -> bool {
+    pub(super) fn redirect(&mut self, from: Register, to: Register) -> bool {
         // Behind a `?:`, the last instruction sets only one of two values.
         if self.is_local(from) || self.labels.leads_to(self.code.instructions.len()) {
             return false;

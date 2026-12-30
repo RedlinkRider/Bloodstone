@@ -31,6 +31,13 @@ impl Constant {
         }
     }
 
+    pub(super) fn int(self) -> i32 {
+        match self {
+            Self::Int(value) => value,
+            Self::Double(value) => double::to_int(value),
+        }
+    }
+
     fn double(self) -> f64 {
         match self {
             Self::Int(value) => value.into(),
@@ -42,8 +49,7 @@ impl Constant {
     pub(super) fn converted(self, needed: Type) -> ExpressionKind {
         match (needed, self) {
             (Type::Bool, _) => ExpressionKind::Truth(self.is_true()),
-            (Type::Int, Self::Int(value)) => ExpressionKind::Integer(value),
-            (Type::Int, Self::Double(value)) => ExpressionKind::Integer(double::to_int(value)),
+            (Type::Int, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
         }
     }

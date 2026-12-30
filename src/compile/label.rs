@@ -43,9 +43,14 @@ impl Labels {
         for (index, label) in &self.jumps {
             let place = instructions.get_mut(*index);
             let place = place.and_then(Instruction::jump_target_mut);
-            if let (Some(place), Some(target)) = (place, self.targets.get(label.0)) {
-                *place = *target;
+            if let Some(place) = place {
+                *place = self.target(*label);
             }
         }
+    }
+
+    /// The instruction that a label stands for.
+    pub(super) fn target(&self, label: Label) -> u32 {
+        self.targets.get(label.0).copied().unwrap_or(u32::MAX)
     }
 }
