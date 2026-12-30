@@ -8,6 +8,13 @@ The first thin path through every layer is finished: [add.zs](../samples/add.zs)
 
 - [ ] **Plain functions.** Variables, conditions, loops, operators and conversions for `int`, `double` and `bool` are done. Missing: arguments with a name such as `F(1, size: 2)`, `uint`, and `<=>`, the newer sign for `<>=`.
 
+## Goal for `v0.1.0`
+
+Bloodstone runs the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics) and gives the same results as UZDoom: the first real script that was not written for Bloodstone. The owner still decides [when a version is cut](versioning/README.md#version-numbers).
+
+- **Needed:** the steps below up to "The first real library", of which only the quaternions count, with the vectors, `sin`, `cos` and `sqrt` they use. Also a small trial in Redlink, so that the interface for hosts has met a real game.
+- **Not needed:** actors, scopes and versions, UZDoom's own scripts, more speed, and publishing on crates.io.
+
 ## Then
 
 Each step widens the path and brings the syntax it needs to the parser.
