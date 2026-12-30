@@ -7,6 +7,11 @@
 
 mod error;
 mod load;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the resolve stage will use the table")
+)]
+mod names;
 mod parse;
 mod source;
 
