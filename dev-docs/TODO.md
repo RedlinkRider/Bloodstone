@@ -20,17 +20,17 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 ## First running script
 
-The goal is the function in [add.zs](../samples/add.zs), called from a test.
+The goal is the [vertical slice](roadmap.md#now): [add.zs](../samples/add.zs), then [rules.zs](../samples/rules.zs).
 
 - [ ] Write the small test host that all later tests use.
 - [ ] Define the first few bytecode instructions: load, add, return.
 - [ ] Count the instructions run from the start, so that running time can be limited.
 - [ ] Build loading, finding and calling, as far as this needs them. See [What the host does](architecture.md#what-the-host-does).
+- [ ] Run [rules.zs](../samples/rules.zs), whose `Hurt` the host provides, in a test.
 
 ## Afterwards
 
 - [ ] With loops: test that an endless one ends with an error at the host's limit. The same for endless recursion.
-- [ ] With native functions: run [rules.zs](../samples/rules.zs), whose `Hurt` the host provides, in a test.
 
 ## To find out in UZDoom
 
@@ -39,6 +39,8 @@ Run a small script for each and record the result as a test, following [Reproduc
 - [ ] Integer division by zero, and integer overflow.
 - [ ] Converting a fractional number to an integer, including negative and huge ones.
 - [ ] Using a null reference, and reading outside an array.
+- [ ] What a local variable, a field and an array element give after `Destroy()`, within the same function and in the next call.
+- [ ] When and in which order `OnDestroy` runs for objects that nothing refers to.
 - [ ] Which errors stop loading, and which are only warnings.
 - [ ] What happens to the rest of the game when a script fails while running.
 

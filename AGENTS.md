@@ -33,7 +33,7 @@ Read these when the work touches them:
 2. **Bloodstone knows nothing about Doom.** No actors, maps, sectors or sounds, and no dependency on Redlink or any other game. The game supplies these through the [host](dev-docs/architecture.md#the-host).
 3. **UZDoom's scripts are never committed here**, and neither are scripts of mods. Tests use scripts written for Bloodstone. Local tests may read other scripts from a folder outside the repository.
 4. **Scripts are untrusted input.** A faulty script gives an error that names its file and line. It never panics, and it never hangs the program.
-5. **No just-in-time compiler and no unsafe code.**
+5. **No unsafe code and no just-in-time compiler for now.** Both may come later, only for the virtual machine, only when the owner opens that work, and only within the [guardrails](dev-docs/engineering-standards.md#unsafe-code).
 6. **Never claim more than a test shows.** Say plainly what is missing, partial or untested.
 
 ## One standalone package

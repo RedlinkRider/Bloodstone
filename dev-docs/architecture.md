@@ -19,6 +19,20 @@ A script passes through five stages. Each becomes a module under `src/` when wor
 * **Source positions survive to the end**, so an error while running can still name a file and line.
 * **Files come from the [host](#the-host).** Bloodstone asks it for a file by name and never opens one itself, because mods keep their scripts inside archives.
 
+### One function's journey
+
+Bloodstone is both a compiler and a virtual machine. The first four stages are the compiler in the broad sense: they run once, while loading. The virtual machine then runs the finished bytecode as often as the host calls it. The sketch follows `return a + b;` from [add.zs](../samples/add.zs):
+
+| Stage | What it makes of it |
+|---|---|
+| Parse | First words and signs (`return`, `a`, `+`, `b`, `;`), then a tree: return the sum of `a` and `b` |
+| Resolve | `a` and `b` are the first and second parameters of `Numbers.Add` |
+| Check | Both are `int`, so the sum is an `int`, which is what the function promises to return |
+| Compile | Two instructions: add registers 0 and 1 into register 2, then return register 2 |
+| Run | The host calls it with 2 and 3, and gets 5 |
+
+Every script function takes this path. A larger language makes each stage wider, but adds no stage. Only data for the host, such as an actor's defaults, ends before the virtual machine.
+
 ### Separation
 
 The stages are modules of one crate, kept apart as strictly as if they were crates of their own.
@@ -57,21 +71,23 @@ Tests use a tiny host of their own with a few functions and objects. If somethin
 
 ## What the host does
 
-A host, such as Redlink, takes four steps:
+A host, such as Redlink, takes five steps:
 
 1. **Offer.** It registers its functions under the class and name that scripts declare as `native`.
 2. **Load.** It offers a way to get files by name, and gets either a checked program or a list of all errors found, each with file and line.
 3. **Find.** It looks up a script's function by name once and gets a small ID, so that later calls need no search by name.
-4. **Call.** It passes the ID, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
+4. **Start.** It opens a [session](#three-parts) for a running game, with limits on time, memory and call depth.
+5. **Call.** It passes the ID, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
 
 For the script [rules.zs](../samples/rules.zs), that could look like this. It is a sketch, not working code:
 
 ```rust
-natives.add("Rules", "Hurt", |game: &mut Game, amount| game.health -= amount);
+natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount| call.host().health -= amount);
 
 let program = Program::load(files, natives)?;
 let attack = program.function("Rules", "Attack")?;
-program.call(attack, &[40, 15], &mut game)?;
+let mut session = Session::new(&program, limits);
+session.call(attack, &[40, 15], &mut game)?;
 ```
 
 A script and the host know each other only by these names. The script never sees the host's data, and Bloodstone passes it on without looking inside.
@@ -86,19 +102,84 @@ The details may change until version 0.1.0.
 * It reads files from disk, which the library never does.
 * It has no dependencies of its own, because everyone who uses the library would have to download them too.
 * A command appears only when the library can do its work.
+* The first commands check a script, run a function and [show the bytecode](#showing-it).
+
+## The core
+
+None of this is built yet. The main points are [decided](#decided), and the details may change as the work teaches us better. The vertical slice needs only a part of it, but must not block the rest.
+
+### Three parts
+
+| Part | Holds | Lifetime |
+|---|---|---|
+| **Program** | Classes, functions and bytecode | Never changes after loading |
+| **Session** | Script objects, their fields and the running calls | One for each running game |
+| **Host** | The game's own data | Lent for each call |
+
+One program can serve several sessions, and a saved game holds a session, never a program. Because calls nest, a native function receives more than the game: it also gets a way to call scripts again. See the sketch under [What the host does](#what-the-host-does).
+
+* **Packages keep their order.** UZDoom compiles each package's scripts in load order, each with its own ZScript version, and stops at the first package with errors. Loading takes a list of packages, not a heap of files.
+* **Writable references are descriptions.** For `out int x`, the virtual machine stores which place is meant, such as "field 3 of object 12", never a Rust reference.
+
+### Bytecode
+
+No standard exists that would fit: each virtual machine has its own, and one from another project would bring its engine and its rules. Ours is private to Bloodstone. It exists only in memory, is made anew at each load, is never read from a file, and may change at any time.
+
+* **Instructions are values of a Rust `enum`**, such as `AddInt { to, a, b }`. Nothing has to be decoded, and the compiler insists that every kind is handled. Aim for 8 bytes each.
+* **Registers instead of a stack.** Each call has numbered places for its values, which usually takes fewer instructions than moving everything on and off a stack.
+* **Types are settled before running.** Each instruction is made for one type, so the virtual machine never asks what a register holds. This also keeps [a just-in-time compiler](#do-we-need-a-just-in-time-compiler) possible.
+* **Two kinds of register:** 64 plain bits for numbers, names and object IDs, and one for text. A vector takes several registers in a row. Safe Rust can do this.
+* **Every instruction knows its source line**, kept beside the bytecode rather than in it.
+* **Register numbers and jumps are checked once**, before the bytecode first runs.
+
+Bytecode helps with Rust's ownership rules, but does not solve them. An instruction names registers and IDs instead of holding references, so it borrows data only while it runs, and nothing stays borrowed when a script calls the host. What makes objects safe is their [IDs](#objects-and-cleanup).
+
+#### Showing it
+
+Everyone who works on Bloodstone needs to see the bytecode, to understand a wrong result, review a change to the compiler or explain a slow script. The library therefore writes a listing as text, and the [command-line tool](#the-command-line-tool) prints it or writes it to a file:
+
+```sh
+bloodstone bytecode rules.zs
+bloodstone bytecode rules.zs Rules.Attack --output attack.txt
+```
+
+```text
+Rules.Attack(int damage, int armor)
+  0  rules.zs:8  sub.int  r2 = r0 - r1
+  1  rules.zs:8  call     Rules.Hurt(r2)
+  2  rules.zs:9  return
+```
+
+* The same script always gives the same listing, without memory addresses, so that two listings can be compared and used as a [baseline](verification.md#recorded-baselines).
+* It is for reading only. Nothing reads it back, and its format is no promise.
+
+### Objects and cleanup
+
+* **Ownership is split.** For a monster with the game's `health` and a mod's `rage`, Bloodstone owns the object's identity, its class and `rage`, and the host owns `health`. An object that only scripts know needs nothing from the host. Each access to a native field crosses the interface.
+* **An object is an ID**: a place in a table, and a count of how often that place was reused, so an old ID never finds a newer object.
+* **Destroying and freeing are two steps**, as scripts can tell them apart. After `Destroy()`, a reference read from a field or an array is null. According to zdoom-agent-docs, a local variable still reaches the object until the function ends. `Destroy()` therefore only marks the object, and its place is freed later.
+* **A garbage collector is needed**, because scripts create objects with `new` and never have to free them. Counting references is not enough: two objects that refer to each other would stay forever.
+* **It runs only between calls.** UZDoom also collects between frames and tics, never inside a script. No registers have to be searched then, which removes a large source of mistakes. Within one call, the host's memory limit applies.
+* **Start with the simplest kind:** mark everything that can be reached, then free the rest. That is a few hundred lines, not a project of its own. Spreading the work over several frames is a far larger step, taken only if measured pauses ask for it.
+* **The collector can run scripts.** UZDoom destroys an unreachable object before freeing it, and that calls its `OnDestroy`. Which objects die is settled first, then the scripts run, and memory is freed last.
+* **The host names the objects it refers to**, or they would be freed. A forgotten one is a bug, but it gives a null reference and never damaged memory.
+
+### Saving
+
+Saving happens only between calls, so no half-finished script is ever saved. UZDoom saves the fields of script objects by itself, except those marked `transient`, and scripts cannot intervene. A session can do the same.
+
+## Known difficulties
+
+What we expect to be hard, so that no design is chosen as if it were easy. Rust suits the compiler stages well; most of these concern the virtual machine and the host.
+
+* **There is no complete specification.** There is [documentation](engineering-standards.md#sources), but UZDoom's behavior is the specification, and mods depend on its details, mistakes included. This is probably the largest risk of the project, and it would be the same in any language. See [Comparing with UZDoom](verification.md#comparing-with-uzdoom).
+* **Calls in both directions.** A script calls the host, which may run another script that changes the same game. Rust does not let two parts change the same data at once, so the interface has to pass access along with each call. Adding this later would mean redesigning it.
+* **Objects that refer to each other.** A monster targets a player, who holds a weapon, whose owner is the player, and any of them can be destroyed in the middle of a script. Rust references cannot express this. We use IDs and look the object up on each access, which costs some speed but suits ZScript, where most references to a destroyed object [become null](#objects-and-cleanup).
+* **Speed.** The long-term goal is to be faster than UZDoom, which on x86-64 turns scripts into machine code while running. The first gains come from the design: names resolved while compiling, instructions made for known types, and few crossings between script and host. After that come [unsafe code](engineering-standards.md#unsafe-code) in the virtual machine and perhaps [a just-in-time compiler](#do-we-need-a-just-in-time-compiler). How far each step gets is unknown until it is measured.
 
 ## Open decisions
 
 The owner settles each before the work that depends on it. Move the outcome to [Decided](#decided).
-
-### Who owns the objects?
-
-*Needed before the virtual machine gets classes.* An actor has fields the game knows, such as health, and fields a mod invented.
-
-* **The host owns its objects**, and Bloodstone keeps the scripts' extra fields beside them, linked by an ID. The game stays fast and in control, but every access to a native field crosses the interface.
-* **Bloodstone owns every object**, and the host reads and changes them through it. This is simpler for scripts, but the game's core data moves into the language library.
-
-Current leaning: the first. Consider saving and loading, speed, and what happens to references when an object is destroyed. ZScript expects such references to become null.
 
 ### How are saved games supported?
 
@@ -106,11 +187,27 @@ Current leaning: the first. Consider saving and loading, speed, and what happens
 
 * What identifies a class, a field and an object across runs?
 * Do references survive saving and loading, and are those to destroyed objects still null afterwards?
-* Can a host save while a script is running, or only between calls? The second is far simpler.
+
+### What is built in?
+
+*Needed before text and collections.* UZDoom's library declares the methods of strings, arrays and maps as `native`, and the program implements them.
+
+* Proposal: Bloodstone implements them itself, because they belong to the language. A script can then use `text.Length()` in any host.
+* Proposal: the host supplies the generator behind `Random` and its relatives, because its state matters to saved games and replays.
 
 ### Where does the standard library come from?
 
 *Needed before real mods.* Mods inherit from classes that UZDoom itself writes in ZScript. Bloodstone contains none of them: it takes a library as input, like any other script. Which library to load is the host's decision. Redlink has to decide whether to ship UZDoom's scripts, which are GPL-3.0-or-later.
+
+### Do we need a just-in-time compiler?
+
+*Needed in the [performance stage](roadmap.md#then), not before.* It turns bytecode into machine code while the game runs. UZDoom has one, only for x86-64, so beating it there in pure calculation may take one of our own.
+
+* Is the virtual machine still the obstacle, once its design and unsafe code have been used up? In a whole game, much of the time may go to the host instead.
+* Which platforms would it cover, and does an existing library such as [Cranelift](https://cranelift.dev/) serve better than our own?
+* Is the gain worth the risk? In 2024 a hole in GZDoom let a malicious mod take over a computer, with the help of memory its just-in-time compiler had left both writable and executable (CVE-2024-54756).
+
+To keep the way open, bytecode states the types it works on and does not depend on how the virtual machine carries it out.
 
 ## Decided
 
@@ -120,6 +217,12 @@ Current leaning: the first. Consider saving and loading, speed, and what happens
 * **A parser of our own, grown in parts** (2026-12-30). See [The parser](#the-parser). Considered and rejected: the published `zscript_parser` 0.2.0, which is from April 2022 and failed on 13 of UZDoom's 298 script files; a Git dependency, which crates.io does not accept; a fork, which is one more repository to maintain; and importing all of its roughly 9,200 lines at once. Its Git version (`d3b41b8`) read all 298 files of UZDoom `eb6efb273a` without an error, but it panicked on 30 of 11,622 scripts cut off at various points and overflowed the stack at 10,000 nested parentheses. The price is that Bloodstone reads all of UZDoom's scripts much later.
 * **The package has a command-line tool** (2026-12-30). See [The command-line tool](#the-command-line-tool).
 * **The host lends its game for each call** (2026-12-30). See [What the host does](#what-the-host-does). The alternative was an engine that owns the game. Calls would be shorter, but the host could reach its own data only through Bloodstone.
+* **A bytecode of our own, with typed instructions and registers** (2026-12-30). See [Bytecode](#bytecode). The alternative was to run the syntax tree directly, which is less to build at first but usually slower, and would be rewritten later.
+* **The core has three parts: program, session and host** (2026-12-30). See [Three parts](#three-parts). The alternative was one part for the loaded scripts and the running game, which would mix up what a saved game contains.
+* **Ownership of objects is split** (2026-12-30). See [Objects and cleanup](#objects-and-cleanup). If the host owned all objects, every game would have to manage those that only scripts use. If Bloodstone owned them, the game's core data would move into the language library. The price of the split is that native fields are reached through the interface.
+* **Saving and garbage collection only between calls** (2026-12-30). See [Saving](#saving). Doing either during a call would mean searching or saving half-finished functions. The price is that one call which creates very many objects can reach the memory limit.
 * **UZDoom means the current state of the local checkout `../UZDoom`** (2026-12-30), which the owner updates regularly, not a fixed release. Bloodstone so keeps up with the language. The price is that an update can make recorded results outdated, so each names its commit. See [Comparing with UZDoom](verification.md#comparing-with-uzdoom).
-* **Behavior only from UZDoom, and no just-in-time compiler** (2026-12-29).
+* **Behavior only from UZDoom** (2026-12-29).
+* **Unsafe code will be allowed in the virtual machine, in the performance stage** (2026-12-30), and only within [strict guardrails](engineering-standards.md#unsafe-code). Until then it stays forbidden.
+* **A just-in-time compiler is possible, not planned** (2026-12-30). This replaces the decision of 2026-12-29 to have none, because beating UZDoom's performance is the reason for the project.
 * **GPL-3.0-or-later** (2026-12-29), as Redlink and UZDoom are.

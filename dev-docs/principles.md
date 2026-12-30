@@ -8,7 +8,7 @@ What Bloodstone values. The concrete rules that follow from it are in the [Engin
 * Prioritize correctness, maintainability, performance and long-term coherence.
 * **Compatibility is the point.** Mods exist already and will not be rewritten for us. Where UZDoom and good taste disagree about the behavior of a script, UZDoom wins.
 * **The library serves its callers.** Judge it by what a Rust developer can do with it and what a script author learns from its errors.
-* **Performance is a goal.** Games run scripts for thousands of objects many times a second. See [Performance](engineering-standards.md#performance).
+* **Performance is why Bloodstone exists.** Its long-term goal is to run scripts faster than UZDoom. Games run them for thousands of objects many times a second. Correct behavior still comes first: a fast wrong answer is worth nothing. See [Performance](engineering-standards.md#performance).
 * Avoid premature abstraction and unnecessary complexity. An optimization is not speculative when it follows a measurement or a known workload.
 * Do not give up a known future need, such as saved games or nested calls, merely to simplify a first version.
 

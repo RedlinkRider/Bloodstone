@@ -5,7 +5,7 @@ These requirements apply to all code in this repository. MUST, SHOULD and MAY ma
 ## Safety and correctness
 
 * Production code MUST NOT panic because of a script, a host's data or a saved state, however malformed.
-* Unsafe code is forbidden, and the compiler enforces it.
+* Unsafe code is forbidden today, and the compiler enforces it. The virtual machine may use it later, within the [guardrails](#unsafe-code).
 * Every stage MUST treat scripts and their compiled form as untrusted. Bound recursion, allocation and running time, so that a small script cannot exhaust the stack or memory, or run forever.
 * An error about a script MUST name its file and line, and say what is wrong in the script author's terms.
 * Errors MUST keep enough context to identify the failed operation, without exposing secrets or personal information.
@@ -132,6 +132,26 @@ A surviving mutation means a missing assertion or a change that makes no differe
 * Measure before and after. An unmeasured gain MUST NOT be presented as one.
 * Correct behavior comes first. Do not complicate the virtual machine for speed until a measurement asks for it.
 
+## Unsafe code
+
+The virtual machine will be allowed to use unsafe code in the [performance stage](roadmap.md#then), and nothing else will. Mods are downloaded from strangers, so a mistake here could let one take over the player's computer. Until the owner opens this work, `unsafe_code = "forbid"` stays in `Cargo.toml`.
+
+From then on:
+
+* Each use MUST start from a measurement that shows safe code to be the obstacle, after improvements to the design have been tried. It stays only if a second measurement shows a real gain.
+* It MUST sit in one small module inside `vm`, behind an interface that safe code cannot misuse. The compiler MUST go on refusing it everywhere else.
+* Every unsafe block MUST have a `// SAFETY:` comment that says why it is sound, and Clippy MUST enforce that.
+* It MAY rely only on what Bloodstone has proved itself, such as register numbers checked before the bytecode first runs. It MUST NOT trust a script, a host's data or a saved game.
+* The safe version MUST remain, selectable, and tests MUST compare the results of both on the same scripts.
+* Tests MUST run it under [Miri](https://github.com/rust-lang/miri), which detects undefined behavior, and with generated and damaged scripts.
+* The owner reviews every commit that adds or changes unsafe code as such, never as part of another change.
+
+A just-in-time compiler, [if we need one](architecture.md#do-we-need-a-just-in-time-compiler), follows the same rules and these:
+
+* Memory MUST never be writable and executable at the same time.
+* It MUST be optional. The virtual machine runs every script without it, on every platform, with the same results.
+* Miri cannot check generated machine code, so comparing its results with the virtual machine matters all the more.
+
 ## Change discipline
 
 * Understand the purpose, dependencies and effects of a substantial part before implementing it. Research what is unfamiliar first.
@@ -201,6 +221,17 @@ Bloodstone is an independently designed implementation, not a translation of ano
 | [rust-gzdoom](https://github.com/ppolych/rust-gzdoom), [gzdoom-rs](https://github.com/nlively/gzdoom-rs) | None found | Read only |
 
 UZDoom's license would allow more. Taking only behavior is this project's own, stricter choice.
+
+Documentation of the language helps to find questions and first answers, but [UZDoom decides](verification.md#comparing-with-uzdoom). Read it, and write what we need in our own words:
+
+| Documentation | License | Notes |
+|---|---|---|
+| [ZDoom Wiki](https://zdoom.org/wiki/ZScript) | GFDL 1.2 | The largest. Read it in a browser: it refused automatic requests on 2026-12-30 |
+| [zdoom-docs](https://github.com/zdoom-docs/staging) | CC0-1.0 | Closest to a language reference, with grammar. Last changed in 2021 |
+| [zdoom-agent-docs](https://github.com/Combinebobnt/zdoom-agent-docs) | Differs by file | Recent, says what each entry was checked against. Written with the help of AI agents |
+| [ZScript Basics](https://github.com/jekyllgrim/ZScript_Basics) | None found | A guide for script authors |
+
+Two of them have local checkouts beside this repository: `../zdoom-docs-staging` and `../zdoom-agent-docs`. Look there first, and never change them. They are wrong in places, so confirm in UZDoom whatever the code will rely on.
 
 Read UZDoom and zscript_parser only in the local checkouts beside this repository, `../UZDoom` and `../zscript_parser`, not on the web or from memory. Never change them, and record the commit a finding came from. The owner updates them; if one is missing, ask.
 
