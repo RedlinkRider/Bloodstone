@@ -15,10 +15,9 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 ## First running script
 
-The goal is the [vertical slice](roadmap.md#now): [rules.zs](../samples/rules.zs). [add.zs](../samples/add.zs) runs.
+The goal is the [vertical slice](roadmap.md#now). [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run.
 
-- [ ] Write the small test host that all later tests use.
-- [ ] Run [rules.zs](../samples/rules.zs), whose `Hurt` the host provides, in a test.
+- [ ] Write the small test host with `Test.Equal`, for test scripts that check themselves.
 
 ## Afterwards
 

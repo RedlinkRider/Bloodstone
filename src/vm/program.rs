@@ -21,7 +21,7 @@ use crate::types::{FunctionId, Signature};
 pub struct Program(Arc<Loaded>);
 
 pub(super) struct Loaded {
-    index: Index,
+    pub(super) index: Index,
     pub(super) bytecode: Bytecode,
     pub(super) sources: Sources,
 }
@@ -101,7 +101,7 @@ impl Debug for Program {
 }
 
 /// The types of a function, such as `int (int, int)`.
-fn described(signature: &Signature) -> String {
+pub(super) fn described(signature: &Signature) -> String {
     let parameters = signature.parameters.iter().take(16);
     let mut types: Vec<_> = parameters.map(|it| type_name(Some(*it))).collect();
     if signature.parameters.len() > types.len() {

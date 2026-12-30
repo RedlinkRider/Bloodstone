@@ -1,4 +1,4 @@
-use super::{Machine, Stop, int_from_bits, int_to_bits};
+use super::{Failure, Linked, Machine, Stop, int_from_bits, int_to_bits};
 use crate::bytecode::{Bytecode, Code, Function, Instruction, Register};
 use crate::check::check;
 use crate::compile::compile;
@@ -31,10 +31,19 @@ fn machine() -> Machine {
     }
 }
 
-/// Calls the first function.
+/// Calls the first function, without any functions of a host.
+fn run(machine: &mut Machine, bytecode: &Bytecode, arguments: &[u64]) -> Result<u64, Failure> {
+    let linked = Linked {
+        bytecode,
+        natives: &[],
+    };
+    machine.call(linked, FunctionId::new(0), arguments, &mut ())
+}
+
+/// The same with numbers.
 fn call(machine: &mut Machine, bytecode: &Bytecode, arguments: &[i32]) -> Result<i32, Stop> {
     let arguments: Vec<_> = arguments.iter().copied().map(int_to_bits).collect();
-    let result = machine.call(bytecode, FunctionId::new(0), &arguments);
+    let result = run(machine, bytecode, &arguments);
     result.map(int_from_bits).map_err(|failure| failure.stop)
 }
 
@@ -81,8 +90,7 @@ fn a_failure_tells_what_was_running() {
         "static int F() { return 1 + G(); } static int G() { N(); return 2; } \
          native static void N();",
     );
-    let failure = machine().call(&bytecode, FunctionId::new(0), &[]);
-    let failure = failure.unwrap_err();
+    let failure = run(&mut machine(), &bytecode, &[]).unwrap_err();
 
     let running = failure.running.iter().map(|&(function, instruction)| {
         let function = bytecode.function(function).unwrap();
@@ -98,8 +106,7 @@ fn a_failure_tells_what_was_running() {
     let endless = compiled("static int F() { return F(); }");
     let mut machine = machine();
     machine.max_depth = 103;
-    let failure = machine.call(&endless, FunctionId::new(0), &[]);
-    let failure = failure.unwrap_err();
+    let failure = run(&mut machine, &endless, &[]).unwrap_err();
     assert_eq!((failure.running.len(), failure.left_out), (100, 3));
 }
 
@@ -158,10 +165,10 @@ fn a_call_that_takes_too_long_is_stopped() {
 }
 
 #[test]
-fn a_native_function_stops_the_call_for_now() {
+fn a_native_function_that_is_missing_is_an_error() {
     let bytecode = compiled("static void F() { N(1); } native static void N(int a);");
     let result = call(&mut machine(), &bytecode, &[]);
-    assert_eq!(result, Err(Stop::Native(FunctionId::new(1))));
+    assert_eq!(result, Err(Stop::Broken));
 }
 
 /// The verifier refuses these, but even without it nothing would panic.

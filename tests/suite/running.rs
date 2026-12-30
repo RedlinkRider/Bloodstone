@@ -1,11 +1,16 @@
 //! Finding and calling script functions, as a host does.
 
-use bloodstone::{CallErrorKind, FindErrorKind, Limits, Program, Session};
+use bloodstone::{CallErrorKind, FindErrorKind, Limits, Natives, Program, Session};
 
 use crate::interface::load;
 
 fn program(functions: &str) -> Program {
     load(&[("test.zs", &format!("class T\n{{\n{functions}\n}}"))]).unwrap()
+}
+
+/// Starts a session without functions of the host.
+fn started(program: &Program, limits: Limits) -> Session<()> {
+    Session::start(program, &Natives::new(), limits).unwrap()
 }
 
 #[test]
@@ -14,10 +19,10 @@ fn add_gives_5() {
     let add = program
         .function::<(i32, i32), i32>("Numbers", "Add")
         .unwrap();
-    let mut session = Session::start(&program, Limits::default());
+    let mut session = started(&program, Limits::default());
 
-    assert_eq!(session.call(&add, (2, 3)), Ok(5));
-    assert_eq!(session.call(&add, (i32::MAX, 1)), Ok(i32::MIN));
+    assert_eq!(session.call(&add, (2, 3), &mut ()), Ok(5));
+    assert_eq!(session.call(&add, (i32::MAX, 1), &mut ()), Ok(i32::MIN));
 }
 
 #[test]
@@ -33,11 +38,14 @@ fn functions_of_all_sizes_and_packages_can_be_called() {
     let eight = program
         .function::<(i32, i32, i32, i32, i32, i32, i32, i32), i32>("B", "Eight")
         .unwrap();
-    let mut session = Session::start(&program, Limits::default());
+    let mut session = started(&program, Limits::default());
 
-    assert_eq!(session.call(&nothing, ()), Ok(()));
-    assert_eq!(session.call(&one, (10,)), Ok(3));
-    assert_eq!(session.call(&eight, (100, 1, 2, 3, 4, 5, 6, 7)), Ok(72));
+    assert_eq!(session.call(&nothing, (), &mut ()), Ok(()));
+    assert_eq!(session.call(&one, (10,), &mut ()), Ok(3));
+    assert_eq!(
+        session.call(&eight, (100, 1, 2, 3, 4, 5, 6, 7), &mut ()),
+        Ok(72)
+    );
 }
 
 #[test]
@@ -89,9 +97,9 @@ fn a_failed_call_says_where_and_the_session_stays_usable() {
     );
     let start = program.function::<(), i32>("T", "Start").unwrap();
     let add = program.function::<(i32, i32), i32>("T", "Add").unwrap();
-    let mut session = Session::start(&program, Limits::default().with_nested_calls(3));
+    let mut session = started(&program, Limits::default().with_nested_calls(3));
 
-    let error = session.call(&start, ()).unwrap_err();
+    let error = session.call(&start, (), &mut ()).unwrap_err();
 
     assert_eq!(error.kind(), CallErrorKind::TooManyNestedCalls);
     assert_eq!(
@@ -111,7 +119,7 @@ fn a_failed_call_says_where_and_the_session_stays_usable() {
             ("T.Start", "test.zs", 4),
         ]
     );
-    assert_eq!(session.call(&add, (2, 3)), Ok(5));
+    assert_eq!(session.call(&add, (2, 3), &mut ()), Ok(5));
 }
 
 #[test]
@@ -123,8 +131,8 @@ fn each_limit_has_its_own_error_and_a_safe_default() {
     let endless = program.function::<(i32,), i32>("T", "Endless").unwrap();
     let wide = program.function::<(), i32>("T", "Wide").unwrap();
     let kind = |limits| {
-        let error = Session::start(&program, limits)
-            .call(&wide, ())
+        let error = started(&program, limits)
+            .call(&wide, (), &mut ())
             .unwrap_err();
         error.kind()
     };
@@ -148,8 +156,8 @@ fn each_limit_has_its_own_error_and_a_safe_default() {
         .with_instructions(u64::MAX);
     assert_eq!(kind(unlimited), CallErrorKind::TooMuchMemory);
 
-    let error = Session::start(&program, limits)
-        .call(&endless, (1,))
+    let error = started(&program, limits)
+        .call(&endless, (1,), &mut ())
         .unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooManyNestedCalls);
     assert_eq!((error.trace().len(), error.left_out()), (100, 19_900));
@@ -160,10 +168,10 @@ fn each_limit_has_its_own_error_and_a_safe_default() {
 fn every_call_may_run_as_many_instructions() {
     let program = program("static int One() { return 1; }");
     let one = program.function::<(), i32>("T", "One").unwrap();
-    let mut session = Session::start(&program, Limits::default().with_instructions(3));
+    let mut session = started(&program, Limits::default().with_instructions(3));
 
     for _ in 0..3 {
-        assert_eq!(session.call(&one, ()), Ok(1));
+        assert_eq!(session.call(&one, (), &mut ()), Ok(1));
     }
 }
 
@@ -172,32 +180,14 @@ fn a_function_of_another_program_is_refused() {
     let (first, second) = (program("static void F() {}"), program("static void F() {}"));
     let function = second.function::<(), ()>("T", "F").unwrap();
 
-    let error = Session::start(&first, Limits::default())
-        .call(&function, ())
+    let error = started(&first, Limits::default())
+        .call(&function, (), &mut ())
         .unwrap_err();
 
     assert_eq!(error.kind(), CallErrorKind::OtherProgram);
     assert_eq!(error.to_string(), "the function belongs to another program");
-    let mut session = Session::start(&second.clone(), Limits::default());
-    assert_eq!(session.call(&function.clone(), ()), Ok(()));
-}
-
-#[test]
-fn calling_the_host_is_an_error_for_now() {
-    let program = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap();
-    let attack = program
-        .function::<(i32, i32), ()>("Rules", "Attack")
-        .unwrap();
-
-    let error = Session::start(&program, Limits::default())
-        .call(&attack, (40, 15))
-        .unwrap_err();
-
-    assert_eq!(error.kind(), CallErrorKind::NativeUnsupported);
-    assert_eq!(
-        error.to_string(),
-        "rules.zs:8: calling a `native` function is not supported yet, in Rules.Attack"
-    );
+    let mut session = started(&second.clone(), Limits::default());
+    assert_eq!(session.call(&function.clone(), (), &mut ()), Ok(()));
 }
 
 #[test]
@@ -206,8 +196,8 @@ fn very_long_names_are_shortened() {
     let program = program(&format!("static void {name}() {{ {name}(); }}"));
     let function = program.function::<(), ()>("T", &name).unwrap();
 
-    let error = Session::start(&program, Limits::default())
-        .call(&function, ())
+    let error = started(&program, Limits::default())
+        .call(&function, (), &mut ())
         .unwrap_err();
 
     assert!(error.trace()[0].function().len() < 100);

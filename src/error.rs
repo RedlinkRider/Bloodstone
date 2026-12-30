@@ -150,7 +150,7 @@ pub(crate) fn shown_place(file: &str, line: usize) -> String {
 
 /// Replaces control characters, and the invisible ones that change the
 /// direction of text, by their code.
-fn escaped(characters: impl Iterator<Item = char>) -> String {
+pub(crate) fn escaped(characters: impl Iterator<Item = char>) -> String {
     let mut result = String::new();
     for character in characters {
         match character {

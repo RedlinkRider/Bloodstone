@@ -1,0 +1,204 @@
+//! Scripts that call functions of the host.
+
+use bloodstone::{Call, CallError, CallErrorKind, Limits, Natives, Session};
+
+use crate::interface::load;
+
+/// The smallest possible game.
+#[derive(Debug, Default)]
+struct Game {
+    health: i32,
+    seen: Vec<i32>,
+}
+
+/// The errors of starting a session with a script and functions of the host.
+fn link_errors(script: &str, natives: &Natives<Game>) -> String {
+    let program = load(&[("test.zs", script)]).unwrap();
+    let error = Session::start(&program, natives, Limits::default()).unwrap_err();
+    assert_eq!(error.errors().len(), error.to_string().lines().count());
+    error.to_string()
+}
+
+#[test]
+fn an_attack_hurts() {
+    let program = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap();
+    let attack = program
+        .function::<(i32, i32), ()>("Rules", "Attack")
+        .unwrap();
+    let mut natives = Natives::new();
+    natives.add("rules", "HURT", |call: &mut Call<Game>, amount: i32| {
+        call.host().health -= amount;
+        Ok(())
+    });
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game {
+        health: 100,
+        ..Game::default()
+    };
+
+    session.call(&attack, (40, 15), &mut game).unwrap();
+    assert_eq!(game.health, 75);
+
+    // The game is only lent, so the next call can get another one.
+    let mut other = Game::default();
+    session.call(&attack, (1, 0), &mut other).unwrap();
+    assert_eq!((game.health, other.health), (75, -1));
+}
+
+#[test]
+fn arguments_arrive_in_order_and_results_come_back() {
+    let program = load(&[(
+        "test.zs",
+        "class T { \
+         native static int Zero(); \
+         native static int Two(int a, int b); \
+         native static int Eight(int a, int b, int c, int d, int e, int f, int g, int h); \
+         static int F(int a) { \
+             return a - Two(a, Two(Zero(), 7)) - Eight(1, 2, 3, 4, 5, 6, 7, a); } }",
+    )])
+    .unwrap();
+    let function = program.function::<(i32,), i32>("T", "F").unwrap();
+    let mut natives = Natives::new();
+    natives
+        .add("T", "Zero", |_: &mut Call<Game>| Ok(-5))
+        .add("T", "Two", |call: &mut Call<Game>, a: i32, b: i32| {
+            call.host().seen.extend([a, b]);
+            Ok(a - b)
+        })
+        .add("T", "Eight", eight);
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game::default();
+
+    // Two(-5, 7) = -12, Two(100, -12) = 112, 100 - 112 - 9
+    assert_eq!(session.call(&function, (100,), &mut game), Ok(-21));
+    assert_eq!(game.seen, [-5, 7, 100, -12, 1, 2, 3, 4, 5, 6, 7, 100]);
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the most that a native function can have"
+)]
+fn eight(
+    call: &mut Call<'_, Game>,
+    a: i32,
+    b: i32,
+    c: i32,
+    d: i32,
+    e: i32,
+    f: i32,
+    g: i32,
+    h: i32,
+) -> Result<i32, CallError> {
+    call.host().seen.extend([a, b, c, d, e, f, g, h]);
+    Ok(9)
+}
+
+#[test]
+fn every_missing_or_other_function_is_reported_at_the_start() {
+    let mut natives = Natives::new();
+    natives
+        .add("T", "Fits", |_: &mut Call<Game>| Ok(()))
+        .add("T", "Takes", |_: &mut Call<Game>, _: i32, _: i32| Ok(()))
+        .add("T", "Gives", |_: &mut Call<Game>| Ok(()));
+
+    let errors = link_errors(
+        "class T {\n\
+         native static void Fits();\n\
+         native static void Missing();\n\
+         native static void Takes(int a);\n\
+         native static int Gives();\n\
+         }",
+        &natives,
+    );
+
+    assert_eq!(
+        errors,
+        "test.zs:3: the host does not offer the `native` function `T.Missing`\n\
+         test.zs:4: `T.Takes` is declared as `void (int)`, but the host offers `void (int, int)`\n\
+         test.zs:5: `T.Gives` is declared as `int ()`, but the host offers `void ()`"
+    );
+}
+
+#[test]
+fn only_what_a_script_declares_native_is_used_and_the_last_one_wins() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static int N(); static int S() { return 1; } \
+         static int F() { return N() + S(); } }",
+    )])
+    .unwrap();
+    let function = program.function::<(), i32>("T", "F").unwrap();
+    let mut natives = Natives::new();
+    natives
+        .add("T", "N", |_: &mut Call<()>, _: i32| Ok(()))
+        .add("t", "n", |_: &mut Call<()>| Ok(10))
+        .add("T", "S", |_: &mut Call<()>, _: i32| Ok(20))
+        .add("T", "Unknown", |_: &mut Call<()>| Ok(30))
+        .add("Unknown", "N", |_: &mut Call<()>| Ok(40));
+
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+
+    assert_eq!(session.call(&function, (), &mut ()), Ok(11));
+}
+
+#[test]
+fn an_error_of_the_host_ends_the_call_and_names_the_script() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static void Check(int a);\n\
+         static void Inner(int a) {\nCheck(a); }\n\
+         static void Outer(int a) { Inner(a); Check(0); } }",
+    )])
+    .unwrap();
+    let outer = program.function::<(i32,), ()>("T", "Outer").unwrap();
+    let mut natives = Natives::new();
+    natives.add("T", "Check", |call: &mut Call<Game>, a: i32| {
+        call.host().seen.push(a);
+        if a < 0 {
+            return Err(CallError::new("negative\u{1b}[2J"));
+        }
+        Ok(())
+    });
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game::default();
+
+    let error = session.call(&outer, (-1,), &mut game).unwrap_err();
+
+    assert_eq!(error.kind(), CallErrorKind::Host);
+    assert!(error.to_string().starts_with("test.zs:3: negative"));
+    assert!(error.to_string().ends_with(", in T.Inner"));
+    assert!(!error.to_string().contains('\u{1b}'));
+    let functions = error.trace().iter().map(|it| (it.function(), it.line()));
+    assert_eq!(
+        functions.collect::<Vec<_>>(),
+        [("T.Inner", 3), ("T.Outer", 4)]
+    );
+    assert_eq!(game.seen, [-1]);
+    assert_eq!(session.call(&outer, (1,), &mut game), Ok(()));
+    assert_eq!(game.seen, [-1, 1, 0]);
+}
+
+/// A host may catch its own panic and go on with the session.
+#[test]
+fn a_panic_of_the_host_leaves_nothing_running() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static int Fail(int a); static int F(int a) { return Fail(a); } }",
+    )])
+    .unwrap();
+    let function = program.function::<(i32,), i32>("T", "F").unwrap();
+    let mut natives = Natives::new();
+    natives.add("T", "Fail", |_: &mut Call<()>, a: i32| {
+        assert!(a >= 0, "a planned panic");
+        Ok(a)
+    });
+    let limits = Limits::default().with_nested_calls(1);
+    let mut session = Session::start(&program, &natives, limits).unwrap();
+
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        session.call(&function, (-1,), &mut ())
+    }));
+
+    assert!(result.is_err());
+    assert_eq!(session.call(&function, (1,), &mut ()), Ok(1));
+}

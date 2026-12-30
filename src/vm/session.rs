@@ -1,63 +1,76 @@
 //! Calling script functions, within limits.
 
 use std::error::Error;
-use std::fmt::{self, Display, Formatter};
+use std::fmt::{self, Debug, Display, Formatter};
 
 use super::convert::{Arguments, Returned};
+use super::natives::{LinkError, Natives, Run};
 use super::program::{FunctionHandle, Program};
-use super::run::{Failure, Machine, Stop};
-use crate::error::shown_place;
+use super::run::{Failure, Linked, Machine, Stop};
+use crate::error::{escaped, shown_place};
 
-/// The scripts of one running game.
-#[derive(Debug)]
-pub struct Session {
+/// The scripts of one running game. `H` is the host's own data, which its
+/// [native functions](Natives) use.
+pub struct Session<H> {
     program: Program,
+    natives: Vec<Option<Run<H>>>,
     limits: Limits,
     machine: Machine,
 }
 
-impl Session {
-    /// Starts a session of a program.
-    #[must_use]
-    pub fn start(program: &Program, limits: Limits) -> Self {
-        Self {
-            program: program.clone(),
-            limits,
-            machine: Machine::default(),
-        }
-    }
-
-    /// Calls a script function and returns its result.
+impl<H> Session<H> {
+    /// Starts a session of a program with the functions that the host offers.
     ///
     /// # Errors
     ///
-    /// Fails if the call exceeds the [limits](Limits), calls a `native`
-    /// function, which is not supported yet, or if the function belongs to
-    /// another program. The session can be used again after that.
+    /// Reports every function that the program declares as `native` and the
+    /// host does not offer, or offers with other types.
+    pub fn start(
+        program: &Program,
+        natives: &Natives<H>,
+        limits: Limits,
+    ) -> Result<Self, LinkError> {
+        Ok(Self {
+            program: program.clone(),
+            natives: natives.link(program.loaded())?,
+            limits,
+            machine: Machine::default(),
+        })
+    }
+
+    /// Calls a script function and returns its result. Functions of the host
+    /// that it calls get access to `host`.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the call exceeds the [limits](Limits), if a function of the
+    /// host gives an error, or if the function belongs to another program. The
+    /// session can be used again after that. What the call changed before it
+    /// failed stays changed.
     pub fn call<A: Arguments, R: Returned>(
         &mut self,
         function: &FunctionHandle<A, R>,
         arguments: A,
+        host: &mut H,
     ) -> Result<R, CallError> {
         if !self.program.is(&function.program) {
-            return Err(CallError {
-                kind: CallErrorKind::OtherProgram,
-                trace: Vec::new(),
-                left_out: 0,
-            });
+            return Err(CallError::of(CallErrorKind::OtherProgram));
         }
         self.machine.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
         self.machine.max_memory = self.limits.memory;
-        let bytecode = &self.program.loaded().bytecode;
+        let linked = Linked {
+            bytecode: &self.program.loaded().bytecode,
+            natives: &self.natives,
+        };
         let bits = arguments.to_bits();
-        let result = self.machine.call(bytecode, function.id, bits.as_ref());
+        let result = self.machine.call(linked, function.id, bits.as_ref(), host);
         result
             .map(R::from_bits)
-            .map_err(|failure| self.error(&failure))
+            .map_err(|failure| self.error(failure))
     }
 
-    fn error(&self, failure: &Failure) -> CallError {
+    fn error(&self, failure: Failure) -> CallError {
         let loaded = self.program.loaded();
         let places = failure.running.iter().filter_map(|&(id, instruction)| {
             let function = loaded.bytecode.function(id)?;
@@ -69,17 +82,26 @@ impl Session {
                 line,
             })
         });
+        let trace = places.collect();
+        let error = match failure.stop {
+            Stop::Instructions => CallError::of(CallErrorKind::TooManyInstructions),
+            Stop::Depth => CallError::of(CallErrorKind::TooManyNestedCalls),
+            Stop::Memory => CallError::of(CallErrorKind::TooMuchMemory),
+            Stop::Host(error) => *error,
+            Stop::Broken => CallError::of(CallErrorKind::Internal),
+        };
         CallError {
-            kind: match failure.stop {
-                Stop::Instructions => CallErrorKind::TooManyInstructions,
-                Stop::Depth => CallErrorKind::TooManyNestedCalls,
-                Stop::Memory => CallErrorKind::TooMuchMemory,
-                Stop::Native(_) => CallErrorKind::NativeUnsupported,
-                Stop::Broken => CallErrorKind::Internal,
-            },
-            trace: places.collect(),
+            trace,
             left_out: failure.left_out,
+            ..error
         }
+    }
+}
+
+impl<H> Debug for Session<H> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let mut shown = formatter.debug_struct("Session");
+        shown.field("limits", &self.limits).finish_non_exhaustive()
     }
 }
 
@@ -145,6 +167,8 @@ impl Default for Limits {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CallError {
     kind: CallErrorKind,
+    /// Only if the host gave the error.
+    message: String,
     trace: Vec<CallPlace>,
     left_out: usize,
 }
@@ -162,8 +186,8 @@ pub enum CallErrorKind {
     /// The values of the functions took more memory than the [limits](Limits)
     /// allow.
     TooMuchMemory,
-    /// The script called a `native` function, which is not supported yet.
-    NativeUnsupported,
+    /// A function of the host gave an error, made by [`CallError::new`].
+    Host,
     /// A fault in Bloodstone.
     Internal,
 }
@@ -177,6 +201,26 @@ pub struct CallPlace {
 }
 
 impl CallError {
+    /// Creates an error for a [native function](Natives) to return, for example
+    /// if a script passes an impossible value. The message needs no place: file
+    /// and line are added. Control characters in it are replaced.
+    #[must_use]
+    pub fn new(message: &str) -> Self {
+        Self {
+            message: escaped(message.chars()),
+            ..Self::of(CallErrorKind::Host)
+        }
+    }
+
+    const fn of(kind: CallErrorKind) -> Self {
+        Self {
+            kind,
+            message: String::new(),
+            trace: Vec::new(),
+            left_out: 0,
+        }
+    }
+
     /// What kind of error it is.
     #[must_use]
     pub const fn kind(&self) -> CallErrorKind {
@@ -226,7 +270,7 @@ impl Display for CallError {
             CallErrorKind::TooManyInstructions => "the call takes too long",
             CallErrorKind::TooManyNestedCalls => "too many nested calls",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
-            CallErrorKind::NativeUnsupported => "calling a `native` function is not supported yet",
+            CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",
         };
         match self.trace.first() {

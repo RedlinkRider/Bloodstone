@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts cannot call the host yet. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts can call the host, but it cannot call scripts from there yet. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -72,7 +72,7 @@ Tests use a tiny host of their own with a few functions and objects. If somethin
 
 ## What the host does
 
-A host, such as Redlink, takes five steps. Of these, 1, 2 and 5 are built, without included files and without lending a game:
+A host, such as Redlink, takes five steps. All are built, except for included files:
 
 1. **Load.** It hands over the scripts, later also a way to get included files by name, and gets either a checked program or a list of all errors found, each with file and line.
 2. **Find.** It looks up a script's function once, by name and by the Rust types it will pass and receive. If they fit the script, it gets a handle, and later calls need neither a search nor a check of the types.
@@ -80,7 +80,7 @@ A host, such as Redlink, takes five steps. Of these, 1, 2 and 5 are built, witho
 4. **Start.** It opens a [session](#three-parts) for a running game, with its functions and with limits on time, memory and call depth. Every native function that is missing or has other types is reported here.
 5. **Call.** It passes the handle, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
 
-For the script [rules.zs](../samples/rules.zs), that could look like this. It is a sketch: `Natives`, `Call` and lending `game` do not work yet.
+For the script [rules.zs](../samples/rules.zs), that looks like this:
 
 ```rust
 let program = Program::load(&[Package::new("rules.zs", text)])?;

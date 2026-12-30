@@ -1,0 +1,239 @@
+//! Functions that the host offers to scripts.
+
+use std::error::Error;
+use std::fmt::{self, Debug, Display, Formatter};
+use std::sync::Arc;
+
+use super::convert::{Arguments, MAX_ARGUMENTS, Returned, signature};
+use super::program::{Loaded, described};
+use super::session::CallError;
+use crate::error::{Errors, LoadError, ScriptError};
+use crate::types::Signature;
+
+/// The functions that a host offers under the names that scripts declare as
+/// `native`. `H` is the host's own data, which it lends for each call.
+///
+/// Each function is a door for the scripts of strangers. Bloodstone checks the
+/// types of what comes through it, but the host has to check the values.
+///
+/// ```
+/// use bloodstone::{Call, Limits, Natives, Package, Program, Session};
+///
+/// struct Game {
+///     health: i32,
+/// }
+///
+/// let script = "class Rules {
+///     native static void Hurt(int amount);
+///     static void Attack(int damage, int armor) { Hurt(damage - armor); }
+/// }";
+/// let program = Program::load(&[Package::new("rules.zs", script)])?;
+/// let attack = program.function::<(i32, i32), ()>("Rules", "Attack")?;
+///
+/// let mut natives = Natives::new();
+/// natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount: i32| {
+///     let game = call.host();
+///     game.health = game.health.saturating_sub(amount);
+///     Ok(())
+/// });
+///
+/// let mut game = Game { health: 100 };
+/// let mut session = Session::start(&program, &natives, Limits::default())?;
+/// session.call(&attack, (40, 15), &mut game)?;
+/// assert_eq!(game.health, 75);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+pub struct Natives<H> {
+    offers: Vec<Offer<H>>,
+}
+
+struct Offer<H> {
+    class: String,
+    name: String,
+    signature: Signature,
+    run: Run<H>,
+}
+
+/// A native function without its Rust types. Its result is 0 if it is `void`.
+pub(super) type Run<H> =
+    Arc<dyn Fn(&mut Call<'_, H>, &[u64; MAX_ARGUMENTS]) -> Result<u64, CallError> + Send + Sync>;
+
+impl<H> Natives<H> {
+    /// Creates an empty list, for scripts that declare nothing `native`.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self { offers: Vec::new() }
+    }
+
+    /// Offers a function to the class and name that a script declares.
+    ///
+    /// It takes the [`Call`] and up to eight arguments, whose types have to be
+    /// written out in a closure, and returns `Ok` with its result. With an
+    /// error made by [`CallError::new`], it ends the whole call.
+    ///
+    /// Names are the same in any case. A later function replaces an earlier one
+    /// of the same name. One that no script declares as `native` is not used.
+    pub fn add<A: Arguments, R: Returned>(
+        &mut self,
+        class: &str,
+        name: &str,
+        function: impl NativeFunction<H, A, R>,
+    ) -> &mut Self {
+        self.offers.push(Offer {
+            class: class.to_owned(),
+            name: name.to_owned(),
+            signature: signature::<A, R>(),
+            run: Arc::new(move |call, bits| {
+                let result = function.run(call, A::from_bits(bits))?;
+                Ok(result.to_bits())
+            }),
+        });
+        self
+    }
+
+    /// Finds what the host offers for each `native` function. The result has a
+    /// place for every function of the program.
+    pub(super) fn link(&self, program: &Loaded) -> Result<Vec<Option<Run<H>>>, LinkError> {
+        let functions = &program.bytecode.functions;
+        let mut offers: Vec<Option<&Offer<H>>> = functions.iter().map(|_| None).collect();
+        for offer in &self.offers {
+            let class = program.index.find_class(&offer.class);
+            let id = class.and_then(|it| program.index.find_function(it, &offer.name));
+            if let Some(place) = id.and_then(|id| offers.get_mut(id.index())) {
+                *place = Some(offer);
+            }
+        }
+        let mut errors = Errors::default();
+        let linked = functions.iter().zip(offers).map(|(function, offer)| {
+            if function.code.is_some() {
+                return None;
+            }
+            let name = function.full_name();
+            let declared = described(&function.signature);
+            let problem = match offer {
+                Some(offer) if offer.signature == function.signature => {
+                    return Some(offer.run.clone());
+                }
+                Some(offer) => {
+                    let offered = described(&offer.signature);
+                    format!("`{name}` is declared as `{declared}`, but the host offers `{offered}`")
+                }
+                None => format!("the host does not offer the `native` function `{name}`"),
+            };
+            errors.report(function.span, problem);
+            None
+        });
+        let linked = linked.collect();
+        errors.finish(&program.sources).map_err(LinkError)?;
+        Ok(linked)
+    }
+}
+
+impl<H> Default for Natives<H> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<H> Debug for Natives<H> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let offers = self.offers.iter();
+        let names = offers.map(|it| format!("{}.{}", it.class, it.name));
+        formatter.debug_list().entries(names).finish()
+    }
+}
+
+/// What a native function gets besides its arguments.
+pub struct Call<'a, H> {
+    pub(super) host: &'a mut H,
+}
+
+impl<H> Call<'_, H> {
+    /// The data that the host lent to [`Session::call`](crate::Session::call).
+    pub const fn host(&mut self) -> &mut H {
+        self.host
+    }
+}
+
+impl<H> Debug for Call<'_, H> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Call").finish_non_exhaustive()
+    }
+}
+
+/// A Rust function or closure that [`Natives::add`] accepts:
+/// `Fn(&mut Call<H>, …) -> Result<R, CallError>`, with the arguments `A` one by
+/// one.
+///
+/// It can be called again while it runs, so whatever it changes belongs into
+/// the host's data `H`. Only Bloodstone can implement this trait.
+pub trait NativeFunction<H, A, R>: private::NativeFunction<H, A, R> {}
+
+mod private {
+    use super::{Call, CallError};
+
+    pub trait NativeFunction<H, A, R>: Send + Sync + 'static {
+        fn run(&self, call: &mut Call<'_, H>, arguments: A) -> Result<R, CallError>;
+    }
+}
+
+macro_rules! native_function {
+    ($($name:ident $value:ident),*) => {
+        impl<H, R, $($name,)* F> NativeFunction<H, ($($name,)*), R> for F
+        where
+            F: Fn(&mut Call<'_, H>, $($name),*) -> Result<R, CallError> + Send + Sync + 'static,
+        {
+        }
+
+        impl<H, R, $($name,)* F> private::NativeFunction<H, ($($name,)*), R> for F
+        where
+            F: Fn(&mut Call<'_, H>, $($name),*) -> Result<R, CallError> + Send + Sync + 'static,
+        {
+            fn run(
+                &self,
+                call: &mut Call<'_, H>,
+                ($($value,)*): ($($name,)*),
+            ) -> Result<R, CallError> {
+                self(call, $($value),*)
+            }
+        }
+    };
+}
+
+native_function!();
+native_function!(A a);
+native_function!(A a, B b);
+native_function!(A a, B b, C c);
+native_function!(A a, B b, C c, D d);
+native_function!(A a, B b, C c, D d, E e);
+native_function!(A a, B b, C c, D d, E e, G g);
+native_function!(A a, B b, C c, D d, E e, G g, I i);
+native_function!(A a, B b, C c, D d, E e, G g, I i, J j);
+
+/// Why a session could not start: every `native` function that the host does
+/// not offer, or offers with other types.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct LinkError(LoadError);
+
+impl LinkError {
+    /// The errors at the declarations in the scripts, of which there is at
+    /// least one. Only the first 100 found are kept.
+    #[must_use]
+    pub fn errors(&self) -> &[ScriptError] {
+        self.0.errors()
+    }
+
+    /// How many more errors were found than [`errors`](Self::errors) holds.
+    #[must_use]
+    pub const fn left_out(&self) -> usize {
+        self.0.left_out()
+    }
+}
+
+impl Display for LinkError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        Display::fmt(&self.0, formatter)
+    }
+}
+
+impl Error for LinkError {}

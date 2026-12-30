@@ -1,10 +1,13 @@
 //! The loop that carries out instructions.
 
+use super::convert::MAX_ARGUMENTS;
+use super::natives::{Call, Run};
+use super::session::CallError;
 use crate::bytecode::{Bytecode, Code, Instruction, MAX_REGISTERS, Register};
 use crate::types::FunctionId;
 
 /// Why a call ended early.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub(super) enum Stop {
     /// It ran as many instructions as allowed.
     Instructions,
@@ -12,8 +15,8 @@ pub(super) enum Stop {
     Depth,
     /// The values of the running calls took more memory than allowed.
     Memory,
-    /// It called this function, which the host implements.
-    Native(FunctionId),
+    /// A function of the host gave this error.
+    Host(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
     Broken,
 }
@@ -31,6 +34,22 @@ pub(super) struct Failure {
     /// How many more were running.
     pub(super) left_out: usize,
 }
+
+/// Bytecode together with the functions of the host that it calls.
+pub(super) struct Linked<'a, H> {
+    pub(super) bytecode: &'a Bytecode,
+    /// One for each function of the bytecode, missing if it is a script's.
+    pub(super) natives: &'a [Option<Run<H>>],
+}
+
+// Written out, because deriving them would ask the same of `H`.
+impl<H> Clone for Linked<'_, H> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<H> Copy for Linked<'_, H> {}
 
 /// The running calls and their registers.
 ///
@@ -66,16 +85,19 @@ impl Machine {
     /// it is `void`. The arguments have to fit its parameters.
     ///
     /// Afterwards no call is left running, even if it failed.
-    pub(super) fn call(
+    pub(super) fn call<H>(
         &mut self,
-        bytecode: &Bytecode,
+        linked: Linked<'_, H>,
         function: FunctionId,
         arguments: &[u64],
+        host: &mut H,
     ) -> Result<u64, Failure> {
+        // They are left over if a function of the host panicked.
+        self.frames.clear();
         let result = self.enter(function, 0).and_then(|()| {
             let places = self.registers.iter_mut();
             places.zip(arguments).for_each(|(to, from)| *to = *from);
-            self.run(bytecode)
+            self.run(linked, host)
         });
         let result = result.and_then(|()| self.registers.first().copied().ok_or(Stop::Broken));
         result.map_err(|stop| self.abandon(stop))
@@ -117,9 +139,12 @@ impl Machine {
 
     /// Runs until the outermost function returns. Its result is left in its
     /// first register.
-    fn run(&mut self, bytecode: &Bytecode) -> Result<(), Stop> {
+    fn run<H>(&mut self, linked: Linked<'_, H>, host: &mut H) -> Result<(), Stop> {
         while let Some(frame) = self.frames.last_mut() {
-            let function = bytecode.function(frame.function).ok_or(Stop::Broken)?;
+            let function = linked
+                .bytecode
+                .function(frame.function)
+                .ok_or(Stop::Broken)?;
             let code = function.code.as_ref().ok_or(Stop::Broken)?;
             let registers = self.registers.get_mut(frame.base..);
             let window = registers.and_then(<[u64]>::first_chunk_mut);
@@ -129,10 +154,38 @@ impl Machine {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
                 }
+                Step::CallNative(function, first) => {
+                    let base = frame.base + usize::from(first.0);
+                    self.call_native(linked, function, base, host)?;
+                }
                 Step::Return => {
                     self.frames.pop();
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Calls a function of the host, whose arguments stand at `base` and whose
+    /// result is left there.
+    fn call_native<H>(
+        &mut self,
+        linked: Linked<'_, H>,
+        function: FunctionId,
+        base: usize,
+        host: &mut H,
+    ) -> Result<(), Stop> {
+        let native = linked.natives.get(function.index());
+        let native = native.and_then(Option::as_ref).ok_or(Stop::Broken)?;
+        // A copy, because the registers may change while the host runs.
+        let mut arguments = [0; MAX_ARGUMENTS];
+        let registers = self.registers.iter().skip(base);
+        let places = arguments.iter_mut();
+        places.zip(registers).for_each(|(to, from)| *to = *from);
+        let result = native(&mut Call { host }, &arguments);
+        let result = result.map_err(|error| Stop::Host(Box::new(error)))?;
+        if let Some(register) = self.registers.get_mut(base) {
+            *register = result;
         }
         Ok(())
     }
@@ -141,10 +194,13 @@ impl Machine {
 /// What makes the machine change to another function.
 enum Step {
     Call(FunctionId, Register),
+    CallNative(FunctionId, Register),
     Return,
 }
 
 /// Runs one function until it calls another one or returns.
+// Without the hint, scripts made mostly of calls took half as long again.
+#[inline]
 fn run_function(
     code: &Code,
     next: &mut usize,
@@ -168,7 +224,9 @@ fn run_function(
                 set_int(registers, to, difference);
             }
             Instruction::Call { function, first } => return Ok(Step::Call(function, first)),
-            Instruction::CallNative { function, .. } => return Err(Stop::Native(function)),
+            Instruction::CallNative { function, first } => {
+                return Ok(Step::CallNative(function, first));
+            }
             Instruction::Return => return Ok(Step::Return),
             Instruction::ReturnValue { from } => {
                 set(registers, Register(0), get(registers, from));

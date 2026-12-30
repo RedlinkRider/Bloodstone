@@ -1,10 +1,12 @@
 //! The last stage: running bytecode.
 
 mod convert;
+mod natives;
 mod program;
 mod run;
 mod session;
 
 pub use convert::{Arguments, Returned};
+pub use natives::{Call, LinkError, NativeFunction, Natives};
 pub use program::{FindError, FindErrorKind, FunctionHandle, Program};
 pub use session::{CallError, CallErrorKind, CallPlace, Limits, Session};

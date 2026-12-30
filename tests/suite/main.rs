@@ -5,5 +5,6 @@
 mod cli;
 mod damaged;
 mod interface;
+mod natives;
 mod running;
 mod scripts;

@@ -1,7 +1,8 @@
 //! What only a host can observe.
 
 use bloodstone::{
-    CallError, FindError, FunctionHandle, LoadError, Package, Program, ScriptError, Session,
+    CallError, FindError, FunctionHandle, LinkError, LoadError, Natives, Package, Program,
+    ScriptError, Session,
 };
 
 pub(crate) fn load(packages: &[(&str, &str)]) -> Result<Program, LoadError> {
@@ -71,10 +72,13 @@ fn names_and_scripts_cannot_control_the_terminal() {
 
 #[test]
 fn results_can_be_sent_between_threads() {
+    // Whatever the host's own data is, since it is only lent.
     fn check<T: Send + Sync + 'static>() {}
 
     check::<Program>();
-    check::<Session>();
+    check::<Session<std::rc::Rc<()>>>();
+    check::<Natives<std::rc::Rc<()>>>();
+    check::<LinkError>();
     check::<FunctionHandle<(i32,), ()>>();
     check::<FindError>();
     check::<CallError>();

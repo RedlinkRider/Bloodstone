@@ -4,11 +4,11 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-**The vertical slice: a thin path through every layer.** A test already calls the function in [add.zs](../samples/add.zs) with 2 and 3 and gets 5. Next, [rules.zs](../samples/rules.zs) calls back into the host. Together they pass through [every stage](architecture.md#one-functions-journey) and both directions of the [host](architecture.md#the-host), with almost no language behind them.
+**The vertical slice: a thin path through every layer.** A test already calls the function in [add.zs](../samples/add.zs) with 2 and 3 and gets 5. Another one calls `Attack` in [rules.zs](../samples/rules.zs), which calls the `Hurt` of a small test host. Together they pass through [every stage](architecture.md#one-functions-journey) and both directions of the [host](architecture.md#the-host), with almost no language behind them.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Call the host** (~300). `Attack` in `rules.zs` calls the host's `Hurt`, and a native function calls a script again.
+- [ ] **Call scripts from native functions** (~250). They nest within a small limit of their own, because this uses the stack of the host. With it come [test scripts](../tests/scripts) that check themselves.
 - [ ] **Show the bytecode** (~100). The [command](architecture.md#showing-it) that prints the listing or writes it to a file.
 
 ## Then
@@ -17,7 +17,6 @@ Each step widens the slice and brings the syntax it needs to the parser.
 
 - [ ] **A `check` command.** The [command-line tool](architecture.md#the-command-line-tool) reads a script and reports its errors, for the syntax known so far. Then a command that runs a function, with an option for each limit of a session: instructions, nested calls and memory.
 - [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
-- [ ] **The host.** Nested calls.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
