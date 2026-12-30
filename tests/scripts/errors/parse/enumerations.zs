@@ -8,7 +8,7 @@ enum J K; // ERROR: expected `{`, found `K`
 class Enumerations
 {
 	enum L { M };
-	; // ERROR: expected a function, found `;`
+	; // ERROR: expected a variable or function, found `;`
 	static int F() { enum N { O } return 1; } // ERROR: expected a value, found `enum`
 	enum P { Q
 	static int G() { return 1; } // ERROR: expected `,` or `}`, found `static`

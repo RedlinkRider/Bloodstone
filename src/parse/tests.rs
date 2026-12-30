@@ -1,7 +1,7 @@
 use super::parse;
 use super::tree::{
-    BinaryOperator, Block, Body, Constant, ExpressionId, ExpressionKind, Statement, Tree,
-    UnaryOperator,
+    BinaryOperator, Block, Body, Constant, ExpressionId, ExpressionKind, Modifiers, Statement,
+    Tree, TypeName, UnaryOperator,
 };
 use crate::error::Errors;
 use crate::source::{Sources, Span};
@@ -104,24 +104,50 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
     }
 }
 
+fn short(type_name: TypeName<'_>) -> String {
+    match type_name {
+        TypeName::Named(name) => name.text.to_owned(),
+        _ => format!("{type_name:?}"),
+    }
+}
+
+/// Modifiers with a space after each, as the text spells them.
+fn words(modifiers: &Modifiers, text: &str) -> String {
+    let words = modifiers.0.iter().map(|(modifier, span)| {
+        let word = &text[span.start as usize..span.end as usize];
+        assert!(word.eq_ignore_ascii_case(modifier.word()));
+        format!("{word} ")
+    });
+    words.collect()
+}
+
 /// A tree in short, one line for each class, function and statement.
 fn outline(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let at = |span: Span| &text[span.start as usize..span.end as usize];
     for class in tree(text).classes {
         assert_eq!(at(class.name.span), class.name.text);
-        lines.push(format!("class {}", class.name.text));
+        let parent = class.parent.map(|it| format!(": {} ", it.text));
+        let parent = parent.unwrap_or_default();
+        let modifiers = words(&class.modifiers, text);
+        let line = format!("class {} {parent}{modifiers}", class.name.text);
+        lines.push(line.trim_end().to_owned());
+        for field in class.fields {
+            assert_eq!(at(field.name.span), field.name.text);
+            let modifiers = words(&field.modifiers, text);
+            let name = field.name.text;
+            lines.push(format!("{modifiers}{} {name}", short(field.type_name)));
+        }
         for function in class.functions {
             let parameters = function.parameters.iter();
             let parameters: Vec<_> = parameters
-                .map(|it| format!("{:?} {}", it.type_name, it.name.text))
+                .map(|it| format!("{} {}", short(it.type_name), it.name.text))
                 .collect();
             let results = function.results.iter().map(|it| format!("{it:?}"));
             let results: Vec<_> = results.collect();
             lines.push(format!(
-                "{}{}{} {}({})",
-                if function.is_static { "static " } else { "" },
-                if function.is_native { "native " } else { "" },
+                "{}{} {}({})",
+                words(&function.modifiers, text),
                 results.join(", "),
                 function.name.text,
                 parameters.join(", ")
@@ -240,9 +266,31 @@ fn the_samples_become_trees() {
         outline(include_str!("../../samples/rules.zs")),
         [
             "class Rules",
-            "static native Void Hurt(Int amount)",
+            "native static Void Hurt(Int amount)",
             "static Void Attack(Int damage, Int armor)",
             "Hurt[(damage - armor)]",
+        ]
+    );
+}
+
+#[test]
+fn classes_have_fields_and_methods() {
+    let text = "class A : B final Abstract {
+        int a; private protected private A b, C;
+        abstract double F(A a) const;
+        virtual final void G() {}
+    }
+    class B : a;";
+    assert_eq!(
+        outline(text),
+        [
+            "class A : B final Abstract",
+            "Int a",
+            "private protected private A b",
+            "private protected private A C",
+            "abstract const Double F(A a)",
+            "virtual final Void G()",
+            "class B : a",
         ]
     );
 }
@@ -275,7 +323,12 @@ fn calls_and_members_bind_before_sums() {
 fn unusual_forms_are_accepted() {
     assert_eq!(
         outline("CLASS A; STATIC Static INT int(VOID) { ;; Return; } void ui(int void);"),
-        ["class A", "static Int int()", "return", "Void ui(Int void)"]
+        [
+            "class A",
+            "STATIC Static Int int()",
+            "return",
+            "Void ui(Int void)"
+        ]
     );
     assert_eq!(
         outline("class B { int Default(int default) { return default; } }"),

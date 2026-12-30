@@ -157,6 +157,13 @@ impl<'text, 'errors> Reader<'text, 'errors> {
         Err(Failed)
     }
 
+    /// Fails at a place that was read already.
+    pub(super) fn report<T>(&mut self, span: Span, message: &str) -> Parsed<T> {
+        self.has_failed = true;
+        self.tokens.report(span, message);
+        Err(Failed)
+    }
+
     fn next_text(&self) -> &'text str {
         let index = |position: u32| usize::try_from(position.saturating_sub(self.position)).ok();
         let span = self.span();

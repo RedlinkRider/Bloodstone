@@ -4,11 +4,29 @@ use super::reader::{Parsed, Reader};
 use super::statement::starts_statement;
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{
-    BinaryOperator, Body, Class, Constant, Expression, ExpressionId, ExpressionKind, Function,
-    Name, Parameter, Root, Tree, TypeName, is_unsupported_type,
+    BinaryOperator, Body, Class, Constant, Expression, ExpressionId, ExpressionKind, Field,
+    Function, Modifier, Modifiers, Name, Parameter, Root, Tree, TypeName, is_unsupported_type,
 };
 use crate::error::quoted;
 use crate::source::Span;
+
+/// The words that can stand behind the name of a class and its parent.
+const CLASS_MODIFIERS: &[(Keyword, Modifier)] = &[
+    (Keyword::Abstract, Modifier::Abstract),
+    (Keyword::Final, Modifier::Final),
+];
+
+/// The words that can stand before a field or function. Not each fits both.
+const MEMBER_MODIFIERS: &[(Keyword, Modifier)] = &[
+    (Keyword::Abstract, Modifier::Abstract),
+    (Keyword::Final, Modifier::Final),
+    (Keyword::Native, Modifier::Native),
+    (Keyword::Override, Modifier::Override),
+    (Keyword::Private, Modifier::Private),
+    (Keyword::Protected, Modifier::Protected),
+    (Keyword::Static, Modifier::Static),
+    (Keyword::Virtual, Modifier::Virtual),
+];
 
 impl<'text> Reader<'text, '_> {
     /// Reads the whole script.
@@ -50,13 +68,16 @@ impl<'text> Reader<'text, '_> {
     fn class(&mut self, tree: &mut Tree<'text>) -> Parsed<()> {
         self.advance();
         let name = self.name("the name of the class")?;
+        let parent = if self.accept(Sign::Colon) {
+            Some(self.name("the name of the parent class")?)
+        } else {
+            None
+        };
+        let modifiers = self.modifiers(CLASS_MODIFIERS);
         // Without brackets, the class is the whole rest of the script.
         let has_brackets = !self.accept(Sign::Semicolon);
         if has_brackets {
-            if matches!(
-                self.peek(),
-                Some(TokenKind::Keyword(_) | TokenKind::Sign(Sign::Colon))
-            ) {
+            if let Some(TokenKind::Keyword(_)) = self.peek() {
                 return self.unsupported();
             }
             self.expect(Sign::LeftCurly, "`{`")?;
@@ -64,8 +85,11 @@ impl<'text> Reader<'text, '_> {
         let braces = self.braces;
         let mut class = Class {
             name,
+            parent,
+            modifiers,
             constants: Vec::new(),
             enumerations: Vec::new(),
+            fields: Vec::new(),
             functions: Vec::new(),
         };
         while !(has_brackets && self.is_at(Sign::RightCurly)) {
@@ -84,9 +108,7 @@ impl<'text> Reader<'text, '_> {
                     let name = self.enumeration(&mut class.constants, &mut tree.values);
                     name.map(|it| class.enumerations.push(it))
                 }
-                _ => self
-                    .function(&mut tree.values)
-                    .map(|it| class.functions.push(it)),
+                _ => self.member(&mut class, &mut tree.values),
             };
             if result.is_err() {
                 self.skip_declaration(braces);
@@ -151,37 +173,87 @@ impl<'text> Reader<'text, '_> {
         Ok(enumeration)
     }
 
-    /// Reads a function. The default values of its parameters go to `values`.
-    fn function(&mut self, values: &mut Body<'text>) -> Parsed<Function<'text>> {
-        let (mut is_static, mut is_native) = (false, false);
-        loop {
-            if self.accept_keyword(Keyword::Static) {
-                is_static = true;
-            } else if self.accept_keyword(Keyword::Native) {
-                is_native = true;
-            } else {
-                break;
-            }
+    fn modifiers(&mut self, allowed: &[(Keyword, Modifier)]) -> Modifiers {
+        let mut modifiers = Modifiers::default();
+        while let Some(TokenKind::Keyword(word)) = self.peek()
+            && let Some(&(_, modifier)) = allowed.iter().find(|it| it.0 == word)
+        {
+            modifiers.0.push((modifier, self.span()));
+            self.advance();
         }
+        modifiers
+    }
+
+    /// Reads a function, or fields declared together.
+    fn member(&mut self, class: &mut Class<'text>, values: &mut Body<'text>) -> Parsed<()> {
+        let modifiers = self.modifiers(MEMBER_MODIFIERS);
         if let Some(TokenKind::Keyword(word)) = self.peek()
             && !starts_statement(word)
         {
             return self.unsupported();
         }
-        let mut results = vec![self.type_name("a function")?];
+        let start = self.span();
+        let mut results = vec![self.type_name("a variable or function")?];
         while self.accept(Sign::Comma) {
             results.push(self.type_name("the type of another result")?);
         }
-        let name = self.name("the name of the function")?;
-        if let Some(TokenKind::Sign(
-            Sign::Semicolon | Sign::Comma | Sign::Assign | Sign::LeftSquare,
-        )) = self.peek()
-        {
-            return self.fail("a variable in a class is not supported yet");
+        let name = self.name("the name of a variable or function")?;
+        if self.accept(Sign::LeftRound) {
+            let function = self.function(name, modifiers, results, values)?;
+            class.functions.push(function);
+            return Ok(());
         }
-        self.expect(Sign::LeftRound, "`(`")?;
+        let message = match results[..] {
+            [TypeName::Void] => "a variable cannot be `void`",
+            [type_name] => return self.fields(class, name, modifiers, type_name),
+            _ => "variables declared together have only one type",
+        };
+        self.report(start, message)
+    }
+
+    /// Reads the rest of fields declared together, behind the first name.
+    fn fields(
+        &mut self,
+        class: &mut Class<'text>,
+        mut name: Name<'text>,
+        modifiers: Modifiers,
+        type_name: TypeName<'text>,
+    ) -> Parsed<()> {
+        loop {
+            match self.peek() {
+                Some(TokenKind::Sign(Sign::LeftSquare)) => return self.unsupported(),
+                Some(TokenKind::Sign(Sign::Assign)) => {
+                    return self.fail("a variable of a class cannot have a value here");
+                }
+                _ => {}
+            }
+            class.fields.push(Field {
+                name,
+                type_name,
+                modifiers: modifiers.clone(),
+            });
+            if !self.accept(Sign::Comma) {
+                return self.expect(Sign::Semicolon, "`,` or `;`");
+            }
+            name = self.name("the name of another variable")?;
+        }
+    }
+
+    /// Reads a function behind its opening bracket. The default values of its
+    /// parameters go to `values`.
+    fn function(
+        &mut self,
+        name: Name<'text>,
+        mut modifiers: Modifiers,
+        results: Vec<TypeName<'text>>,
+        values: &mut Body<'text>,
+    ) -> Parsed<Function<'text>> {
         let parameters = self.parameters(values)?;
-        if let Some(TokenKind::Keyword(Keyword::Const | Keyword::Unsafe)) = self.peek() {
+        let span = self.span();
+        if self.accept_keyword(Keyword::Const) {
+            modifiers.0.push((Modifier::Const, span));
+        }
+        if let Some(TokenKind::Keyword(Keyword::Unsafe)) = self.peek() {
             return self.unsupported();
         }
         let body = if self.accept(Sign::Semicolon) {
@@ -194,8 +266,7 @@ impl<'text> Reader<'text, '_> {
         };
         Ok(Function {
             name,
-            is_static,
-            is_native,
+            modifiers,
             results,
             parameters,
             body,

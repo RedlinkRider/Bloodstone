@@ -32,16 +32,69 @@ pub(crate) struct Name<'text> {
 #[derive(Debug)]
 pub(crate) struct Class<'text> {
     pub(crate) name: Name<'text>,
+    pub(crate) parent: Option<Name<'text>>,
+    pub(crate) modifiers: Modifiers,
     pub(crate) constants: Vec<Constant<'text>>,
     pub(crate) enumerations: Vec<Name<'text>>,
+    pub(crate) fields: Vec<Field<'text>>,
     pub(crate) functions: Vec<Function<'text>>,
+}
+
+/// A variable of each object of a class.
+#[derive(Debug)]
+pub(crate) struct Field<'text> {
+    pub(crate) name: Name<'text>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
+    pub(crate) type_name: TypeName<'text>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
+    pub(crate) modifiers: Modifiers,
+}
+
+/// The words before a declaration that change what it means, in the order of
+/// the text. The same one may be there twice.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Modifiers(pub(crate) Vec<(Modifier, Span)>);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Modifier {
+    Abstract,
+    /// Stands behind the parameters of a function.
+    Const,
+    Final,
+    Native,
+    Override,
+    Private,
+    Protected,
+    Static,
+    Virtual,
+}
+
+impl Modifiers {
+    pub(crate) fn has(&self, modifier: Modifier) -> bool {
+        self.0.iter().any(|it| it.0 == modifier)
+    }
+}
+
+impl Modifier {
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
+            Self::Abstract => "abstract",
+            Self::Const => "const",
+            Self::Final => "final",
+            Self::Native => "native",
+            Self::Override => "override",
+            Self::Private => "private",
+            Self::Protected => "protected",
+            Self::Static => "static",
+            Self::Virtual => "virtual",
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(crate) struct Function<'text> {
     pub(crate) name: Name<'text>,
-    pub(crate) is_static: bool,
-    pub(crate) is_native: bool,
+    pub(crate) modifiers: Modifiers,
     /// There is at least one, which is `void` if the function gives nothing.
     pub(crate) results: Vec<TypeName<'text>>,
     pub(crate) parameters: Vec<Parameter<'text>>,

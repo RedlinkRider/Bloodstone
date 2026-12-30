@@ -8,6 +8,14 @@ class First
 	native static int Fine();
 }
 
+class Second : First abstract // ERROR: a parent class is not supported yet // ERROR: `abstract` is not supported yet
+{
+	int health, armor; // ERROR: a variable in a class is not supported yet // ERROR: a variable in a class is not supported yet
+	private static int Secret() { return 1; } // ERROR: `private` is not supported yet
+	static int Constant() const { return 1; } // ERROR: `const` is not supported yet
+	virtual int Changed() { return 1; } // ERROR: `virtual` is not supported yet // ERROR: a function without `static` is not supported yet
+}
+
 class FIRST // ERROR: the class `FIRST` already exists
 {
 	static int Skipped() { return missing; }

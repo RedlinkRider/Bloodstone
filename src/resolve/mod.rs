@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
-use crate::parse::tree::{self, Name, Root, Tree, TypeName};
+use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, FunctionId, Signature, Type};
 use body::{resolve_body, resolve_values};
 
@@ -146,6 +146,30 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     resolved
 }
 
+/// Reports what can be read but not understood yet.
+fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
+    if let Some(parent) = class.parent {
+        errors.report(parent.span, "a parent class is not supported yet");
+    }
+    for field in &class.fields {
+        let message = "a variable in a class is not supported yet";
+        errors.report(field.name.span, message);
+    }
+    let mut modifiers = class.modifiers.0.clone();
+    for function in &class.functions {
+        modifiers.extend(&function.modifiers.0);
+        if !function.modifiers.has(Modifier::Static) {
+            let message = "a function without `static` is not supported yet";
+            errors.report(function.name.span, message);
+        }
+    }
+    for (modifier, span) in modifiers {
+        if !matches!(modifier, Modifier::Static | Modifier::Native) {
+            errors.report(span, format!("`{}` is not supported yet", modifier.word()));
+        }
+    }
+}
+
 /// A body whose names are not resolved yet.
 #[derive(Debug)]
 struct Unresolved<'text> {
@@ -180,6 +204,7 @@ impl<'text> Resolved<'text> {
         {
             already_exists("name", name, errors);
         }
+        refuse_unsupported(&class, errors);
         self.index.classes.push(Class {
             name: name.text.into(),
             functions: BTreeMap::new(),
@@ -211,12 +236,6 @@ impl<'text> Resolved<'text> {
             if self.index.is_enumeration(class, name_id) {
                 already_exists("name", name, errors);
             }
-            if !function.is_static {
-                errors.report(
-                    name.span,
-                    "a function without `static` is not supported yet",
-                );
-            }
             self.functions.push(Function {
                 name,
                 class: id,
@@ -228,8 +247,9 @@ impl<'text> Resolved<'text> {
             });
             // QUIRK(a-native-function-may-have-a-body): it is ignored. Seen in
             // the source of UZDoom b3a66d026a.
-            let body = function.body.filter(|_| !function.is_native);
-            if body.is_none() && !function.is_native {
+            let is_native = function.modifiers.has(Modifier::Native);
+            let body = function.body.filter(|_| !is_native);
+            if body.is_none() && !is_native {
                 errors.report(name.span, "a function needs a body unless it is `native`");
             }
             let parameters = function.parameters.iter();

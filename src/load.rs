@@ -41,7 +41,7 @@ impl Program {
     ///
     /// let error = Program::load(&[Package::new("rules.zs", "class Rules\n{ int }")]).unwrap_err();
     ///
-    /// assert_eq!(error.to_string(), "rules.zs:2: expected the name of the function, found `}`");
+    /// assert_eq!(error.to_string(), "rules.zs:2: expected the name of a variable or function, found `}`");
     /// ```
     pub fn load(packages: &[Package<'_>]) -> Result<Self, LoadError> {
         let mut sources = Sources::default();

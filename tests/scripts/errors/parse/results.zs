@@ -1,6 +1,6 @@
 class Results
 {
-	static int, Two() { return 1, 2; } // ERROR: expected the name of the function, found `(`
+	static int, Two() { return 1, 2; } // ERROR: expected the name of a variable or function, found `(`
 	static int, int Two() { return 1, ; } // ERROR: expected a value, found `;`
 	static void A() { int a; [a] = Two(); } // ERROR: only several variables stand in square brackets
 	static void B() { int a; [a, ] = Two(); } // ERROR: expected a value, found `]`
