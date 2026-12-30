@@ -3,6 +3,8 @@
 
 //! The words and signs of ZScript.
 
+use std::sync::LazyLock;
+
 use crate::source::Span;
 
 /// One word, sign or number of a script.
@@ -72,10 +74,40 @@ keywords! {
 impl Keyword {
     /// The keyword that `word` is in this version of ZScript, if any.
     pub(crate) fn find(word: &str, version: Version) -> Option<Self> {
-        KEYWORDS.iter().find_map(|&(spelling, since, keyword)| {
+        static FOUND: LazyLock<ByFirst<(Version, Keyword)>> =
+            LazyLock::new(|| ByFirst::new(KEYWORDS.iter().map(|it| (it.0, (it.1, it.2)))));
+        let mut found = FOUND.starting_like(word).iter();
+        found.find_map(|&(spelling, (since, keyword))| {
             (since <= version && spelling.eq_ignore_ascii_case(word)).then_some(keyword)
         })
     }
+}
+
+/// Spellings by their first character in lower case, as each word of a script
+/// would otherwise be compared with all of them.
+struct ByFirst<T>(Vec<Vec<(&'static str, T)>>);
+
+impl<T> ByFirst<T> {
+    fn new(spellings: impl Iterator<Item = (&'static str, T)>) -> Self {
+        let mut lists: Vec<Vec<_>> = (0..=u8::MAX).map(|_| Vec::new()).collect();
+        for (spelling, value) in spellings {
+            if let Some(list) = first_of(spelling).and_then(|first| lists.get_mut(first)) {
+                list.push((spelling, value));
+            }
+        }
+        Self(lists)
+    }
+
+    /// Those with the same first character as `text`, in their given order.
+    fn starting_like(&self, text: &str) -> &[(&'static str, T)] {
+        let list = first_of(text).and_then(|first| self.0.get(first));
+        list.map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
+fn first_of(text: &str) -> Option<usize> {
+    let first = text.bytes().next()?;
+    Some(first.to_ascii_lowercase().into())
 }
 
 macro_rules! signs {
@@ -117,7 +149,9 @@ signs! {
 impl Sign {
     /// The longest sign that `text` starts with, and its length.
     pub(crate) fn at_start(text: &str) -> Option<(Self, usize)> {
-        let mut signs = SIGNS.iter();
+        static FOUND: LazyLock<ByFirst<Sign>> =
+            LazyLock::new(|| ByFirst::new(SIGNS.iter().copied()));
+        let mut signs = FOUND.starting_like(text).iter();
         let &(spelling, sign) = signs.find(|(spelling, _)| text.starts_with(spelling))?;
         Some((sign, spelling.len()))
     }
