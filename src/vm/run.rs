@@ -4,11 +4,11 @@ use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
 use super::objects::Objects;
 use super::program::Program;
-use super::session::CallError;
+use super::session::{CallError, CallErrorKind};
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
 use crate::integer;
-use crate::types::{ClassId, FunctionId};
+use crate::types::{ClassId, FunctionId, Type};
 
 /// Why a call ended early.
 #[derive(Debug, Eq, PartialEq)]
@@ -108,6 +108,31 @@ impl Machine {
     pub(super) fn clear(&mut self) {
         self.frames.clear();
         self.host_depth = 0;
+    }
+
+    pub(super) const fn objects(&self) -> &Objects {
+        &self.shared.objects
+    }
+
+    /// Checks that objects from the host have the classes that a script expects.
+    pub(super) fn expect(
+        &self,
+        bytecode: &Bytecode,
+        types: &[Type],
+        values: &[u64],
+    ) -> Result<(), CallErrorKind> {
+        for (needed, value) in types.iter().zip(values) {
+            let object = int_from_bits(*value).cast_unsigned();
+            if let Type::Object(needed) = *needed
+                && object != 0
+            {
+                let class = self.objects().class(object);
+                if !class.is_ok_and(|it| bytecode.is_kind_of(it, needed)) {
+                    return Err(CallErrorKind::OtherClass);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Runs a script function until it returns, and gives its results in the
@@ -293,7 +318,12 @@ impl Machine {
         // More are left if the host caught its own panic.
         self.frames.truncate(running);
         self.host_depth = host_depth;
-        let count = result.map_err(|error| Stop::Host(Box::new(error)))?;
+        let of_host = |error| Stop::Host(Box::new(error));
+        let count = result.map_err(of_host)?;
+        let bytecode = &linked.program.loaded().bytecode;
+        let function = bytecode.function(function).ok_or(Stop::Broken)?;
+        self.expect(bytecode, &function.signature.results, &values)
+            .map_err(|kind| of_host(CallError::of(kind)))?;
         let places = self.registers.iter_mut().skip(base).take(count);
         places.zip(values).for_each(|(to, from)| *to = from);
         Ok(())

@@ -47,6 +47,19 @@ pub(crate) struct Signature {
     pub(crate) results: Vec<Type>,
 }
 
+impl Signature {
+    /// Whether a function of the host with these types can stand for one that a
+    /// script declares, or call it. Any class fits what is only `null` here.
+    pub(crate) fn fits(&self, declared: &Self) -> bool {
+        let fit = |own: &[Type], declared: &[Type]| {
+            let mut pairs = own.iter().zip(declared);
+            own.len() == declared.len()
+                && pairs.all(|(own, it)| own == it || *own == Type::Null && it.is_object())
+        };
+        fit(&self.parameters, &declared.parameters) && fit(&self.results, &declared.results)
+    }
+}
+
 /// A variable of each object of a class.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Field {

@@ -7,5 +7,6 @@ mod damaged;
 mod interface;
 mod natives;
 mod nested;
+mod objects;
 mod running;
 mod scripts;

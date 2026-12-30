@@ -182,6 +182,10 @@ pub enum CallErrorKind {
     TooMuchMemory,
     /// The script used a variable of `null` instead of an object.
     NullObject,
+    /// The host passed an object of another class than the script expects.
+    OtherClass,
+    /// The host passed an object of another session.
+    OtherSession,
     /// The script divided a number by 0, or asked what is left of that.
     DivisionByZero,
     /// A function of the host gave an error, made by [`CallError::new`].
@@ -303,6 +307,8 @@ impl Display for CallError {
             CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
             CallErrorKind::NullObject => "a script uses an object that is `null`",
+            CallErrorKind::OtherClass => "the host passes an object of a wrong class",
+            CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
             CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",

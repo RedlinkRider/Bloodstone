@@ -58,7 +58,7 @@ impl Program {
             return Err(FindError::new(FindErrorKind::Native, message));
         }
         let wanted = signature::<A, R>();
-        if function.signature != wanted {
+        if !wanted.fits(&function.signature) {
             let declared = described(&self.0.bytecode, &function.signature);
             let wanted = described(&self.0.bytecode, &wanted);
             let message = format!("`{full_name}` is declared as `{declared}`, not `{wanted}`");

@@ -1,0 +1,233 @@
+//! Objects of scripts in the hands of a host.
+
+use bloodstone::{
+    Arguments, Call, CallError, CallErrorKind, Limits, Natives, Object, Program, Returned, Session,
+};
+
+use crate::interface::load;
+
+const MONSTERS: &str = "\
+class Monster
+{
+	int Health;
+	Monster Target;
+	static Monster Spawn(int health) { let it = new(); it.Health = health; return it; }
+	static Monster Nobody() { return null; }
+	static int Left(Monster it) { return it ? it.Health : -1; }
+	static void Aim(Monster it, Monster at) { it.Target = at; }
+	static Monster Aimed(Monster it) { return it.Target; }
+	static Monster, int, Monster Both(Monster it) { return it.Target, it.Health, it; }
+	static void End(Monster it) { it.Destroy(); }
+}
+class Imp : Monster
+{
+	static Imp Make() { return new(); }
+	static bool IsImp(Imp it) { return it is \"Imp\"; }
+}
+class Rock { static Rock Make() { return new(); } }
+";
+
+/// What the host remembers of the objects that scripts showed it.
+type Seen = Vec<Option<Object>>;
+
+struct Game {
+    program: Program,
+    session: Session<Seen>,
+    seen: Seen,
+}
+
+impl Game {
+    fn new(script: &str, natives: &Natives<Seen>) -> Self {
+        let program = load(&[("test.zs", script)]).unwrap();
+        let session = Session::start(&program, natives, Limits::default()).unwrap();
+        Self {
+            program,
+            session,
+            seen: Seen::new(),
+        }
+    }
+
+    /// Calls a function such as `Monster.Spawn`.
+    fn call<A: Arguments, R: Returned>(&mut self, name: &str, values: A) -> Result<R, CallError> {
+        let (class, name) = name.split_once('.').unwrap();
+        let function = self.program.function::<A, R>(class, name).unwrap();
+        self.session.call(&function, values, &mut self.seen)
+    }
+
+    fn object<A: Arguments>(&mut self, name: &str, values: A) -> Option<Object> {
+        self.call(name, values).unwrap()
+    }
+}
+
+#[test]
+fn objects_go_to_the_host_and_back() {
+    let mut game = Game::new(MONSTERS, &Natives::new());
+    let first = game.object("Monster.Spawn", (60,));
+    let second = game.object("Monster.Spawn", (70,));
+
+    assert!(first.is_some() && second.is_some() && first != second);
+    assert_eq!(game.call("Monster.Left", (first,)), Ok(60));
+    assert_eq!(game.call("Monster.Left", (second,)), Ok(70));
+    assert_eq!(game.object("Monster.Nobody", ()), None);
+    assert_eq!(game.call("Monster.Left", (None::<Object>,)), Ok(-1));
+
+    // It is the same object, however it comes to the host.
+    game.call::<_, ()>("Monster.Aim", (first, second)).unwrap();
+    assert_eq!(game.object("Monster.Aimed", (first,)), second);
+    assert_eq!(game.call("Monster.Both", (first,)), Ok((second, 60, first)));
+    assert_eq!(
+        game.call("Monster.Both", (second,)),
+        Ok((None::<Object>, 70, second))
+    );
+}
+
+/// As a variable does, and unlike a field.
+#[test]
+fn the_host_still_reaches_a_destroyed_object() {
+    let mut game = Game::new(MONSTERS, &Natives::new());
+    let (first, second) = (
+        game.object("Monster.Spawn", (1,)),
+        game.object("Monster.Spawn", (2,)),
+    );
+    game.call::<_, ()>("Monster.Aim", (first, second)).unwrap();
+    game.call::<_, ()>("Monster.End", (second,)).unwrap();
+
+    assert_eq!(game.object("Monster.Aimed", (first,)), None);
+    assert_eq!(game.call("Monster.Left", (second,)), Ok(2));
+}
+
+#[test]
+fn an_object_of_a_wrong_class_is_an_error() {
+    let mut game = Game::new(MONSTERS, &Natives::new());
+    let monster = game.object("Monster.Spawn", (5,));
+    let imp = game.object("Imp.Make", ());
+    let rock = game.object("Rock.Make", ());
+
+    assert_eq!(game.call("Imp.IsImp", (imp,)), Ok(true));
+    assert_eq!(game.call("Imp.IsImp", (None::<Object>,)), Ok(false));
+    assert_eq!(game.call("Monster.Left", (imp,)), Ok(0));
+    for (function, object) in [("Imp.IsImp", monster), ("Imp.IsImp", rock)] {
+        let error = game.call::<_, bool>(function, (object,)).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::OtherClass);
+        assert_eq!(
+            error.to_string(),
+            "the host passes an object of a wrong class"
+        );
+    }
+    // Every argument counts.
+    let error = game.call::<_, ()>("Monster.Aim", (monster, rock));
+    assert_eq!(error.unwrap_err().kind(), CallErrorKind::OtherClass);
+    assert_eq!(game.object("Monster.Aimed", (monster,)), None);
+}
+
+#[test]
+fn an_object_of_another_session_is_an_error() {
+    let mut first = Game::new(MONSTERS, &Natives::new());
+    let mut second = Session::start(&first.program, &Natives::new(), Limits::default()).unwrap();
+    let own = first.object("Monster.Spawn", (1,));
+    let left = first
+        .program
+        .function::<(Option<Object>,), i32>("Monster", "Left");
+    let spawn = first
+        .program
+        .function::<(i32,), Option<Object>>("Monster", "Spawn");
+    let (left, spawn) = (left.unwrap(), spawn.unwrap());
+
+    // It has one with the same number.
+    let other = second.call(&spawn, (2,), &mut Seen::new()).unwrap();
+    assert_ne!(own, other);
+    let error = second.call(&left, (own,), &mut Seen::new()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::OtherSession);
+    assert_eq!(second.call(&left, (other,), &mut Seen::new()), Ok(2));
+    assert_eq!(first.call("Monster.Left", (own,)), Ok(1));
+}
+
+#[test]
+fn functions_with_other_types_are_refused() {
+    let program = load(&[("test.zs", MONSTERS)]).unwrap();
+    let error = program.function::<(i32,), i32>("Monster", "Left");
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "`Monster.Left` is declared as `int (Monster)`, not `int (int)`"
+    );
+    let error = program.function::<(Option<Object>,), Option<Object>>("Monster", "Spawn");
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "`Monster.Spawn` is declared as `Monster (int)`, not `Object (Object)`"
+    );
+    let error = program.function::<(Option<Object>,), ()>("Monster", "Aim");
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "`Monster.Aim` is declared as `void (Monster, Monster)`, not `void (Object)`"
+    );
+}
+
+const WORLD: &str = "\
+class World
+{
+	native static void Show(Monster it, int a, Object other);
+	native static Imp Best();
+	native static int, Monster Two();
+	static void ShowNew() { Show(Monster.Spawn(4), 3, null); }
+	static bool Find() { return Best() is \"Imp\"; }
+	static int Second() { int a; Monster b; [a, b] = Two(); return a * 10 + b.Health; }
+}
+";
+
+#[test]
+fn native_functions_take_and_give_objects() {
+    let mut natives = Natives::new();
+    natives
+        .add(
+            "World",
+            "Show",
+            |call: &mut Call<Seen>, it: Option<Object>, a: i32, other: Option<Object>| {
+                assert_eq!((a, other), (3, None));
+                call.host().push(it);
+                Ok(())
+            },
+        )
+        .add("World", "Best", |call: &mut Call<Seen>| {
+            Ok(call.host().last().copied().flatten())
+        })
+        .add("World", "Two", |call: &mut Call<Seen>| {
+            Ok((7, call.host().first().copied().flatten()))
+        });
+    let mut game = Game::new(&format!("{MONSTERS}{WORLD}"), &natives);
+
+    game.call::<_, ()>("World.ShowNew", ()).unwrap();
+    let shown = game.seen[0];
+    assert_eq!(game.call("Monster.Left", (shown,)), Ok(4));
+    assert_eq!(game.call("World.Second", ()), Ok(74));
+
+    // It is a `Monster`, but the script expects an `Imp`.
+    let error = game.call::<_, bool>("World.Find", ()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "test.zs:25: the host passes an object of a wrong class, in World.Find"
+    );
+    game.seen.push(None);
+    assert_eq!(game.call("World.Find", ()), Ok(false));
+    let imp = game.object("Imp.Make", ());
+    game.seen.push(imp);
+    assert_eq!(game.call("World.Find", ()), Ok(true));
+
+    // An object of another session.
+    let other = Game::new(MONSTERS, &Natives::new()).object("Imp.Make", ());
+    game.seen.push(other);
+    let error = game.call::<_, bool>("World.Find", ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::OtherSession);
+}
+
+#[test]
+fn native_functions_with_other_types_are_reported() {
+    let script = "class T { native static T Give(T it); }";
+    let program = load(&[("test.zs", script)]).unwrap();
+    let mut natives = Natives::new();
+    natives.add("T", "Give", |_: &mut Call<()>, _: i32| Ok(None::<Object>));
+    let error = Session::start(&program, &natives, Limits::default()).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "test.zs:1: `T.Give` is declared as `T (T)`, but the host offers `Object (int)`"
+    );
+}

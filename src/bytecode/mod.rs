@@ -537,6 +537,9 @@ impl Bytecode {
         if let Type::Object(class) = it {
             let class = self.classes.get(class.index());
             class.map_or_else(|| "a missing class".to_owned(), |it| shortened(&it.name))
+        } else if it == Type::Null {
+            // Only for the host, whose types do not name classes.
+            "Object".to_owned()
         } else {
             it.word().unwrap_or_default().to_owned()
         }

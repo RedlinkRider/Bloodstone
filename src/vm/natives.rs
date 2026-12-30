@@ -86,8 +86,10 @@ impl<H> Natives<H> {
             name: name.to_owned(),
             signature: signature::<A, R>(),
             run: Arc::new(move |call, bits| {
-                let results = function.run(call, A::from_bits(bits))?;
-                results.put_bits(bits);
+                let arguments = A::from_bits(bits, call.machine.objects());
+                let results = function.run(call, arguments)?;
+                let placed = results.put_bits(bits, call.machine.objects());
+                placed.map_err(CallError::of)?;
                 Ok(R::TYPES.len())
             }),
         });
@@ -114,7 +116,7 @@ impl<H> Natives<H> {
             let name = function.full_name();
             let declared = described(&program.bytecode, &function.signature);
             let problem = match offer {
-                Some(offer) if offer.signature == function.signature => {
+                Some(offer) if offer.signature.fits(&function.signature) => {
                     return Some(offer.run.clone());
                 }
                 Some(offer) => {
@@ -200,12 +202,21 @@ impl<H> Call<'_, H> {
         if !program.is(&function.program) {
             return Err(CallError::of(CallErrorKind::OtherProgram));
         }
-        let bits = arguments.to_bits();
         let (id, base) = (function.id, self.base);
         let machine = &mut self.machine;
-        let result = machine.call(self.linked, id, base, bits.as_ref(), self.host);
+        let bits = arguments
+            .to_bits(machine.objects())
+            .map_err(CallError::of)?;
+        let bits = bits.as_ref();
+        let bytecode = &program.loaded().bytecode;
+        let signature = bytecode.function(id).map(|it| &it.signature);
+        let types = signature.map_or(&[][..], |it| &it.parameters);
+        machine
+            .expect(bytecode, types, bits)
+            .map_err(CallError::of)?;
+        let result = machine.call(self.linked, id, base, bits, self.host);
         result
-            .map(|bits| R::from_bits(&bits))
+            .map(|bits| R::from_bits(&bits, machine.objects()))
             .map_err(|failure| CallError::located(program.loaded(), failure))
     }
 }
