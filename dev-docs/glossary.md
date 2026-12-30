@@ -1,0 +1,27 @@
+# Glossary
+
+Use these terms in code, documentation and commit messages. Add a shared concept here before using a new name for it. Terms of ZScript and terms of Bloodstone stay apart: never give one of our concepts a name that ZScript already uses.
+
+## Terms of ZScript
+
+* **Action function.** A function that an actor's state calls. Declared with `action`, or an ordinary method.
+* **Actor.** A thing in the game world, and the class that describes it. A host concept: Bloodstone only reads the syntax.
+* **Class.** A type whose objects are created while running and handled by reference. Classes can inherit.
+* **DECORATE.** The older language for defining actors, which ZScript replaced.
+* **Default block.** The part of an actor class that sets its properties and flags.
+* **Mixin.** A set of members that several classes include.
+* **Name.** A text value compared without regard to upper and lower case.
+* **Native.** Declared in a script but implemented by the program.
+* **Scope.** Which side code belongs to: `play` for the game world, `ui` for the interface. It limits what the code may call and change.
+* **State.** One step of an actor's animation and behavior: a picture, a duration and optionally an action.
+* **State label.** A name for a position in an actor's states, such as `Spawn` or `Death`.
+* **Struct.** A group of values without inheritance.
+* **Virtual function.** A method that a derived class can replace with `override`.
+
+## Terms of Bloodstone
+
+* **Bytecode.** The instructions a function is compiled into.
+* **Command-line tool.** The program `bloodstone` for the terminal, a thin layer over the library.
+* **Host.** The program that uses Bloodstone and provides the native functions: a game, a tool or a test. Do not call it the caller. In the API guidelines, a caller is whoever uses a public item.
+* **Stage.** One step on the way from source text to a running script. See [the stages](architecture.md#the-stages).
+* **Virtual machine.** The part that runs bytecode. In code: `vm`.
