@@ -71,6 +71,16 @@ For tables, such as operators and conversions, compare every combination by scri
 
 If UZDoom's behavior looks like a mistake, reproduce it when mods could depend on it, and record it as a [quirk](quirks.md). Otherwise ask the owner. Copy no code; see [Sources](engineering-standards.md#sources).
 
+## Trying real scripts
+
+Real scripts show what Bloodstone wrongly refuses. They say little about whether it catches mistakes, because they are mostly correct.
+
+1. Keep them in a folder outside the repository, and never commit them.
+2. Start with UZDoom's own scripts, since most mods build on them. Then take published mods.
+3. Use a mod's release, not its source. Some authors write in a shorthand that their build tools turn into ZScript. Even a release can contain it, if it is a library meant to be copied into mods.
+4. Record how many files pass, the most common first errors, and the exact version of the scripts.
+5. Say how far they got: read, checked, compiled or run.
+
 ## Recorded baselines
 
 This is the main tool for refactoring, once there is something to record.
