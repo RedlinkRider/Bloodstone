@@ -4,7 +4,7 @@ mod expression;
 mod label;
 
 use crate::bytecode::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Block, Body, Root, Statement};
+use crate::check::tree::{Block, Body, Loop, Root, Statement};
 use crate::error::Errors;
 use crate::resolve::Resolved;
 use crate::source::Span;
@@ -74,6 +74,8 @@ struct Compiler<'all> {
     /// they are copied to before it.
     waiting: Vec<(Register, Register, Span)>,
     labels: Labels,
+    /// Where `continue` and `break` lead in each open loop, the innermost last.
+    loops: Vec<(Label, Label)>,
     code: Code,
 }
 
@@ -93,6 +95,7 @@ impl<'all> Compiler<'all> {
             free: parameters,
             waiting: Vec::new(),
             labels: Labels::default(),
+            loops: Vec::new(),
             code,
         }
     }
@@ -128,6 +131,17 @@ impl<'all> Compiler<'all> {
                 ref arms,
                 ref otherwise,
             } => self.arms(arms, otherwise.as_ref())?,
+            Statement::Loop(ref it) => self.repeated(it)?,
+            Statement::Break(span) => {
+                if let Some(&(_, end)) = self.loops.last() {
+                    self.jump(end, span);
+                }
+            }
+            Statement::Continue(span) => {
+                if let Some(&(next, _)) = self.loops.last() {
+                    self.jump(next, span);
+                }
+            }
             Statement::Evaluate(value) => {
                 self.root(value, Use::Nothing)?;
             }
@@ -181,6 +195,33 @@ impl<'all> Compiler<'all> {
         }
         if let Some(otherwise) = otherwise {
             self.block(otherwise)?;
+        }
+        self.bind(end);
+        Ok(())
+    }
+
+    /// Compiles a loop with its condition behind the rest, so that each round
+    /// has only one jump.
+    fn repeated(&mut self, it: &Loop) -> Compiled<()> {
+        let [start, next, check, end] = [(); 4].map(|()| self.labels.create());
+        if it.checks_first && it.condition.is_some() {
+            self.jump(check, it.start);
+        }
+        self.bind(start);
+        self.loops.push((next, end));
+        self.block(&it.body)?;
+        self.loops.pop();
+        self.bind(next);
+        for step in &it.steps {
+            self.root(*step, Use::Nothing)?;
+            self.free = self.fixed;
+        }
+        self.bind(check);
+        match it.condition {
+            Some((condition, when)) => {
+                self.root(condition, Use::Jump { when, to: start })?;
+            }
+            None => self.jump(start, it.body.end),
         }
         self.bind(end);
         Ok(())

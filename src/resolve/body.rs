@@ -100,7 +100,12 @@ impl<'text> Scope<'_, 'text> {
                     }
                     otherwise.iter().for_each(|it| self.block(it));
                 }
-                Statement::Return(_, None) => {}
+                Statement::Loop(it) => {
+                    let conditions = it.condition.iter().chain(&it.steps);
+                    conditions.for_each(|root| self.root(*root));
+                    self.block(&it.body);
+                }
+                Statement::Return(_, None) | Statement::Break(_) | Statement::Continue(_) => {}
                 Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }
         }

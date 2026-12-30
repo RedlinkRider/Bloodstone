@@ -8,7 +8,7 @@ use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 use parsed::{BinaryOperator, TypeName, UnaryOperator};
-use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
+use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
 /// Checks all functions. The result has one entry for each, which is missing
 /// if the host implements the function. It may be used only if no error was
@@ -30,6 +30,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<B
                     .map(Some)
                     .collect(),
                 found: vec![Found::Neither; body.tree.expressions.len()],
+                loops: Vec::new(),
                 checked: Body::default(),
                 errors,
             };
@@ -56,6 +57,8 @@ struct Checker<'all, 'text> {
     locals: Vec<Option<Type>>,
     /// One entry for each expression of the syntax tree.
     found: Vec<Found>,
+    /// Whether each open loop has a `break` or `continue`, the innermost last.
+    loops: Vec<bool>,
     checked: Body,
     errors: &'all mut Errors,
 }
@@ -96,7 +99,11 @@ impl Checker<'_, '_> {
         let start = |root: &Root| self.checked.expressions.get(root.id.0).map(|it| it.span);
         match statement {
             Statement::Block(block) => block.start,
-            Statement::Local(span, ..) | Statement::Return(span, _) => *span,
+            Statement::Loop(it) => it.start,
+            Statement::Local(span, ..)
+            | Statement::Break(span)
+            | Statement::Continue(span)
+            | Statement::Return(span, _) => *span,
             Statement::Evaluate(value) => start(value).unwrap_or_default(),
             Statement::If { arms, .. } => {
                 let condition = arms.first().and_then(|(condition, _)| start(condition));
@@ -170,15 +177,16 @@ impl Checker<'_, '_> {
                 let otherwise = otherwise.as_ref().map(|it| self.block(it));
                 Some(self.simplified(arms, otherwise))
             }
-            parsed::Statement::Evaluate(root) => {
-                let first = self.expressions(root);
-                match self.found(root.id) {
-                    Found::Value(id) | Found::Nothing(id) => {
-                        Some(Statement::Evaluate(Root { id, first }))
-                    }
-                    Found::Neither => None,
-                }
+            parsed::Statement::Loop(ref it) => self.repeated(it),
+            parsed::Statement::Break(span) => {
+                self.jump(span, "`break` has to stand in a loop");
+                Some(Statement::Break(span))
             }
+            parsed::Statement::Continue(span) => {
+                self.jump(span, "`continue` has to stand in a loop");
+                Some(Statement::Continue(span))
+            }
+            parsed::Statement::Evaluate(root) => self.evaluated(root).map(Statement::Evaluate),
             parsed::Statement::Return(span, value) => {
                 let root = match (value, self.signature.result) {
                     (Some(root), Some(result)) => {
@@ -201,6 +209,59 @@ impl Checker<'_, '_> {
                 Some(Statement::Return(span, root))
             }
         }
+    }
+
+    /// Checks an expression whose value is not used.
+    fn evaluated(&mut self, root: parsed::Root) -> Option<Root> {
+        let first = self.expressions(root);
+        match self.found(root.id) {
+            Found::Value(id) | Found::Nothing(id) => Some(Root { id, first }),
+            Found::Neither => None,
+        }
+    }
+
+    /// Notes a jump of the innermost loop.
+    fn jump(&mut self, span: Span, outside: &str) {
+        match self.loops.last_mut() {
+            Some(has_jump) => *has_jump = true,
+            None => self.errors.report(span, outside),
+        }
+    }
+
+    /// Checks a loop. What is missing has been reported.
+    fn repeated(&mut self, it: &parsed::Loop<'_>) -> Option<Statement> {
+        let condition = it.condition.map(|root| self.root(root));
+        let steps = it.steps.iter().filter_map(|step| self.evaluated(*step));
+        let steps = steps.collect();
+        self.loops.push(false);
+        let body = self.block(&it.body);
+        let has_jump = self.loops.pop() == Some(true);
+        let condition = match condition {
+            Some(condition) => Some((condition?, it.goes_on_if)),
+            None => None,
+        };
+        let goes_on = match condition {
+            Some((root, when)) => self.constant(root.id).map(|value| (value != 0) == when),
+            None => Some(true),
+        };
+        if goes_on == Some(false) {
+            if it.checks_first {
+                return Some(Statement::Block(Block::default()));
+            }
+            // QUIRK: a loop with a single round is no loop, so
+            // `do { return 1; } while (false)` counts as one that always
+            // returns, but not with a `break`. Seen in UZDoom 5.0.4.
+            if !has_jump {
+                return Some(Statement::Block(body));
+            }
+        }
+        Some(Statement::Loop(Loop {
+            start: it.start,
+            condition: condition.filter(|_| goes_on != Some(true)),
+            checks_first: it.checks_first,
+            steps,
+            body,
+        }))
     }
 
     /// Leaves out what a constant condition rules out.

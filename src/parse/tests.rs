@@ -128,6 +128,17 @@ fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>
                 }
                 "end".to_owned()
             }
+            Statement::Loop(it) => {
+                let condition = it.condition.map(|root| shown(body, root.id));
+                let (when, first) = (it.goes_on_if, it.checks_first);
+                let start = at(it.start);
+                lines.push(format!("{start} {condition:?} {when} {first}"));
+                self::block(body, &it.body, text, lines);
+                let steps = it.steps.iter().map(|root| shown(body, root.id));
+                lines.extend(steps.map(|step| format!("then {step}")));
+                "again".to_owned()
+            }
+            Statement::Break(span) | Statement::Continue(span) => at(*span).to_owned(),
             Statement::Return(span, value) => {
                 assert!(at(*span).eq_ignore_ascii_case("return"));
                 value.map_or("return".to_owned(), |value| {
@@ -269,6 +280,45 @@ fn an_else_belongs_to_the_last_if() {
         "class A { void F() { if (a) if (b) 1; else 2; if (a) ; else if (b) { 3; } else 4; } }";
     let expected = [
         "if a", "if b", "1", "else", "2", "end", "end", "if a", "if b", "3", "else", "4", "end",
+    ];
+    assert_eq!(outline(text)[2..], expected);
+}
+
+#[test]
+fn a_loop_is_read_with_its_parts() {
+    let text = "class A { void F() {
+        while (a) b; until (c) { break; } do continue; while (d) do { } until (e)
+        for (int i = 1, j; i < j; i = 2, j) { } for (a, b = 1; ; ) ; for (;;) 3; } }";
+    let expected = [
+        "while Some(\"a\") true true",
+        "b",
+        "again",
+        "until Some(\"c\") false true",
+        "break",
+        "again",
+        "do Some(\"d\") true false",
+        "continue",
+        "again",
+        "do Some(\"e\") false false",
+        "again",
+        "{",
+        "Some(Int) i = 1, Some(Int) j",
+        "for Some(\"(i < j)\") true true",
+        "then (i = 2)",
+        "then j",
+        "again",
+        "}",
+        "{",
+        "a",
+        "(b = 1)",
+        "for None true true",
+        "again",
+        "}",
+        "{",
+        "for None true true",
+        "3",
+        "again",
+        "}",
     ];
     assert_eq!(outline(text)[2..], expected);
 }

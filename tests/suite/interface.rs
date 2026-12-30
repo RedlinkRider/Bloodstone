@@ -52,6 +52,31 @@ fn nesting_has_a_limit() {
 }
 
 #[test]
+fn nested_statements_have_a_limit() {
+    let load_nested = |open: &str, levels| {
+        let text = format!(
+            "class A {{ static void F(int a) {{ {} ; {} }} }}",
+            open.repeat(levels),
+            "}".repeat(if open.ends_with('{') { levels } else { 0 })
+        );
+        load(&[("deep.zs", &text)]).map_err(|error| error.to_string())
+    };
+
+    // A `for` counts twice.
+    for (open, levels) in [
+        ("{", 128),
+        ("if (a) {", 128),
+        ("while (a) ", 128),
+        ("for (;;) ", 64),
+        ("for (int i;;) {", 64),
+    ] {
+        assert!(load_nested(open, levels).is_ok(), "{open}");
+        let refused = load_nested(open, levels + 1).unwrap_err();
+        assert!(refused.ends_with("is nested too deeply"), "{refused}");
+    }
+}
+
+#[test]
 fn the_first_errors_are_kept() {
     let names: String = (0..150).map(|index| format!(" + x{index}")).collect();
     let text = format!("class A {{ static int F() {{ return 1{names}; }} }}");

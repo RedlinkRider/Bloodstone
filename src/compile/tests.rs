@@ -160,6 +160,33 @@ fn the_parts_of_a_condition_jump_at_once() {
 }
 
 #[test]
+fn a_round_of_a_loop_has_one_jump() {
+    let expected = [
+        "load.int r2 = 0",
+        "jump 5",
+        "add.int r0 = r0 + r2",
+        "load.int r3 = 1",
+        "add.int r2 = r2 + r3",
+        "jump.int 2 if r2 < r1",
+        "return r0",
+    ];
+    let body = "for (int i = 0; i < b; i = i + 1) a = a + i; return a;";
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
+fn a_loop_without_a_condition_only_jumps() {
+    let expected = [
+        "load.int r2 = 1",
+        "load.int r2 = 2",
+        "load.int r2 = 3",
+        "jump 0",
+        "return r0",
+    ];
+    assert_eq!(instructions("for (;; 2, 3) 1; return a;"), expected);
+}
+
+#[test]
 fn a_function_has_at_most_256_registers() {
     let nested = |levels| {
         let (open, close) = ("1 + (".repeat(levels), ")".repeat(levels));

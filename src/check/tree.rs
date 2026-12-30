@@ -34,6 +34,11 @@ pub(crate) enum Statement {
         /// What runs if none does.
         otherwise: Option<Block>,
     },
+    Loop(Loop),
+    /// Leaves the innermost loop.
+    Break(Span),
+    /// Goes on with the next round of the innermost loop.
+    Continue(Span),
     /// A new variable with its number. Without a value it starts as 0.
     Local(Span, usize, Option<Root>),
 }
@@ -57,9 +62,28 @@ impl Statement {
                     && otherwise.as_ref().is_some_and(Block::returns)
             }
             Self::Return(..) => true,
-            Self::Local(..) | Self::Evaluate(_) => false,
+            // QUIRK: a loop never does, not even `while (true) { return 1; }`.
+            // Seen in UZDoom 5.0.4.
+            Self::Loop(_)
+            | Self::Break(_)
+            | Self::Continue(_)
+            | Self::Local(..)
+            | Self::Evaluate(_) => false,
         }
     }
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Loop {
+    pub(crate) start: Span,
+    /// The condition, and whether the loop goes on if it holds or if it does
+    /// not. Without one the loop goes on for ever.
+    pub(crate) condition: Option<(Root, bool)>,
+    /// Whether the condition is looked at before the first round too.
+    pub(crate) checks_first: bool,
+    /// What happens after each round.
+    pub(crate) steps: Vec<Root>,
+    pub(crate) body: Block,
 }
 
 /// An expression that is not a part of another one.

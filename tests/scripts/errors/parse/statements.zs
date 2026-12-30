@@ -9,7 +9,7 @@ class Statements
 	static int Negative() { return -1; } // ERROR: `-` is not supported yet
 	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
 	static void NoCondition() { if true; } // ERROR: expected `(` after `if`, found `true`
-	static void NoBranch(int a) { if (a) else a = 1; } // ERROR: `else` is not supported yet
+	static void NoBranch(int a) { if (a) else a = 1; } // ERROR: expected a statement, found `else`
 	static int NoArgument() { return F(1,,2); } // ERROR: leaving out an argument is not supported yet
 	static int Named() { return F(a: 1); } // ERROR: expected `,` or `)`, found `:`
 	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
@@ -23,11 +23,22 @@ class Statements
 
 	static void Loop()
 	{
-		for (int i = 0; i < 5; i++) // ERROR: `for` is not supported yet
+		switch (i) // ERROR: `switch` is not supported yet
 		{
 			Take(i);
 		}
 	}
+
+	static void NoWhile() { do { } if (true) ; } // ERROR: expected `while` or `until`, found `if`
+	static void NoCheck() { while { } } // ERROR: expected `(` after `while`, found `{`
+	static void NoCheckAtEnd() { do ; until true; } // ERROR: expected `(` after `until`, found `true`
+	static void EmptyCheck() { while () ; } // ERROR: expected a value, found `)`
+	static void NoList() { for int i; } // ERROR: expected `(` after `for`, found `int`
+	static void ShortList() { for (int i; i < 2) ; } // ERROR: expected `;`, found `)`
+	static void LongList() { for (;;;) ; } // ERROR: expected a value, found `;`
+	static void NoEnd() { for (;; 1 ; } // ERROR: expected `)`, found `;`
+	static void NoRound() { for (;;) } // ERROR: expected a value, found `}`
+	static void BreakTwice() { while (true) break 2; } // ERROR: expected `;`, found `2`
 
 	static void Local()
 	{

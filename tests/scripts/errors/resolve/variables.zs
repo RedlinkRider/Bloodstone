@@ -14,5 +14,8 @@ class Variables
 	static void HidesClass() { int other; Other.F(); } // ERROR: a member other than a function of a class is not supported yet
 	static void OnlyInside(int a) { if (a) int x = 1; x = 2; } // ERROR: unknown name `x`
 	static void OnlyInElse(int a) { if (a) ; else { int x; } a = x; } // ERROR: unknown name `x`
+	static void Inner() { do { int x; } while (x) } // ERROR: unknown name `x`
+	static void BehindFor() { for (int i; i < 2; i = i + 1) ; i = 1; } // ERROR: unknown name `i`
+	static void Step() { for (;; x) { int x; } } // ERROR: unknown name `x`
 	static void Fine(int x) { int x = x; { int x; } { int x = x; } x; }
 }

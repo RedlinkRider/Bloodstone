@@ -79,6 +79,11 @@ pub(crate) enum Statement<'text> {
         /// What follows the last `else`.
         otherwise: Option<Block<'text>>,
     },
+    Loop(Loop<'text>),
+    /// Leaves the innermost loop.
+    Break(Span),
+    /// Goes on with the next round of the innermost loop.
+    Continue(Span),
     Return(Span, Option<Root>),
     /// An expression whose value is not used, such as a call.
     Evaluate(Root),
@@ -90,6 +95,23 @@ pub(crate) struct Arm<'text> {
     pub(crate) condition: Root,
     /// A single statement counts as a block, also for its variables.
     pub(crate) then: Block<'text>,
+}
+
+/// `while`, `until` or `do`. A `for` is a block with its variables and then a
+/// loop.
+#[derive(Debug)]
+pub(crate) struct Loop<'text> {
+    /// The word that starts the loop.
+    pub(crate) start: Span,
+    /// Without one the loop goes on for ever.
+    pub(crate) condition: Option<Root>,
+    /// Whether the loop goes on if the condition holds, or if it does not.
+    pub(crate) goes_on_if: bool,
+    /// Whether the condition is looked at before the first round too.
+    pub(crate) checks_first: bool,
+    /// What a `for` does after each round.
+    pub(crate) steps: Vec<Root>,
+    pub(crate) body: Block<'text>,
 }
 
 /// A variable of a function.
