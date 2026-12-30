@@ -163,6 +163,25 @@ fn each_limit_has_its_own_error_and_a_safe_default() {
     assert_eq!((error.trace().len(), error.left_out()), (100, 19_900));
 }
 
+#[test]
+fn division_by_0_is_an_error_at_its_place() {
+    let program = program(
+        "static int Divide(int a, int b) {\nreturn a /\nb; }\n\
+         static int Rest(int a, int b) { return a % b; }",
+    );
+    let mut session = started(&program, Limits::default());
+    for (name, line) in [("Divide", 4), ("Rest", 6)] {
+        let function = program.function::<(i32, i32), i32>("T", name).unwrap();
+        let error = session.call(&function, (7, 0), &mut ()).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::DivisionByZero);
+        assert_eq!(
+            error.to_string(),
+            format!("test.zs:{line}: a number is divided by 0, in T.{name}")
+        );
+        assert!(session.call(&function, (7, 2), &mut ()).is_ok());
+    }
+}
+
 /// The limit holds for each call, not for the whole session.
 #[test]
 fn every_call_may_run_as_many_instructions() {

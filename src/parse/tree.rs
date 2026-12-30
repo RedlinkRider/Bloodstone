@@ -179,6 +179,21 @@ pub(crate) enum ExpressionKind<'text> {
 pub(crate) enum BinaryOperator {
     Add,
     Subtract,
+    Multiply,
+    Divide,
+    /// `%`
+    Remainder,
+    /// `**`
+    Power,
+    ShiftLeft,
+    ShiftRight,
+    /// `>>>`
+    ShiftRightUnsigned,
+    BitAnd,
+    BitOr,
+    BitXor,
+    /// `<>=`
+    Order,
     Equal,
     NotEqual,
     Less,
@@ -191,6 +206,11 @@ pub(crate) enum BinaryOperator {
 pub(crate) enum UnaryOperator {
     /// `!`
     LogicalNot,
+    Negate,
+    /// `~`
+    BitNot,
+    /// `+`, which changes nothing
+    Plus,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

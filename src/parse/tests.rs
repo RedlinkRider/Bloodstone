@@ -30,8 +30,14 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             format!("{}[{}]", shown(body, *function), arguments.join(", "))
         }
         ExpressionKind::Truth(truth) => truth.to_string(),
-        ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
-            format!("!{}", shown(body, *value))
+        ExpressionKind::Unary(operator, value) => {
+            let sign = match operator {
+                UnaryOperator::LogicalNot => "!",
+                UnaryOperator::Negate => "-",
+                UnaryOperator::BitNot => "~",
+                UnaryOperator::Plus => "+",
+            };
+            format!("{sign}{}", shown(body, *value))
         }
         ExpressionKind::Logical(operator, left, right) => {
             format!(
@@ -52,6 +58,17 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             let sign = match operator {
                 BinaryOperator::Add => "+",
                 BinaryOperator::Subtract => "-",
+                BinaryOperator::Multiply => "*",
+                BinaryOperator::Divide => "/",
+                BinaryOperator::Remainder => "%",
+                BinaryOperator::Power => "**",
+                BinaryOperator::ShiftLeft => "<<",
+                BinaryOperator::ShiftRight => ">>",
+                BinaryOperator::ShiftRightUnsigned => ">>>",
+                BinaryOperator::BitAnd => "&",
+                BinaryOperator::BitOr => "|",
+                BinaryOperator::BitXor => "^",
+                BinaryOperator::Order => "<>=",
                 BinaryOperator::Equal => "==",
                 BinaryOperator::NotEqual => "!=",
                 BinaryOperator::Less => "<",
@@ -265,6 +282,21 @@ fn comparisons_and_conditions_bind_less_than_sums() {
         ("a || b && c || d", "((a Or (b And c)) Or d)"),
         ("a == b && !c", "((a == b) And !c)"),
         ("!!a.b(1) + 2", "(!!a.b[1] + 2)"),
+        (
+            "a | b ^ c & d << 1 + 2 * 3 ** 4",
+            "(a | (b ^ (c & (d << (1 + (2 * (3 ** 4)))))))",
+        ),
+        (
+            "a ** 1 * b - c >> 2 & d ^ e | f == g",
+            "((((((((a ** 1) * b) - c) >> 2) & d) ^ e) | f) == g)",
+        ),
+        (
+            "a / b % c * d ** e ** f",
+            "(((a / b) % c) * ((d ** e) ** f))",
+        ),
+        ("a >>> 1 << 2 >> 3", "(((a >>> 1) << 2) >> 3)"),
+        ("a <>= b < c", "((a <>= b) < c)"),
+        ("- -a ** ~+b - -1", "((--a ** ~+b) - -1)"),
         ("a ? b : c ? d : e", "(a ? b : (c ? d : e))"),
         ("a ? b ? 1 : 2 : 3", "(a ? (b ? 1 : 2) : 3)"),
         ("a || b ? c = 1 : 2", "((a Or b) ? (c = 1) : 2)"),

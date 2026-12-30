@@ -209,11 +209,19 @@ impl Compiler<'_> {
                 }
                 return Ok(from);
             }
-            ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
+            ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),
+            ExpressionKind::Unary(operator, value) => {
                 let from = self.place(value);
                 self.release(from);
                 let to = self.take()?;
-                (to, Instruction::IsZero { to, from })
+                let instruction = match operator {
+                    UnaryOperator::Negate => Instruction::NegInt { to, from },
+                    UnaryOperator::BitNot => Instruction::NotInt { to, from },
+                    UnaryOperator::LogicalNot | UnaryOperator::Plus => {
+                        Instruction::IsZero { to, from }
+                    }
+                };
+                (to, instruction)
             }
             ExpressionKind::Binary(operator, left, right) => {
                 let (left, right) = self.operands(left, right);
@@ -305,6 +313,17 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
     match operator {
         BinaryOperator::Add => Instruction::AddInt { to, left, right },
         BinaryOperator::Subtract => Instruction::SubInt { to, left, right },
+        BinaryOperator::Multiply => Instruction::MulInt { to, left, right },
+        BinaryOperator::Divide => Instruction::DivInt { to, left, right },
+        BinaryOperator::Remainder => Instruction::RemInt { to, left, right },
+        BinaryOperator::Power => Instruction::PowInt { to, left, right },
+        BinaryOperator::ShiftLeft => Instruction::ShlInt { to, left, right },
+        BinaryOperator::ShiftRight => Instruction::ShrInt { to, left, right },
+        BinaryOperator::ShiftRightUnsigned => Instruction::ShrUnsignedInt { to, left, right },
+        BinaryOperator::BitAnd => Instruction::AndInt { to, left, right },
+        BinaryOperator::BitOr => Instruction::OrInt { to, left, right },
+        BinaryOperator::BitXor => Instruction::XorInt { to, left, right },
+        BinaryOperator::Order => Instruction::OrderInt { to, left, right },
         BinaryOperator::Equal => Instruction::EqualInt { to, left, right },
         BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
         BinaryOperator::Less => Instruction::LessInt { to, left, right },
@@ -334,7 +353,7 @@ impl Relation {
             BinaryOperator::LessEqual => Self::LessEqual,
             BinaryOperator::Greater => Self::Greater,
             BinaryOperator::GreaterEqual => Self::GreaterEqual,
-            BinaryOperator::Add | BinaryOperator::Subtract => return None,
+            _ => return None,
         })
     }
 

@@ -3,8 +3,8 @@
 //!
 //! Bloodstone understands only a small part of the language so far: classes
 //! with `static` functions that have variables of the types `int` and `bool`,
-//! add, subtract, compare, decide with `if`, repeat with loops and call each
-//! other. They can also call functions that the game offers as [`Natives`].
+//! calculate, compare, decide with `if`, repeat with loops and call each other.
+//! They can also call functions that the game offers as [`Natives`].
 //!
 //! ```
 //! use bloodstone::{Limits, Natives, Package, Program, Session};

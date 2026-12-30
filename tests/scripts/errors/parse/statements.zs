@@ -5,8 +5,8 @@ class Statements
 	static int NoValue() { return 1 + ; } // ERROR: expected a value, found `;`
 	static int NoBracket() { return (1; } // ERROR: expected `)`, found `;`
 	static int Vector() { return (1, 2); } // ERROR: a vector is not supported yet
-	static int Product() { return 1 * 2; } // ERROR: `*` is not supported yet
-	static int Negative() { return -1; } // ERROR: `-` is not supported yet
+	static int Like(int a) { return a ~== 2; } // ERROR: `~==` is not supported yet
+	static int NoPowerSet(int a) { a **= 2; } // ERROR: expected a value, found `=`
 	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
 	static void NoCondition() { if true; } // ERROR: expected `(` after `if`, found `true`
 	static void NoBranch(int a) { if (a) else a = 1; } // ERROR: expected a statement, found `else`

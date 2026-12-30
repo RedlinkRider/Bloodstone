@@ -187,9 +187,18 @@ fn a_loop_without_a_condition_only_jumps() {
 }
 
 #[test]
+fn constants_are_calculated_while_loading() {
+    let expected = ["load.int r2 = 7", "add.int r2 = r0 + r2", "return r2"];
+    assert_eq!(instructions("return a + (1 + 2 * 3);"), expected);
+    // Nothing remains of the part that is not needed.
+    let expected = ["load.int r2 = 1", "return r2"];
+    assert_eq!(instructions("return -G(a, Zero()) || !0;"), expected);
+}
+
+#[test]
 fn a_function_has_at_most_256_registers() {
     let nested = |levels| {
-        let (open, close) = ("1 + (".repeat(levels), ")".repeat(levels));
+        let (open, close) = ("-a + (".repeat(levels), ")".repeat(levels));
         listing(&format!(
             "class T {{ static int F(int a, int b) {{ return {open}1{close}; }} }}"
         ))

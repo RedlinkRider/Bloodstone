@@ -25,12 +25,34 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::LessEqual, 6, BinaryOperator::LessEqual),
     (Sign::Greater, 6, BinaryOperator::Greater),
     (Sign::GreaterEqual, 6, BinaryOperator::GreaterEqual),
+    (Sign::LessGreaterEqual, 6, BinaryOperator::Order),
+    (Sign::Or, 8, BinaryOperator::BitOr),
+    (Sign::Xor, 9, BinaryOperator::BitXor),
+    (Sign::And, 10, BinaryOperator::BitAnd),
+    (Sign::ShiftLeft, 11, BinaryOperator::ShiftLeft),
+    (Sign::ShiftRight, 11, BinaryOperator::ShiftRight),
+    (
+        Sign::UnsignedShiftRight,
+        11,
+        BinaryOperator::ShiftRightUnsigned,
+    ),
     (Sign::Plus, 12, BinaryOperator::Add),
     (Sign::Minus, 12, BinaryOperator::Subtract),
+    (Sign::Times, 13, BinaryOperator::Multiply),
+    (Sign::Divide, 13, BinaryOperator::Divide),
+    (Sign::Modulo, 13, BinaryOperator::Remainder),
+    // QUIRK: also read from the left, so `2 ** 3 ** 2` is 64, and it binds less
+    // tightly than a sign, so `-7 ** 2` is 49. Seen in UZDoom 5.0.4.
+    (Sign::Power, 14, BinaryOperator::Power),
 ];
 
 /// The operators before a value, which bind more tightly than all others.
-const UNARY_OPERATORS: &[(Sign, UnaryOperator)] = &[(Sign::LogicalNot, UnaryOperator::LogicalNot)];
+const UNARY_OPERATORS: &[(Sign, UnaryOperator)] = &[
+    (Sign::LogicalNot, UnaryOperator::LogicalNot),
+    (Sign::Minus, UnaryOperator::Negate),
+    (Sign::Not, UnaryOperator::BitNot),
+    (Sign::Plus, UnaryOperator::Plus),
+];
 
 /// An operator between two values.
 #[derive(Clone, Copy)]
@@ -169,7 +191,7 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Keyword(word)) if can_start_expression(word) => {
                 return self.unsupported();
             }
-            Some(TokenKind::Sign(sign)) if !can_follow_expression(sign) => {
+            Some(TokenKind::Sign(Sign::Increment | Sign::Decrement)) => {
                 return self.unsupported();
             }
             _ => match self.peek_name() {
