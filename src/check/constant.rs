@@ -64,7 +64,7 @@ impl Constant {
             (Type::Int | Type::Uint, Self::Uint(value)) => ExpressionKind::Unsigned(value),
             (Type::Int | Type::Uint, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
-            (Type::Object(_) | Type::Null, _) => ExpressionKind::Null,
+            (Type::Object(_) | Type::Struct(_) | Type::Null, _) => ExpressionKind::Null,
         }
     }
 }

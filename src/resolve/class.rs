@@ -18,15 +18,17 @@ const MAX_PARENTS: usize = 128;
 
 /// How many fields an object can have, since an instruction has two bytes for
 /// the number of one.
-const MAX_FIELDS: usize = 1 << u16::BITS;
+pub(super) const MAX_FIELDS: usize = 1 << u16::BITS;
 
 /// The class that every class without a parent has as its parent.
 pub(crate) const ROOT: &str = "Object";
 
+/// A class or a struct, which has neither parents nor objects.
 #[derive(Debug)]
 pub(super) struct Class {
     pub(super) name: Arc<str>,
     pub(super) package: usize,
+    pub(super) is_struct: bool,
     /// Missing only for the class above all others.
     parent: Option<ClassId>,
     /// Whether it cannot be a parent.
@@ -36,8 +38,11 @@ pub(super) struct Class {
     members: BTreeMap<NameId, Member>,
     /// The fields that not everyone can use.
     pub(super) restricted: BTreeMap<NameId, Access>,
-    /// How many fields it has, without those of its parents.
-    fields: usize,
+    /// How many fields it has, without those of its parents. A struct within it
+    /// counts with all of its own.
+    pub(super) fields: usize,
+    /// Which of them hold objects.
+    pub(super) references: Vec<u16>,
     /// Its virtual functions with those of its parents, each at its place.
     pub(super) virtuals: Arc<Vec<FunctionId>>,
     /// The first of them that has no body.
@@ -53,6 +58,7 @@ pub(crate) enum Member {
     /// The name of an enumeration, which is a type.
     Enumeration,
     Field(Field),
+    Struct(ClassId),
 }
 
 impl Index {
@@ -63,42 +69,61 @@ impl Index {
         package: usize,
         errors: &mut Errors,
     ) -> Option<ClassId> {
-        let id = ClassId::new(self.classes.len());
         let name = self.names.add(class.name.text);
-        match self.class_ids.entry(name) {
-            Entry::Vacant(entry) => {
-                entry.insert(id);
-            }
-            Entry::Occupied(_) => {
-                already_exists("class", class.name, errors);
-                return None;
-            }
+        if self.class_ids.contains_key(&name) {
+            already_exists("class", class.name, errors);
+            return None;
         }
-        if self.enumerations.contains(&(name, package)) || self.mixins.contains(&(name, package)) {
+        if self.is_taken(name, package) {
             already_exists("name", class.name, errors);
         }
+        let id = self.add_class(class, package);
+        self.class_ids.insert(name, id);
+        Some(id)
+    }
+
+    /// Adds a class or struct that has no name yet.
+    pub(super) fn add_class(&mut self, class: &tree::Class<'_>, package: usize) -> ClassId {
+        let id = ClassId::new(self.classes.len());
         self.classes.push(Class {
             name: class.name.text.into(),
             package,
+            is_struct: class.is_struct,
             parent: None,
             is_final: class.modifiers.has(Modifier::Final),
             is_abstract: class.modifiers.has(Modifier::Abstract),
             members: BTreeMap::new(),
             restricted: BTreeMap::new(),
             fields: 0,
+            references: Vec::new(),
             virtuals: Arc::default(),
             without_body: None,
         });
-        Some(id)
+        id
+    }
+
+    /// Whether a package uses a name already outside of the classes, for
+    /// something other than a constant.
+    pub(super) fn is_taken(&self, name: NameId, package: usize) -> bool {
+        let (class, name) = (self.class(name), (name, package));
+        let class = class.and_then(|it| self.classes.get(it.index()));
+        class.is_some_and(|it| it.package == package)
+            || self.enumerations.contains(&name)
+            || self.mixins.contains(&name)
+            || self.structs.contains_key(&name)
     }
 
     /// The class or struct that an extension adds to.
     // QUIRK(an-extension-of-nothing-is-ignored): also of a class in another
     // package. Seen in UZDoom 5.0.4.
     pub(super) fn extended_class(&self, part: &tree::Class<'_>, package: usize) -> Option<ClassId> {
+        if part.is_struct {
+            let name = self.names.find(part.name.text)?;
+            return self.structs.get(&(name, package)).copied();
+        }
         let id = self.find_class(part.name.text)?;
         let class = self.classes.get(id.index())?;
-        (class.package == package && !part.is_struct).then_some(id)
+        (class.package == package).then_some(id)
     }
 
     pub(super) fn is_abstract(&self, class: ClassId) -> bool {
@@ -210,15 +235,25 @@ impl Index {
     }
 
     /// Adds a field behind the others of the class. Its place does not count
-    /// those of the parents yet, which may come later in the scripts.
+    /// those of the parents yet, which may come later in the scripts. Gives the
+    /// number of objects that it holds.
     pub(super) fn add_field(
         &mut self,
         class: ClassId,
         field: &tree::Field<'_>,
         result: Option<Type>,
         errors: &mut Errors,
-    ) {
+    ) -> usize {
         let index = self.classes.get(class.index()).map_or(0, |it| it.fields);
+        let (size, inner) = match result {
+            Some(Type::Struct(inner)) => self
+                .classes
+                .get(inner.index())
+                .map_or((0, Vec::new()), |it| (it.fields, it.references.clone())),
+            Some(it) if it.is_object() => (1, vec![0]),
+            _ => (1, Vec::new()),
+        };
+        let count = inner.len();
         let member = Member::Field(Field {
             // Too many of them are reported later.
             index: u16::try_from(index).unwrap_or(u16::MAX),
@@ -228,13 +263,17 @@ impl Index {
         if self.add_member(class, field.name, member, errors)
             && let Some(class) = self.classes.get_mut(class.index())
         {
-            class.fields += 1;
+            class.fields = class.fields.saturating_add(size);
+            let inner = inner.into_iter().map(|it| index + usize::from(it));
+            let places = inner.filter_map(|it| u16::try_from(it).ok());
+            class.references.extend(places);
             if let Some(access) = Access::of(&field.modifiers)
                 && let Some(name) = self.names.find(field.name.text)
             {
                 class.restricted.insert(name, access);
             }
         }
+        count
     }
 
     /// How many fields the objects of a class have.
@@ -245,17 +284,10 @@ impl Index {
     /// Which of the fields that a class declares itself hold objects.
     pub(crate) fn references(&self, class: ClassId) -> Vec<u16> {
         let above: usize = self.lineage(class).skip(1).map(|it| it.fields).sum();
-        let members = self.classes.get(class.index()).map(|it| &it.members);
-        let fields = members.into_iter().flat_map(BTreeMap::values);
-        let references = fields.filter_map(|it| match it {
-            Member::Field(field) if field.result.is_some_and(Type::is_object) => {
-                u16::try_from(above + usize::from(field.index)).ok()
-            }
-            _ => None,
-        });
-        let mut references: Vec<_> = references.collect();
-        references.sort_unstable();
-        references
+        let own = self.classes.get(class.index()).map(|it| &it.references);
+        let own = own.into_iter().flatten();
+        own.filter_map(|it| u16::try_from(above + usize::from(*it)).ok())
+            .collect()
     }
 
     /// Reports classes with too many fields. Only the first in a row of parents

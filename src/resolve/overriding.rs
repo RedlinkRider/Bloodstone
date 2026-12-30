@@ -31,6 +31,7 @@ impl Kind {
     pub(super) fn of(
         function: &tree::Function<'_>,
         in_abstract_class: bool,
+        in_struct: bool,
         errors: &mut Errors,
     ) -> Self {
         let words = [
@@ -54,6 +55,12 @@ impl Kind {
             }
         }
         let kind = found.map_or(Self::Plain, |it| it.1);
+        if let Some((modifier, _)) = found.filter(|it| in_struct && it.1 != Self::Plain) {
+            let word = modifier.word();
+            let message = format!("a function of a struct cannot be `{word}`");
+            errors.report(function.name.span, message);
+            return Self::Plain;
+        }
         if kind == Self::Override && Access::of(&function.modifiers).is_some() {
             let message = "an `override` cannot be `private` or `protected` itself";
             errors.report(function.name.span, message);

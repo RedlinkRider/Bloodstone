@@ -5,6 +5,7 @@ mod body;
 mod class;
 mod mixin;
 mod overriding;
+mod structure;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +22,7 @@ use class::Class;
 pub(crate) use class::{Member, ROOT};
 use mixin::Mixins;
 use overriding::Kind;
+use structure::Declared;
 
 /// All classes, functions and constants, in the order of the packages and their text.
 #[derive(Debug, Default)]
@@ -61,6 +63,8 @@ pub(crate) struct Index {
     enumerations: BTreeSet<(NameId, usize)>,
     /// The names of the mixins with their package.
     mixins: BTreeSet<(NameId, usize)>,
+    /// The structs outside of the classes, seen like the constants.
+    structs: BTreeMap<(NameId, usize), ClassId>,
 }
 
 /// Where a part of a class belongs.
@@ -170,7 +174,6 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     let packages = trees.len();
     let mut taken = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
-        refuse_structs(&tree, errors);
         for name in &tree.enumerations {
             let id = resolved.index.names.add(name.text);
             if !resolved.index.enumerations.insert((id, package)) {
@@ -180,17 +183,20 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
         mixins.start_package(tree.mixins, package, &mut resolved.index, errors);
         let mut classes = Vec::new();
         for class in tree.classes {
-            if let Some(id) = resolved.index.declare_class(&class, package, errors) {
+            if class.is_struct {
+                let id = resolved.index.declare_struct(&class, package, None, errors);
+                classes.push((id, class));
+            } else if let Some(id) = resolved.index.declare_class(&class, package, errors) {
                 declared.push((id, class.name, class.parent));
                 classes.push((id, class));
             }
         }
-        let index = &resolved.index;
-        let extensions = tree.extensions.into_iter().filter_map(|part| {
-            let id = index.extended_class(&part, package)?;
-            Some((id, part))
-        });
-        for (class, part) in classes.into_iter().chain(extensions) {
+        for part in tree.extensions {
+            if let Some(id) = resolved.index.extended_class(&part, package) {
+                classes.push((id, part));
+            }
+        }
+        for (class, part) in classes {
             let home = Home {
                 class,
                 package,
@@ -199,6 +205,7 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
             for &name in &part.mixins {
                 // Those of all packages come first.
                 let first = packages;
+                let index = &resolved.index;
                 parts.extend(mixins.take(name, home, first, &mut taken, index, errors));
             }
             parts.push((home, part));
@@ -207,6 +214,18 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
         values.push((package, tree.values));
     }
     values.append(&mut taken);
+    for part in 0..parts.len() {
+        let Some((home, class)) = parts.get_mut(part) else {
+            break;
+        };
+        let home = *home;
+        for inner in std::mem::take(&mut class.structs) {
+            let outer = Some(home.class);
+            let index = &mut resolved.index;
+            let class = index.declare_struct(&inner, home.package, outer, errors);
+            parts.push((Home { class, ..home }, inner));
+        }
+    }
     resolved.index.link_parents(&declared, errors);
     for (home, part) in &parts {
         for name in &part.enumerations {
@@ -217,15 +236,20 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     let class_names: Vec<_> = declared.iter().map(|it| (it.0, it.1)).collect();
     let mut fields = Vec::new();
     for (home, part) in parts {
-        fields.extend(part.fields.iter().map(|it| (home.class, it.name)));
-        resolved.declare_members(home, part, &mut bodies, errors);
+        fields.push(resolved.declare_members(home, part, &mut bodies, errors));
     }
+    let own_fields = fields.iter().flat_map(|part| {
+        let names = part.fields.iter().map(|it| it.0.name);
+        names.map(|it| (part.home.class, it))
+    });
+    let own_fields: Vec<_> = own_fields.collect();
+    resolved.index.lay_out(&fields, errors);
     for (package, constants) in globals.into_iter().enumerate() {
         for constant in constants {
             resolved.declare_constant(constant, package, errors);
         }
     }
-    for (class, name) in fields {
+    for (class, name) in own_fields {
         resolved.index.check_field(class, name, errors);
     }
     let index = &resolved.index;
@@ -246,22 +270,6 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
 
 fn unsupported(modifier: Modifier) -> String {
     format!("`{}` is not supported yet", modifier.word())
-}
-
-/// Reports structs, which can be read but not used yet.
-fn refuse_structs(tree: &Tree<'_>, errors: &mut Errors) {
-    let mut refuse = |name: Name<'_>| {
-        let message = format!("the struct {} is not supported yet", quoted(name.text));
-        errors.report(name.span, message);
-    };
-    let mixins = tree.mixins.iter().map(|it| &it.class);
-    for class in mixins.chain(&tree.classes).chain(&tree.extensions) {
-        for part in std::iter::once(class).chain(&class.structs) {
-            if part.is_struct {
-                refuse(part.name);
-            }
-        }
-    }
 }
 
 /// Reports what can be read but not understood yet.
@@ -301,15 +309,15 @@ struct Unresolved<'text> {
 }
 
 impl<'text> Resolved<'text> {
-    /// Adds the members of a class, and one entry in `bodies` for each of its
-    /// functions.
+    /// Adds the members of a class but its fields, which it returns, and one entry
+    /// in `bodies` for each of its functions.
     fn declare_members(
         &mut self,
         home: Home,
         class: tree::Class<'text>,
         bodies: &mut Vec<Option<Unresolved<'text>>>,
         errors: &mut Errors,
-    ) {
+    ) -> Declared<'text> {
         refuse_unsupported(&class, errors);
         let Home {
             class: id,
@@ -322,11 +330,23 @@ impl<'text> Resolved<'text> {
             if !self.index.add_member(id, name, member, errors) {
                 continue;
             }
-            let kind = Kind::of(&function, self.index.is_abstract(id), errors);
+            let is_struct = self.index.is_struct(id);
+            let is_abstract = self.index.is_abstract(id);
+            let kind = Kind::of(&function, is_abstract, is_struct, errors);
             let is_method = !function.modifiers.has(Modifier::Static);
+            if is_method && is_struct {
+                let message = "a function of a struct has to be `static`; \
+                               others are not supported yet";
+                errors.report(name.span, message);
+            }
             let mut signature = self.index.signature(&function, id, package, errors);
             if is_method {
-                signature.parameters.insert(0, Type::Object(id));
+                let own = if is_struct {
+                    Type::Struct(id)
+                } else {
+                    Type::Object(id)
+                };
+                signature.parameters.insert(0, own);
             }
             self.functions.push(Function {
                 name,
@@ -373,10 +393,15 @@ impl<'text> Resolved<'text> {
                 });
             }
         }
-        for field in class.fields {
-            let (index, class) = (&self.index, Some(id));
-            let result = index.type_named(field.type_name, &index.names, class, package, errors);
-            self.index.add_field(id, &field, result, errors);
+        let index = &self.index;
+        let fields = class.fields.into_iter().map(|field| {
+            let (name, class) = (field.type_name, Some(id));
+            let result = index.type_named(name, &index.names, class, package, errors);
+            (field, result)
+        });
+        Declared {
+            home,
+            fields: fields.collect(),
         }
     }
 
@@ -388,15 +413,9 @@ impl<'text> Resolved<'text> {
         errors: &mut Errors,
     ) {
         let name = self.index.names.add(constant.name.text);
-        let class = self.index.class(name);
-        let class = class.and_then(|it| self.index.classes.get(it.index()));
-        let is_class = class.is_some_and(|it| it.package == package);
+        let is_taken = self.index.is_taken(name, package);
         match self.index.constants.entry((name, package)) {
-            Entry::Vacant(entry)
-                if !is_class
-                    && !self.index.enumerations.contains(&(name, package))
-                    && !self.index.mixins.contains(&(name, package)) =>
-            {
+            Entry::Vacant(entry) if !is_taken => {
                 entry.insert(ConstantId(self.constants.len()));
             }
             _ => return already_exists("name", constant.name, errors),
@@ -421,6 +440,15 @@ impl Index {
     pub(crate) fn class_name(&self, class: ClassId) -> Arc<str> {
         let class = self.classes.get(class.index());
         class.map(|it| it.name.clone()).unwrap_or_default()
+    }
+
+    /// What it is, in a word for a message.
+    fn kind_of(&self, id: ClassId) -> &'static str {
+        if self.is_struct(id) {
+            "struct"
+        } else {
+            "class"
+        }
     }
 
     pub(crate) fn find_class(&self, name: &str) -> Option<ClassId> {
@@ -480,6 +508,10 @@ impl Index {
             // UZDoom 5.0.4.
             return Some(Type::Int);
         }
+        let found = id.and_then(|it| self.struct_named(class, package, it));
+        if let Some(found) = found {
+            return Some(Type::Struct(found));
+        }
         let class = id.and_then(|it| self.class(it));
         if class.is_none() {
             let message = format!("unknown type {}", quoted(name.text));
@@ -506,13 +538,12 @@ impl Index {
             if matches!(parameter.type_name, TypeName::Void) {
                 errors.report(parameter.name.span, "a parameter cannot be `void`");
             }
-            parameters.extend(self.type_named(
-                parameter.type_name,
-                &self.names,
-                Some(class),
-                package,
-                errors,
-            ));
+            let (name, class) = (parameter.type_name, Some(class));
+            let found = self.type_named(name, &self.names, class, package, errors);
+            if matches!(found, Some(Type::Struct(_))) {
+                errors.report(parameter.name.span, "a struct cannot be passed yet");
+            }
+            parameters.extend(found);
         }
         let is_void = |it: &TypeName<'_>| matches!(it, TypeName::Void);
         if function.results.len() > 1 && function.results.iter().any(is_void) {
@@ -523,6 +554,10 @@ impl Index {
         let results = results
             .filter_map(|it| self.type_named(*it, &self.names, Some(class), package, errors))
             .collect();
+        let results: Vec<_> = results;
+        if results.iter().any(|it| matches!(it, Type::Struct(_))) {
+            errors.report(function.name.span, "a struct cannot be returned yet");
+        }
         Signature {
             parameters,
             results,

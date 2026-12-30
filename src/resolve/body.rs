@@ -244,6 +244,10 @@ impl<'all, 'text> Scope<'all, 'text> {
                     .type_named(it, self.names, self.class, self.package, self.errors)
             }
         };
+        if matches!(declared, Some(Type::Struct(_))) {
+            let message = "a variable of a function cannot be a struct yet";
+            self.errors.report(local.name.span, message);
+        }
         self.types.push(declared);
     }
 
@@ -365,8 +369,8 @@ impl<'all, 'text> Scope<'all, 'text> {
             return Meaning::Constant(constant);
         } else if matches!(member, Some(Member::Field(_))) {
             format!("{name} belongs to an object, and there is none here")
-        } else if self.index.class(id).is_some() {
-            format!("{name} is a class, not a value")
+        } else if let Some(found) = self.visible_class(id) {
+            format!("{name} is a {}, not a value", self.index.kind_of(found))
         } else if self.index.is_type(self.class, self.package, id) {
             format!("{name} is a type, not a value")
         } else if text.eq_ignore_ascii_case("self") {
@@ -422,7 +426,7 @@ impl<'all, 'text> Scope<'all, 'text> {
     /// The class of the object that `new` creates.
     fn created(&mut self, arguments: &[Argument<'text>], span: Span) -> Meaning {
         let id = match arguments {
-            [] if self.class.is_some() => self.class,
+            [] if self.class.is_some_and(|it| !self.index.is_struct(it)) => self.class,
             [Argument { name: None, value }] => self.class_quoted(value.id, "new"),
             _ => {
                 let message = "`new` takes the name of one class, as in `new(\"Object\")`";
@@ -479,22 +483,23 @@ impl<'all, 'text> Scope<'all, 'text> {
             _ if self.is_super(object) => return self.inherited(name, role),
             (Some(&Meaning::Class(class)), Role::Called) => {
                 let id = self.names.add(name.text);
+                let what = self.index.kind_of(class);
                 match self.index.member(class, id) {
                     Some(Member::Function(function)) => return Meaning::Function(function),
-                    _ => format!("this class has no function {}", quoted(name.text)),
+                    _ => format!("this {what} has no function {}", quoted(name.text)),
                 }
             }
             (Some(&Meaning::Class(class)), _) => {
                 let id = self.names.add(name.text);
                 let member = self.index.member(class, id);
-                let name = quoted(name.text);
+                let (name, what) = (quoted(name.text), self.index.kind_of(class));
                 match member {
                     Some(Member::Constant(constant)) => return Meaning::Constant(constant),
                     Some(Member::Function(_)) => format!("{name} is a function, not a value"),
                     Some(Member::Field(_)) => {
-                        format!("{name} belongs to an object, not to the class")
+                        format!("{name} belongs to an object, not to the {what}")
                     }
-                    _ => format!("this class has no constant {name}"),
+                    _ => format!("this {what} has no constant {name}"),
                 }
             }
             // The object has its own error, as a name that is no value.
@@ -545,8 +550,15 @@ impl<'all, 'text> Scope<'all, 'text> {
         };
         let name = self.names.add(text);
         let member = self.class.and_then(|it| self.index.member(it, name));
+        let member = member.filter(|it| !matches!(it, Member::Struct(_)));
         let is_hidden = self.locals.contains_key(&name) || member.is_some();
-        self.index.class(name).filter(|_| !is_hidden)
+        self.visible_class(name).filter(|_| !is_hidden)
+    }
+
+    /// The struct or class with that name.
+    fn visible_class(&self, name: NameId) -> Option<ClassId> {
+        let found = self.index.struct_named(self.class, self.package, name);
+        found.or_else(|| self.index.class(name))
     }
 
     /// Whether an expression is a name, alone or behind a dot.

@@ -1111,6 +1111,17 @@ impl<'all, 'text> Checker<'all, 'text> {
 
     /// An expression whose value is needed.
     fn value(&mut self, id: parsed::ExpressionId) -> Option<ExpressionId> {
+        let value = self.owner(id)?;
+        if matches!(self.type_of(value), Some(Type::Struct(_))) {
+            let message = "a struct is not a value, but its fields are";
+            self.errors.report(self.span(id), message);
+            return None;
+        }
+        Some(value)
+    }
+
+    /// An expression that can be a struct.
+    fn owner(&mut self, id: parsed::ExpressionId) -> Option<ExpressionId> {
         match self.found(id) {
             Found::Value(id) => Some(id),
             Found::Nothing(_) => {

@@ -49,6 +49,10 @@ impl Checker<'_, '_> {
                 let name = self.program.index.class_name(class);
                 format!("an object of the class {}", quoted(&name))
             }
+            Type::Struct(id) => {
+                let name = self.program.index.class_name(id);
+                format!("the struct {}", quoted(&name))
+            }
             Type::Null => "`null`".to_owned(),
             Type::Int => "an `int`".to_owned(),
             _ => format!("a `{}`", it.word().unwrap_or_default()),
@@ -271,7 +275,7 @@ impl Checker<'_, '_> {
                 return self.named_constant(constant, span);
             }
             Some(Member::Function(_)) => format!("{text} is a function, not a value"),
-            Some(Member::Enumeration) | None => {
+            Some(Member::Enumeration | Member::Struct(_)) | None => {
                 format!("{} has no member {text}", self.described(found))
             }
         };

@@ -541,7 +541,7 @@ impl Bytecode {
 
     /// The type as scripts write it, fit for a message.
     fn type_name(&self, it: Type) -> String {
-        if let Type::Object(class) = it {
+        if let Type::Object(class) | Type::Struct(class) = it {
             let class = self.classes.get(class.index());
             class.map_or_else(|| "a missing class".to_owned(), |it| shortened(&it.name))
         } else if it == Type::Null {

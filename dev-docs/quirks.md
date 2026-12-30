@@ -353,6 +353,19 @@ mixin class Counted { int Count() { return missing; } }     // fine
 class Imp { mixin Counted; }                                // now it is an error
 ```
 
+### A struct does not see the class around it
+
+A struct can stand within a class, but its own members and what lies outside of all classes is all that it knows. It sees neither the constants and functions of the class nor its other structs.
+
+```c
+const Limit = 1;
+class Imp
+{
+    const Limit = 5;
+    struct Blow { static int Most() { return Limit; } }     // 1
+}
+```
+
 ### Only fields forget a destroyed object
 
 A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.
@@ -482,6 +495,14 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 ### Dividing the lowest int by -1
 
 `/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.
+
+### Fields of an empty struct
+
+A class with a field whose struct has no fields does not load. In Bloodstone it does, and the field takes no room.
+
+### Structs that contain themselves
+
+UZDoom reports such a struct only once a class uses it. Bloodstone always does, since it can never work.
 
 ### Constants that are not ready
 

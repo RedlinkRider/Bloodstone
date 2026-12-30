@@ -211,6 +211,56 @@ fn very_many_fields() {
     assert_eq!(lines.collect::<Vec<_>>(), [2]);
 }
 
+/// Structs in structs can double with each line.
+#[test]
+fn structs_that_double() {
+    let doubling = |first: &str, count: usize| {
+        let next = |it| format!("struct S{} {{ S{it} a, b; }}\n", it + 1);
+        let more: String = (0..count).map(next).collect();
+        format!("struct S0 {{ {first} }}\n{more}")
+    };
+    let holder = "class A { S15 all; int last;
+        static int Run() { A it = new(\"A\"); it.last = 7; it.all.b.b.b.b.b.a.a.a = null; return it.last; } }";
+    let deep = "class A { S16 all; }";
+
+    load(&[("a.zs", &doubling("", 5000))]).unwrap();
+    load(&[("a.zs", &format!("{}class B {{}}", doubling("B it;", 16)))]).unwrap();
+    let script = format!("{}class B {{}}\n{deep}", doubling("B it;", 16));
+    let error = load(&[("a.zs", &script)]).unwrap_err();
+    let message = "an object can have at most 65536 fields";
+    assert_eq!(error.to_string(), format!("a.zs:19: {message}"));
+    let error = load(&[("a.zs", &doubling("int it;", 60))]).unwrap_err();
+    let message = "a struct can have at most 65536 fields";
+    assert_eq!(error.to_string(), format!("a.zs:18: {message}"));
+    // Whatever the size, the error stands at the wrong word.
+    let error = load(&[("a.zs", &format!("{}{holder}", doubling("", 15)))]).unwrap_err();
+    assert!(error.to_string().starts_with("a.zs:18: "), "{error}");
+
+    // Each class has a list of its fields that hold objects.
+    let class = |it| format!("class C{it} {{ S15 all; }}\n");
+    let classes = |count: usize| {
+        let classes: String = (0..count).map(class).collect();
+        format!("{}class B {{}}\n{classes}", doubling("B it;", 15))
+    };
+    load(&[("a.zs", &classes(28))]).unwrap();
+    let error = load(&[("a.zs", &classes(20_000))]).unwrap_err();
+    let message = "all classes together can have at most 1000000 fields that hold objects";
+    assert!(error.to_string().contains(message), "{error}");
+}
+
+#[test]
+fn long_rows_of_structs() {
+    let rows = |last: &str| {
+        let next = |it| format!("struct S{it} {{ S{} it; }}\n", it + 1);
+        let row: String = (0..50_000).map(next).collect();
+        format!("{row}struct S50000 {{ {last} }}\nclass A {{ S0 it; }}")
+    };
+    load(&[("a.zs", &rows("int x;"))]).unwrap();
+    let error = load(&[("a.zs", &rows("S7 x;"))]).unwrap_err();
+    let message = "a.zs:50001: the struct `S7` would contain itself";
+    assert_eq!(error.to_string(), message);
+}
+
 /// Every class that changes a table of virtual functions has one of its own.
 #[test]
 fn very_many_virtual_functions() {

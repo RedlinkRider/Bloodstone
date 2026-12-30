@@ -12,6 +12,8 @@ pub enum Type {
     Double,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
+    /// A struct, which is no value itself. It has a number among the classes.
+    Struct(ClassId),
     /// Only `null`, which fits every class.
     Null,
 }
@@ -26,7 +28,8 @@ impl Type {
         matches!(self, Self::Object(_) | Self::Null)
     }
 
-    /// The type as scripts write it. It is missing for the objects of a class.
+    /// The type as scripts write it. It is missing for the objects of a class
+    /// and for structs.
     pub(crate) const fn word(self) -> Option<&'static str> {
         Some(match self {
             Self::Bool => "bool",
@@ -34,7 +37,7 @@ impl Type {
             Self::Uint => "uint",
             Self::Double => "double",
             Self::Null => "null",
-            Self::Object(_) => return None,
+            Self::Object(_) | Self::Struct(_) => return None,
         })
     }
 }
@@ -71,7 +74,7 @@ pub(crate) struct Field {
     pub(crate) is_float: bool,
 }
 
-/// The place of a class among all classes of the program. It is as hidden from
+/// The place of a class or struct among all of the program. It is as hidden from
 /// hosts as [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClassId(u32);
