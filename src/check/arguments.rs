@@ -1,104 +1,94 @@
 //! Which argument of a call is meant for which parameter.
 
+use std::collections::BTreeMap;
 use std::iter::repeat_n;
+use std::ops::Range;
 
 use super::constant::Constant;
 use super::tree::ExpressionId;
 use super::{Checker, Found, wrong_count};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, Argument};
-use crate::resolve::{Body, Function, Meaning, Resolved};
+use crate::resolve::Function;
 use crate::source::Span;
 use crate::types::FunctionId;
 
 /// How many default values the calls of a program can add. Each takes about 100
 /// bytes while loading, so without a limit a short script could fill the memory.
-pub(super) const MAX_ADDED: usize = 1_000_000;
-
-/// Finds the call that adds one default value too many, before any is added.
-pub(super) fn too_many_added(program: &Resolved<'_>) -> Option<Span> {
-    let bodies = program.functions.iter().filter_map(|it| it.body.as_ref());
-    let mut added = 0;
-    for body in program.values.iter().chain(bodies) {
-        for expression in &body.tree.expressions {
-            added += left_out(program, body, &expression.kind);
-            if added > MAX_ADDED {
-                return Some(expression.span);
-            }
-        }
-    }
-    None
-}
-
-/// How many arguments a call has less than its function has parameters.
-fn left_out(program: &Resolved<'_>, body: &Body<'_>, kind: &parsed::ExpressionKind<'_>) -> usize {
-    let parsed::ExpressionKind::Call(called, arguments) = kind else {
-        return 0;
-    };
-    let Some(&Meaning::Function(function)) = body.meanings.get(called.0) else {
-        return 0;
-    };
-    let function = program.functions.get(function.index());
-    function.map_or(0, |it| it.parameters.len().saturating_sub(arguments.len()))
-}
+const MAX_ADDED: usize = 1_000_000;
 
 /// A step in checking an expression.
-pub(super) enum Part {
-    Expression(parsed::ExpressionId),
+enum Waiting {
+    /// The places of expressions that stand in a row.
+    Row(Range<usize>),
     /// A call leaves out this parameter, but not all after it.
     Default(FunctionId, usize, Span),
 }
 
-enum Waiting {
-    Part(Part),
-    /// The places of expressions that stand in a row.
-    Row(std::ops::Range<usize>),
-}
-
 impl<'all> Checker<'all, '_> {
-    /// An expression and its parts in the order in which they are evaluated.
-    /// It is that of the text, apart from arguments with a name.
+    /// Checks an expression with all its parts, in the order in which they are
+    /// evaluated. It is that of the text, apart from arguments with a name.
+    /// Gives the place that the first of them has among the checked ones.
     // QUIRK(arguments-run-in-the-order-of-the-parameters): seen in UZDoom 5.0.4.
-    pub(super) fn order(&self, root: parsed::Root) -> Vec<Part> {
-        // Found from the end, where each call comes before its arguments. A
-        // list and not the stack of the host holds what is left.
-        let mut parts = Vec::new();
+    pub(super) fn expressions(&mut self, root: parsed::Root) -> ExpressionId {
+        let first = ExpressionId(self.checked.expressions.len());
+        let body = self.body;
+        self.found.clear();
+        self.found.resize(root.parts().count(), Found::Neither);
+        self.first = root.first;
+        let calls = self.calls_with_names(root);
+        // A list and not the stack of the host holds what is left.
         let mut waiting = vec![Waiting::Row(root.first.0..root.id.0 + 1)];
         while let Some(next) = waiting.pop() {
             let row = match next {
-                Waiting::Row(row) => row,
-                Waiting::Part(part) => {
-                    parts.push(part);
+                Waiting::Row(row) if !row.is_empty() => row,
+                Waiting::Row(_) => continue,
+                Waiting::Default(function, index, span) => {
+                    let value = self.default(function, index, span);
+                    self.left_out.push(value);
                     continue;
                 }
             };
-            for id in row.clone().rev().map(parsed::ExpressionId) {
-                parts.push(Part::Expression(id));
-                if let Some((first, arguments)) = self.arranged(id) {
-                    waiting.push(Waiting::Row(row.start..first.0));
-                    waiting.extend(arguments);
-                    break;
-                }
+            let id = parsed::ExpressionId(row.start);
+            let expression = body.tree.expressions.get(id.0);
+            let found = match expression.zip(body.meanings.get(id.0)) {
+                Some((expression, meaning)) => self.expression(expression, *meaning),
+                None => Found::Neither,
+            };
+            if let Some(place) = self.found.get_mut(id.0 - root.first.0) {
+                *place = found;
+            }
+            let arranged = calls.get(&id.0).and_then(|it| self.arranged(*it, found));
+            if let (Some(arguments), Some(call)) = (arranged, calls.get(&id.0)) {
+                waiting.push(Waiting::Row(call.0..row.end));
+                waiting.extend(arguments);
+            } else {
+                waiting.push(Waiting::Row(id.0 + 1..row.end));
             }
         }
-        parts.reverse();
-        parts
+        first
     }
 
-    /// The arguments of a call in the order of the parameters, and where they
-    /// start in the text. Only for a call that names some.
-    fn arranged(
-        &self,
-        id: parsed::ExpressionId,
-    ) -> Option<(parsed::ExpressionId, impl Iterator<Item = Waiting>)> {
+    /// The calls that name some of their arguments, each at the place of what it
+    /// calls, which comes right before its arguments.
+    fn calls_with_names(&self, root: parsed::Root) -> BTreeMap<usize, parsed::ExpressionId> {
+        let calls = root.parts().filter_map(|id| {
+            let call = self.body.tree.expressions.get(id.0)?;
+            let parsed::ExpressionKind::Call(called, arguments) = &call.kind else {
+                return None;
+            };
+            let has_names = arguments.iter().any(|it| it.name.is_some());
+            has_names.then_some((called.0, id))
+        });
+        calls.collect()
+    }
+
+    /// The arguments of a call in the order of the parameters, the last first.
+    fn arranged(&self, id: parsed::ExpressionId, called: Found) -> Option<Vec<Waiting>> {
         let call = self.body.tree.expressions.get(id.0)?;
-        let parsed::ExpressionKind::Call(called, arguments) = &call.kind else {
-            return None;
-        };
-        if arguments.iter().all(|it| it.name.is_none()) {
-            return None;
-        }
-        let Some(&Meaning::Function(function)) = self.body.meanings.get(called.0) else {
+        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(function)) =
+            (&call.kind, called)
+        else {
             return None;
         };
         let assigned = self.program.functions.get(function.index())?;
@@ -106,11 +96,11 @@ impl<'all> Checker<'all, '_> {
         let mut assigned = assign(assigned, arguments, call.span).ok()?;
         assigned.truncate(given(&assigned));
         let parts = assigned.into_iter().enumerate();
-        let parts = parts.map(move |(index, argument)| match argument {
+        let parts = parts.map(|(index, argument)| match argument {
             Some(it) => Waiting::Row(it.value.first.0..it.value.id.0 + 1),
-            None => Waiting::Part(Part::Default(function, index, call.span)),
+            None => Waiting::Default(function, index, call.span),
         });
-        Some((arguments.first()?.value.first, parts))
+        Some(parts.rev().collect())
     }
 
     /// Finds the values for the parameters of a function. Without them there
@@ -145,6 +135,10 @@ impl<'all> Checker<'all, '_> {
             })
             .collect();
         let mut values = values.into_iter().collect::<Option<Vec<_>>>()?;
+        let missing = assigned.iter().filter(|it| it.is_none()).count();
+        if !self.may_add(missing, span) {
+            return None;
+        }
         for (value, needed) in values.iter().zip(&function.signature.parameters) {
             self.convert(*value, *needed);
         }
@@ -152,6 +146,18 @@ impl<'all> Checker<'all, '_> {
             values.push(self.default(id, index, span)?);
         }
         Some(values)
+    }
+
+    /// Counts default values, and tells whether a call may add them.
+    fn may_add(&mut self, count: usize, span: Span) -> bool {
+        let before = *self.added;
+        *self.added += count;
+        if before <= MAX_ADDED && *self.added > MAX_ADDED {
+            let message =
+                format!("calls leave out more than {MAX_ADDED} arguments in all scripts together");
+            self.errors.report(span, message);
+        }
+        count == 0 || *self.added <= MAX_ADDED
     }
 
     /// Adds the default value of a parameter.

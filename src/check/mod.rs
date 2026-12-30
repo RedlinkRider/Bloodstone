@@ -14,7 +14,6 @@ use crate::parse::tree as parsed;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
-use arguments::{MAX_ADDED, Part, too_many_added};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
@@ -27,21 +26,16 @@ use tree::{
 /// if the host implements the function. It may be used only if no error was
 /// reported.
 pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Body>> {
-    if let Some(span) = too_many_added(program) {
-        let message =
-            format!("calls leave out more than {MAX_ADDED} arguments in all scripts together");
-        errors.report(span, message);
-        return Vec::new();
-    }
-    let constants = constants(program, errors);
-    let defaults = defaults(program, &constants, errors);
+    let mut added = 0;
+    let constants = constants(program, &mut added, errors);
+    let defaults = defaults(program, &constants, &mut added, errors);
     let functions = program.functions.iter();
     functions
         .map(|function| {
             let body = function.body.as_ref()?;
             let checker = Checker {
                 defaults: &defaults,
-                ..Checker::new(program, &constants, body, errors)
+                ..Checker::new(program, &constants, body, &mut added, errors)
             };
             Some(checker.body(&function.signature))
         })
@@ -54,6 +48,8 @@ enum Found {
     Value(ExpressionId),
     /// A call of a `void` function.
     Nothing(ExpressionId),
+    /// The function that a call names.
+    Function(FunctionId),
     /// A name that is only part of a call, or something reported already.
     Neither,
 }
@@ -89,6 +85,8 @@ struct Checker<'all, 'text> {
     /// The open loops and `switch` statements, the innermost last.
     open: Vec<Open>,
     checked: Body,
+    /// How many default values the calls of all scripts have added.
+    added: &'all mut usize,
     errors: &'all mut Errors,
 }
 
@@ -97,6 +95,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         program: &'all Resolved<'text>,
         constants: &'all [Option<Constant>],
         body: &'all resolve::Body<'text>,
+        added: &'all mut usize,
         errors: &'all mut Errors,
     ) -> Self {
         Self {
@@ -112,6 +111,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             left_out: Vec::new(),
             open: Vec::new(),
             checked: Body::default(),
+            added,
             errors,
         }
     }
@@ -419,7 +419,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let first = self.expressions(root);
         match self.found(root.id) {
             Found::Value(id) | Found::Nothing(id) => Some(Root { id, first }),
-            Found::Neither => None,
+            Found::Function(..) | Found::Neither => None,
         }
     }
 
@@ -593,36 +593,6 @@ impl<'all, 'text> Checker<'all, 'text> {
         Some(root)
     }
 
-    /// Checks an expression with all its parts. Gives the place that the first
-    /// of them has among the checked ones.
-    fn expressions(&mut self, root: parsed::Root) -> ExpressionId {
-        let first = ExpressionId(self.checked.expressions.len());
-        let body = self.body;
-        self.found.clear();
-        self.found.resize(root.parts().count(), Found::Neither);
-        self.first = root.first;
-        for part in self.order(root) {
-            let id = match part {
-                Part::Expression(id) => id,
-                Part::Default(function, index, span) => {
-                    let value = self.default(function, index, span);
-                    self.left_out.push(value);
-                    continue;
-                }
-            };
-            let expression = body.tree.expressions.get(id.0);
-            let found = match expression.zip(body.meanings.get(id.0)) {
-                Some((expression, meaning)) => self.expression(expression, *meaning),
-                None => Found::Neither,
-            };
-            let place = id.0 - root.first.0;
-            if let Some(place) = self.found.get_mut(place) {
-                *place = found;
-            }
-        }
-        first
-    }
-
     fn expression(&mut self, expression: &parsed::Expression<'_>, meaning: Meaning) -> Found {
         let span = expression.span;
         match (&expression.kind, meaning) {
@@ -639,6 +609,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
                 _ => Found::Neither,
             },
+            (_, Meaning::Function(id)) => Found::Function(id),
             (_, Meaning::Constant(constant)) => self.named_constant(constant, span),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Member) => {
                 self.member(object, name, span)
@@ -650,9 +621,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }
             (parsed::ExpressionKind::Call(called, arguments), _) => {
-                match self.body.meanings.get(called.0) {
-                    Some(&Meaning::Function(function)) => self.call(function, arguments, span),
-                    Some(&Meaning::Cast(needed)) => self.cast(needed, arguments, span),
+                match (self.body.meanings.get(called.0), self.found(*called)) {
+                    (_, Found::Function(function)) => self.call(function, arguments, span),
+                    (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
                     _ => Found::Neither,
                 }
             }
@@ -1092,7 +1063,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(self.span(id), message);
                 None
             }
-            Found::Neither => None,
+            Found::Function(..) | Found::Neither => None,
         }
     }
 

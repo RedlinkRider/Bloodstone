@@ -20,7 +20,11 @@ enum Progress {
 /// A constant may be made of others that come later. Those that wait stand in a
 /// list and not on the stack of the host, so that a script can have a long row
 /// of them.
-pub(super) fn constants(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Constant>> {
+pub(super) fn constants(
+    program: &Resolved<'_>,
+    added: &mut usize,
+    errors: &mut Errors,
+) -> Vec<Option<Constant>> {
     let count = program.constants.len();
     let mut values = vec![None; count];
     let mut progress = vec![Progress::New; count];
@@ -55,7 +59,7 @@ pub(super) fn constants(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Opti
                     *state = Progress::Done;
                     waiting.pop();
                     let value = body.and_then(|body| {
-                        Checker::new(program, &values, body, errors).named(constant)
+                        Checker::new(program, &values, body, added, errors).named(constant)
                     });
                     if let Some(place) = values.get_mut(id.0) {
                         *place = value;
@@ -88,6 +92,7 @@ fn named_in(
 pub(super) fn defaults(
     program: &Resolved<'_>,
     constants: &[Option<Constant>],
+    added: &mut usize,
     errors: &mut Errors,
 ) -> Vec<Vec<Option<Constant>>> {
     let functions = program.functions.iter().map(|function| {
@@ -98,7 +103,7 @@ pub(super) fn defaults(
         let first = parameters.len().saturating_sub(function.defaults.len());
         let needed = parameters.iter().skip(first);
         let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
-            let mut checker = Checker::new(program, constants, body, errors);
+            let mut checker = Checker::new(program, constants, body, added, errors);
             let (constant, found) = checker.known(*value)?;
             if let Some(found) = found.filter(|it| !checker.fits(*it, *needed)) {
                 checker.mismatch(checker.span(value.id), found, *needed);
