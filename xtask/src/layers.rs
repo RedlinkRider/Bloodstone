@@ -5,10 +5,14 @@ use std::fs;
 use std::path::Path;
 
 /// Modules that every stage may use. They use no stage themselves.
-const SHARED: &[&str] = &["bytecode", "error", "names", "source", "types"];
+const SHARED: &[&str] = &["bytecode", "error", "escape", "names", "source", "types"];
 
 /// The stages in their order. Each may use those before it.
 const STAGES: &[&str] = &["parse", "resolve", "check", "compile", "vm"];
+
+/// Modules that no stage and no shared module may use, each with the only ones
+/// that it may use itself.
+const APART: &[(&str, &[&str])] = &[("excerpt", &["escape"])];
 
 /// Files that join the stages, and so may use anything.
 const JOINING: &[&str] = &["lib", "load", "main"];
@@ -48,7 +52,7 @@ fn check_file(file: &Path, text: &str) -> Vec<String> {
     }
     let Some(allowed) = usable_by(module) else {
         return vec![format!(
-            "{shown}: `{module}` is neither a stage nor shared; add it to xtask/src/layers.rs"
+            "{shown}: `{module}` is in no list; add it to xtask/src/layers.rs"
         )];
     };
     let words = words(text);
@@ -85,6 +89,9 @@ fn module_path(file: &Path) -> Vec<String> {
 
 /// The modules that `module` may use, or nothing if it is in no list.
 fn usable_by(module: &str) -> Option<Vec<&'static str>> {
+    if let Some((own, others)) = APART.iter().find(|(name, _)| *name == module) {
+        return Some([&[*own], *others].concat());
+    }
     let mut usable = SHARED.to_vec();
     if !SHARED.contains(&module) {
         let own = STAGES.iter().position(|stage| *stage == module)?;

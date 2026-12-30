@@ -22,6 +22,8 @@ mod bytecode;
 mod check;
 mod compile;
 mod error;
+mod escape;
+mod excerpt;
 mod load;
 mod names;
 mod parse;
@@ -31,6 +33,7 @@ mod types;
 mod vm;
 
 pub use error::{LoadError, ScriptError};
+pub use excerpt::Excerpt;
 pub use load::Package;
 pub use vm::{
     Arguments, Call, CallError, CallErrorKind, CallPlace, FindError, FindErrorKind, FunctionHandle,

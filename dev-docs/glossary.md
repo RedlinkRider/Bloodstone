@@ -22,6 +22,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 
 * **Bytecode.** The instructions a function is compiled into.
 * **Command-line tool.** The program `bloodstone` for the terminal, a thin layer over the library.
+* **Excerpt.** The line of a text in which something is wrong, drawn with a mark under the faulty part.
 * **Garbage collector.** The part that frees objects nothing refers to any more.
 * **Host.** The program that uses Bloodstone and provides the native functions: a game, a tool or a test. Do not call it the caller. In the API guidelines, a caller is whoever uses a public item.
 * **Package.** The script of one mod or of the game itself, with a name for its errors. Packages load in a fixed order.

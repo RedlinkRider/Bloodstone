@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use std::ops::Range;
 
+use crate::escape::escaped;
 use crate::source::{Sources, Span};
 
 /// How many errors are kept. A damaged script can have one for each character.
@@ -164,22 +165,6 @@ pub(crate) fn shortened(text: &str) -> String {
 /// A file and line, unable to send control codes to a terminal.
 pub(crate) fn shown_place(file: &str, line: usize) -> String {
     format!("{}:{line}", escaped(file.chars()))
-}
-
-/// Replaces control characters, and the invisible ones that change the
-/// direction of text, by their code.
-pub(crate) fn escaped(characters: impl Iterator<Item = char>) -> String {
-    let mut result = String::new();
-    for character in characters {
-        match character {
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
-                result.extend(character.escape_unicode());
-            }
-            _ if character.is_control() => result.extend(character.escape_default()),
-            _ => result.push(character),
-        }
-    }
-    result
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 
 use std::thread;
 
-use bloodstone::{Package, Program};
+use bloodstone::{Excerpt, Package, Program};
 
 use crate::scripts::scripts_in;
 
@@ -19,6 +19,11 @@ fn survive(text: &str) {
         let before = &text.as_bytes()[..error.range().start];
         let line = 1 + before.iter().filter(|&&byte| byte == b'\n').count();
         assert_eq!(line, error.line(), "{error}");
+
+        let excerpt = Excerpt::new(error.file(), text, error.range(), error.message());
+        let shown = excerpt.to_string();
+        let place = format!("damaged.zs:{line}:");
+        assert!(shown.lines().count() == 5 && shown.contains(&place));
     }
 }
 

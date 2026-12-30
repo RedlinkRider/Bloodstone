@@ -40,6 +40,7 @@ The stages are modules of one crate, kept apart as strictly as if they were crat
 * Each stage has its own folder, and everything in it is private unless a later stage or a host needs it.
 * A stage may use the results of an earlier one, never anything of a later one. The compiler does not enforce this between modules, so `cargo xtask check` does. A new module has to be added to the lists in `xtask/src/layers.rs`.
 * What several stages share, such as source positions and errors, gets a module of its own that depends on no stage.
+* Drawing errors for people is kept apart from the language. `src/excerpt.rs` takes any text, a range and a message and knows nothing about ZScript. No stage uses it: they only report what is wrong and where.
 * `src/lib.rs` decides what hosts see. Stages are not public merely because they exist.
 
 ### The parser

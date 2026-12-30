@@ -7,7 +7,8 @@ use super::convert::{Arguments, Returned};
 use super::natives::{Call, LinkError, Natives, Run};
 use super::program::{FunctionHandle, Loaded, Program};
 use super::run::{Failure, Linked, MAX_TRACED, Machine, Stop};
-use crate::error::{escaped, shown_place};
+use crate::error::shown_place;
+use crate::escape::escaped;
 
 /// The scripts of one running game. `H` is the host's own data, which its
 /// [native functions](Natives) use.

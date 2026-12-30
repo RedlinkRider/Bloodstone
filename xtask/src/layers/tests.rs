@@ -1,4 +1,4 @@
-use super::{JOINING, SHARED, STAGES, check, check_file};
+use super::{APART, JOINING, SHARED, STAGES, check, check_file};
 use std::path::Path;
 
 /// The lines on which `text`, as the content of `file`, is refused.
@@ -44,6 +44,19 @@ fn shared_modules_use_no_stage() {
 }
 
 #[test]
+fn a_module_apart_uses_almost_nothing_and_is_used_by_none() {
+    let excerpt = |text| refused("src/excerpt.rs", text);
+    assert!(excerpt("use crate::escape::escaped;").is_empty());
+    assert_eq!(excerpt("use crate::error::ScriptError;"), ["1"]);
+    assert_eq!(excerpt("use crate::parse::parse;"), ["1"]);
+
+    let user = "use crate::excerpt::Excerpt;";
+    for file in ["src/error.rs", "src/parse/mod.rs", "src/vm/mod.rs"] {
+        assert_eq!(refused(file, user), ["1"], "{file}");
+    }
+}
+
+#[test]
 fn going_up_within_a_module_is_fine() {
     let text = "use super::reader::{Parsed, Reader};\npub(super) fn f() {}\n";
     assert!(refused("src/parse/tree.rs", text).is_empty());
@@ -60,7 +73,7 @@ fn comments_are_skipped_and_files_that_join_the_stages_are_free() {
 fn a_module_in_no_list_is_reported() {
     let problems = check_file(Path::new("src/unlisted/part.rs"), "");
     assert!(
-        problems[0].contains("`unlisted` is neither"),
+        problems[0].contains("`unlisted` is in no list"),
         "{problems:?}"
     );
 }
@@ -68,7 +81,8 @@ fn a_module_in_no_list_is_reported() {
 #[test]
 fn every_listed_module_exists_and_the_library_passes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    for module in [SHARED, STAGES, JOINING].concat() {
+    let apart: Vec<_> = APART.iter().map(|(name, _)| *name).collect();
+    for module in [SHARED, STAGES, JOINING, &apart].concat() {
         let file = root.join("src").join(module);
         assert!(file.is_dir() || file.with_extension("rs").is_file());
     }
