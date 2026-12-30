@@ -74,6 +74,31 @@ fn arguments_arrive_in_order_and_results_come_back() {
     assert_eq!(game.seen, [-5, 7, 100, -12, 1, 2, 3, 4, 5, 6, 7, 100]);
 }
 
+#[test]
+fn a_bool_is_a_bool_for_the_host() {
+    let program = load(&[(
+        "test.zs",
+        "class T { native static bool Not(bool a); \
+         static bool Both(bool a, bool b) { return a && Not(!b); } \
+         static int Truth(bool a) { return a + 1; } }",
+    )])
+    .unwrap();
+    let both = program.function::<(bool, bool), bool>("T", "Both").unwrap();
+    let truth = program.function::<(bool,), i32>("T", "Truth").unwrap();
+    assert!(program.function::<(i32,), i32>("T", "Truth").is_err());
+    assert!(program.function::<(bool, bool), i32>("T", "Both").is_err());
+    let mut natives = Natives::new();
+    natives.add("T", "Not", |_: &mut Call<Game>, a: bool| Ok(!a));
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let mut game = Game::default();
+
+    for (a, b) in [(false, false), (false, true), (true, false), (true, true)] {
+        let result = session.call(&both, (a, b), &mut game);
+        assert_eq!(result, Ok(a && b), "{a} {b}");
+    }
+    assert_eq!(session.call(&truth, (true,), &mut game), Ok(2));
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "the most that a native function can have"

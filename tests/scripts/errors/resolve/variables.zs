@@ -12,5 +12,7 @@ class Variables
 	static void SetFunction() { F = 1; } // ERROR: `F` is a function, not a value
 	static void SetClass() { Other = 1; } // ERROR: `Other` is a class, not a value
 	static void HidesClass() { int other; Other.F(); } // ERROR: a member other than a function of a class is not supported yet
+	static void OnlyInside(int a) { if (a) int x = 1; x = 2; } // ERROR: unknown name `x`
+	static void OnlyInElse(int a) { if (a) ; else { int x; } a = x; } // ERROR: unknown name `x`
 	static void Fine(int x) { int x = x; { int x; } { int x = x; } x; }
 }

@@ -1,11 +1,15 @@
 //! The fourth stage: from checked functions to bytecode.
 
+mod expression;
+mod label;
+
 use crate::bytecode::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Body, Expression, ExpressionId, ExpressionKind, Root, Statement};
+use crate::check::tree::{Block, Body, Root, Statement};
 use crate::error::Errors;
-use crate::parse::tree::BinaryOperator;
 use crate::resolve::Resolved;
 use crate::source::Span;
+use expression::Use;
+use label::{Label, Labels};
 
 /// Compiles all functions. `bodies` has one entry for each, as the check stage
 /// gives them. The result may be used only if no error was reported.
@@ -41,6 +45,8 @@ pub(crate) fn compile(
 
 struct TooManyRegisters;
 
+type Compiled<T> = Result<T, TooManyRegisters>;
+
 /// Compiles one function.
 ///
 /// Expressions come in the order in which they are evaluated, parts before the
@@ -54,12 +60,12 @@ struct Compiler<'all> {
     /// Tells which functions the host implements.
     bodies: &'all [Option<Body>],
     body: &'all Body,
-    /// Where each variable so far is.
+    /// Where each variable is. Those in code that never runs have no place.
     locals: Vec<Register>,
     /// How many registers the variables of the open blocks take.
     fixed: usize,
-    /// Which expressions are arguments, and so need a register in line.
-    is_argument: Vec<bool>,
+    /// What to do with each expression.
+    uses: Vec<Use>,
     /// Where the value of each expression is, once it is compiled.
     places: Vec<Register>,
     /// The first register that is free.
@@ -67,23 +73,12 @@ struct Compiler<'all> {
     /// Variables that are arguments of a call, and the registers in line that
     /// they are copied to before it.
     waiting: Vec<(Register, Register, Span)>,
-    /// The expression whose value nothing uses.
-    unused: Option<ExpressionId>,
+    labels: Labels,
     code: Code,
 }
 
 impl<'all> Compiler<'all> {
     fn new(bodies: &'all [Option<Body>], body: &'all Body, parameters: usize) -> Self {
-        let mut is_argument = vec![false; body.expressions.len()];
-        for expression in &body.expressions {
-            if let ExpressionKind::Call(_, arguments) = &expression.kind {
-                for argument in arguments {
-                    if let Some(place) = is_argument.get_mut(argument.0) {
-                        *place = true;
-                    }
-                }
-            }
-        }
         let code = Code {
             registers: parameters,
             ..Code::default()
@@ -93,57 +88,64 @@ impl<'all> Compiler<'all> {
             body,
             locals: (0..=u8::MAX).map(Register).take(parameters).collect(),
             fixed: parameters,
-            is_argument,
+            uses: vec![Use::Value; body.expressions.len()],
             places: vec![Register(0); body.expressions.len()],
             free: parameters,
             waiting: Vec::new(),
-            unused: None,
+            labels: Labels::default(),
             code,
         }
     }
 
-    fn body(mut self) -> Result<Code, TooManyRegisters> {
+    fn body(mut self) -> Compiled<Code> {
         if self.fixed > MAX_REGISTERS {
             return Err(TooManyRegisters);
         }
         let block = &self.body.block;
-        self.statements(&block.statements)?;
+        self.block(block)?;
         if !block.returns() {
             self.add(Instruction::Return, block.end);
         }
+        self.labels.fill_in(&mut self.code.instructions);
         Ok(self.code)
     }
 
-    fn statements(&mut self, statements: &[Statement]) -> Result<(), TooManyRegisters> {
-        for statement in statements {
-            match *statement {
-                Statement::Block(ref block) => {
-                    let fixed = self.fixed;
-                    self.statements(&block.statements)?;
-                    self.fixed = fixed;
-                }
-                // The resolve stage has refused it.
-                Statement::If { .. } => {}
-                Statement::Local(span, _, value) => self.local(span, value)?,
-                Statement::Evaluate(value) => {
-                    self.unused = Some(value.id);
-                    self.root(value)?;
-                }
-                Statement::Return(span, None) => self.add(Instruction::Return, span),
-                Statement::Return(span, Some(value)) => {
-                    let from = self.root(value)?;
-                    self.add(Instruction::ReturnValue { from }, span);
-                }
-            }
+    fn block(&mut self, block: &Block) -> Compiled<()> {
+        let fixed = self.fixed;
+        for statement in &block.statements {
+            self.statement(statement)?;
             self.free = self.fixed;
+        }
+        (self.fixed, self.free) = (fixed, fixed);
+        Ok(())
+    }
+
+    fn statement(&mut self, statement: &Statement) -> Compiled<()> {
+        match *statement {
+            Statement::Block(ref block) => self.block(block)?,
+            Statement::Local(span, index, value) => self.local(span, index, value)?,
+            Statement::If {
+                ref arms,
+                ref otherwise,
+            } => self.arms(arms, otherwise.as_ref())?,
+            Statement::Evaluate(value) => {
+                self.root(value, Use::Nothing)?;
+            }
+            Statement::Return(span, None) => self.add(Instruction::Return, span),
+            Statement::Return(span, Some(value)) => {
+                let from = self.root(value, Use::Value)?;
+                self.add(Instruction::ReturnValue { from }, span);
+            }
         }
         Ok(())
     }
 
     /// Compiles a new variable. Its value is usually made in its register.
-    fn local(&mut self, span: Span, value: Option<Root>) -> Result<(), TooManyRegisters> {
+    fn local(&mut self, span: Span, index: usize, value: Option<Root>) -> Compiled<()> {
         let to = register(self.fixed)?;
-        let from = value.map(|value| self.root(value)).transpose()?;
+        let from = value
+            .map(|value| self.root(value, Use::Value))
+            .transpose()?;
         self.free = self.fixed;
         self.take()?;
         match from {
@@ -151,112 +153,45 @@ impl<'all> Compiler<'all> {
             Some(from) if from != to => self.add(Instruction::Move { to, from }, span),
             Some(_) => {}
         }
-        self.locals.push(to);
+        if self.locals.len() <= index {
+            self.locals.resize(index + 1, Register(0));
+        }
+        if let Some(place) = self.locals.get_mut(index) {
+            *place = to;
+        }
         self.fixed += 1;
         Ok(())
     }
 
-    /// Compiles an expression with all its parts and returns where its value
-    /// will be.
-    fn root(&mut self, root: Root) -> Result<Register, TooManyRegisters> {
-        let body = self.body;
-        let parts = (root.first.0..=root.id.0).map(ExpressionId);
-        for (id, expression) in parts.zip(body.expressions.iter().skip(root.first.0)) {
-            let mut place = self.expression(id, expression)?;
-            // An argument has to be in line, but a variable is read only when
-            // all arguments are evaluated.
-            if self.is_argument.get(id.0) == Some(&true) && self.is_local(place) {
-                let from = place;
-                place = self.take()?;
-                self.waiting.push((place, from, expression.span));
+    fn arms(&mut self, arms: &[(Root, Block)], otherwise: Option<&Block>) -> Compiled<()> {
+        let end = self.labels.create();
+        for (index, (condition, then)) in arms.iter().enumerate() {
+            let next = self.labels.create();
+            let otherwise_next = Use::Jump {
+                when: false,
+                to: next,
+            };
+            self.root(*condition, otherwise_next)?;
+            self.block(then)?;
+            let is_last = index + 1 == arms.len() && otherwise.is_none();
+            if !is_last && !then.returns() {
+                self.jump(end, then.end);
             }
-            if let Some(entry) = self.places.get_mut(id.0) {
-                *entry = place;
-            }
+            self.bind(next);
         }
-        Ok(self.place(root.id))
-    }
-
-    /// Compiles the next expression and returns where its value will be.
-    fn expression(
-        &mut self,
-        id: ExpressionId,
-        expression: &Expression,
-    ) -> Result<Register, TooManyRegisters> {
-        let (to, instruction) = match expression.kind {
-            ExpressionKind::Integer(value) => {
-                let to = self.take()?;
-                (to, Instruction::LoadInt { to, value })
-            }
-            ExpressionKind::Local(index) => return Ok(self.variable(index)),
-            ExpressionKind::Assign(index, value) => {
-                let (to, from) = (self.variable(index), self.place(value));
-                if self.unused != Some(id) || !self.redirect(from, to) {
-                    self.add(Instruction::Move { to, from }, expression.span);
-                }
-                return Ok(from);
-            }
-            ExpressionKind::Binary(operator, left, right) => {
-                let (left, right) = (self.place(left), self.place(right));
-                self.release(right);
-                self.release(left);
-                let to = self.take()?;
-                let instruction = match operator {
-                    BinaryOperator::Add => Instruction::AddInt { to, left, right },
-                    // Comparisons have been refused already.
-                    _ => Instruction::SubInt { to, left, right },
-                };
-                (to, instruction)
-            }
-            // The resolve stage has refused them.
-            ExpressionKind::Truth(_)
-            | ExpressionKind::Unary(..)
-            | ExpressionKind::Logical(..)
-            | ExpressionKind::Conditional(..) => return Ok(Register(0)),
-            ExpressionKind::Call(function, ref arguments) => {
-                if let Some(first) = arguments.first() {
-                    self.release(self.place(*first));
-                }
-                let first = self.take()?;
-                while let Some((to, from, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
-                    self.add(Instruction::Move { to, from }, span);
-                }
-                let instruction = match self.bodies.get(function.index()) {
-                    Some(None) => Instruction::CallNative { function, first },
-                    _ => Instruction::Call { function, first },
-                };
-                (first, instruction)
-            }
-        };
-        self.add(instruction, expression.span);
-        Ok(to)
-    }
-
-    fn place(&self, id: ExpressionId) -> Register {
-        self.places.get(id.0).copied().unwrap_or(Register(0))
+        if let Some(otherwise) = otherwise {
+            self.block(otherwise)?;
+        }
+        self.bind(end);
+        Ok(())
     }
 
     fn variable(&self, index: usize) -> Register {
         self.locals.get(index).copied().unwrap_or(Register(0))
     }
 
-    /// Lets the last instruction set `to` instead of `from`, if it sets that
-    /// and `from` is only a value in between.
-    fn redirect(&mut self, from: Register, to: Register) -> bool {
-        let fixed = self.fixed;
-        let last = self.code.instructions.last_mut();
-        let target = last.and_then(Instruction::result_mut);
-        match target {
-            Some(target) if *target == from && usize::from(from.0) >= fixed => {
-                *target = to;
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// Takes the first free register.
-    fn take(&mut self) -> Result<Register, TooManyRegisters> {
+    fn take(&mut self) -> Compiled<Register> {
         let taken = register(self.free)?;
         self.free += 1;
         self.code.registers = self.code.registers.max(self.free);
@@ -278,9 +213,24 @@ impl<'all> Compiler<'all> {
         self.code.instructions.push(instruction);
         self.code.spans.push(span);
     }
+
+    /// Adds a jump, whose target is filled in at the end.
+    fn jump(&mut self, to: Label, span: Span) {
+        self.add_jump(Instruction::Jump { target: 0 }, to, span);
+    }
+
+    fn add_jump(&mut self, instruction: Instruction, to: Label, span: Span) {
+        self.labels.jump_from(self.code.instructions.len(), to);
+        self.add(instruction, span);
+    }
+
+    /// Lets a label stand for the next instruction.
+    fn bind(&mut self, label: Label) {
+        self.labels.bind(label, self.code.instructions.len());
+    }
 }
 
-fn register(index: usize) -> Result<Register, TooManyRegisters> {
+fn register(index: usize) -> Compiled<Register> {
     u8::try_from(index)
         .map(Register)
         .map_err(|_| TooManyRegisters)

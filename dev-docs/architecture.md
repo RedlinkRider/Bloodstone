@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** `parse` reads classes, functions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts and the host can call each other. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** `parse` reads classes, functions, variables, conditions, sums and calls, `resolve` finds what their names refer to, `check` compares the types, `compile` produces bytecode, and `vm` runs it. Scripts and the host can call each other. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 

@@ -127,6 +127,39 @@ fn an_assignment_whose_value_is_used_keeps_it() {
 }
 
 #[test]
+fn a_condition_jumps_around_what_it_rules_out() {
+    let expected = [
+        "jump.int 4 if r1 <= r0",
+        "load.int r2 = 1",
+        "add.int r0 = r0 + r2",
+        "jump 6",
+        "jump 6 if !r1",
+        "load.int r0 = 2",
+        "return r0",
+    ];
+    let body = "if (a < b) a = a + 1; else if (b) a = 2; return a;";
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
+fn the_parts_of_a_condition_jump_at_once() {
+    let expected = [
+        "jump 5 if !r0",
+        "jump.int 5 if r1 == r0",
+        "jump.int 5 if r1 < r0",
+        "load.int r2 = 1",
+        "return r2",
+        "jump 8 if !r0",
+        "move r2 = r1",
+        "jump 9",
+        "load.int r2 = 3",
+        "return r2",
+    ];
+    let body = "if (a && !(b == a || a > b)) return 1; return a ? b : 3;";
+    assert_eq!(instructions(body), expected);
+}
+
+#[test]
 fn a_function_has_at_most_256_registers() {
     let nested = |levels| {
         let (open, close) = ("1 + (".repeat(levels), ")".repeat(levels));

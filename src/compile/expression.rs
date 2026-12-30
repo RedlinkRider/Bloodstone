@@ -1,0 +1,383 @@
+//! Expressions, whose code depends on what their value is used for.
+
+use super::label::Label;
+use super::{Compiled, Compiler};
+use crate::bytecode::{Instruction, Register};
+use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Root};
+use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
+use crate::source::Span;
+use crate::types::{FunctionId, Type};
+
+/// What the surroundings of an expression do with its value.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Use {
+    Value,
+    /// An argument, which has to stand in line with the others.
+    Argument,
+    Nothing,
+    /// It is only asked whether it is true. If that is `when`, the code goes on
+    /// at the label, otherwise behind the expression.
+    Jump {
+        when: bool,
+        to: Label,
+    },
+    /// The value of a `?:` whose condition holds. The other value starts at
+    /// the first label and ends at the second.
+    Chosen {
+        otherwise: Label,
+        end: Label,
+    },
+}
+
+impl Compiler<'_> {
+    /// Compiles an expression with all its parts and returns where its value
+    /// will be.
+    pub(super) fn root(&mut self, root: Root, purpose: Use) -> Compiled<Register> {
+        let body = self.body;
+        let parts = root.first.0..=root.id.0;
+        let expressions = body.expressions.get(parts.clone()).unwrap_or_default();
+        self.set_use(root.id, purpose);
+        // From the end, where each expression comes before its parts.
+        let mut owned = Vec::new();
+        for id in parts.clone().rev() {
+            if let Some(expression) = body.expressions.get(id) {
+                owned.extend(self.give_uses(ExpressionId(id), &expression.kind));
+            }
+        }
+        for (id, expression) in parts.zip(expressions) {
+            let id = ExpressionId(id);
+            let labels = owned.pop_if(|(owner, ..)| *owner == id);
+            let labels = labels.map(|(_, first, end)| (first, end));
+            let place = self.expression(id, expression, labels)?;
+            if let Some(entry) = self.places.get_mut(id.0) {
+                *entry = place;
+            }
+        }
+        Ok(self.place(root.id))
+    }
+
+    /// Tells the parts of an expression what it uses them for. Gives the labels
+    /// that the expression itself has to bind, if it has any.
+    fn give_uses(
+        &mut self,
+        id: ExpressionId,
+        kind: &ExpressionKind,
+    ) -> Option<(ExpressionId, Label, Label)> {
+        let purpose = self.use_of(id);
+        match *kind {
+            ExpressionKind::Call(_, ref arguments) => {
+                for argument in arguments {
+                    self.set_use(*argument, Use::Argument);
+                }
+                None
+            }
+            ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
+                if let Use::Jump { when, to } = purpose {
+                    self.set_use(value, Use::Jump { when: !when, to });
+                }
+                None
+            }
+            ExpressionKind::Logical(operator, left, right) => {
+                let (settled, end) = (self.labels.create(), self.labels.create());
+                // What the first part has to be so that the second is skipped.
+                let settles = operator == LogicalOperator::Or;
+                let skip = Use::Jump {
+                    when: settles,
+                    to: settled,
+                };
+                let (left_use, right_use) = match purpose {
+                    Use::Jump { when, .. } if when == settles => (purpose, purpose),
+                    Use::Jump { .. } => (skip, purpose),
+                    _ => (skip, skip),
+                };
+                self.set_use(left, left_use);
+                self.set_use(right, right_use);
+                Some((id, settled, end))
+            }
+            ExpressionKind::Conditional(condition, then, _) => {
+                let (otherwise, end) = (self.labels.create(), self.labels.create());
+                let skip = Use::Jump {
+                    when: false,
+                    to: otherwise,
+                };
+                self.set_use(condition, skip);
+                self.set_use(then, Use::Chosen { otherwise, end });
+                Some((id, otherwise, end))
+            }
+            _ => None,
+        }
+    }
+
+    /// Compiles the next expression and returns where its value will be.
+    fn expression(
+        &mut self,
+        id: ExpressionId,
+        expression: &Expression,
+        labels: Option<(Label, Label)>,
+    ) -> Compiled<Register> {
+        let (span, purpose) = (expression.span, self.use_of(id));
+        let mut place = match (&expression.kind, purpose, labels) {
+            // Its parts have done the jumps already.
+            (ExpressionKind::Unary(UnaryOperator::LogicalNot, value), Use::Jump { .. }, _) => {
+                return Ok(self.place(*value));
+            }
+            (ExpressionKind::Logical(_, _, right), Use::Jump { .. }, Some((settled, _))) => {
+                self.bind(settled);
+                return Ok(self.place(*right));
+            }
+            (ExpressionKind::Logical(operator, ..), _, Some((settled, end))) => {
+                let to = self.take()?;
+                let settles = i32::from(*operator == LogicalOperator::Or);
+                let value = 1 - settles;
+                self.add(Instruction::LoadInt { to, value }, span);
+                self.jump(end, span);
+                self.bind(settled);
+                let value = settles;
+                self.add(Instruction::LoadInt { to, value }, span);
+                self.bind(end);
+                to
+            }
+            (ExpressionKind::Conditional(_, _, otherwise), _, Some((_, end))) => {
+                let to = self.on_top(self.place(*otherwise), span)?;
+                self.bind(end);
+                to
+            }
+            (&ExpressionKind::Binary(operator, left, right), Use::Jump { when, to }, _)
+                if let Some(relation) = Relation::of(operator) =>
+            {
+                let (left, right) = self.operands(left, right);
+                let relation = if when { relation } else { relation.opposite() };
+                self.add_jump(relation.jump(left, right), to, span);
+                return Ok(left);
+            }
+            _ => self.value(id, expression)?,
+        };
+        if let Use::Jump { when, to } = purpose {
+            self.release(place);
+            let (value, target) = (place, 0);
+            let instruction = if when {
+                Instruction::JumpIfNotZero { value, target }
+            } else {
+                Instruction::JumpIfZero { value, target }
+            };
+            self.add_jump(instruction, to, span);
+            return Ok(place);
+        }
+        if expression.converted == Some(Type::Bool) {
+            self.release(place);
+            let to = self.take()?;
+            self.add(Instruction::IsNotZero { to, from: place }, span);
+            place = to;
+        }
+        match purpose {
+            // An argument has to be in line, but a variable is read only when
+            // all arguments are evaluated.
+            Use::Argument if self.is_local(place) => {
+                let from = place;
+                place = self.take()?;
+                self.waiting.push((place, from, span));
+            }
+            Use::Chosen { otherwise, end } => {
+                place = self.on_top(place, span)?;
+                self.jump(end, span);
+                self.bind(otherwise);
+                // The other value goes to the same register.
+                self.release(place);
+            }
+            _ => {}
+        }
+        Ok(place)
+    }
+
+    /// Compiles an expression that jumps nowhere.
+    fn value(&mut self, id: ExpressionId, expression: &Expression) -> Compiled<Register> {
+        let span = expression.span;
+        let (to, instruction) = match expression.kind {
+            ExpressionKind::Truth(value) => {
+                let (to, value) = (self.take()?, value.into());
+                (to, Instruction::LoadInt { to, value })
+            }
+            ExpressionKind::Integer(value) => {
+                let to = self.take()?;
+                (to, Instruction::LoadInt { to, value })
+            }
+            ExpressionKind::Local(index) => return Ok(self.variable(index)),
+            ExpressionKind::Assign(index, value) => {
+                let (to, from) = (self.variable(index), self.place(value));
+                if !matches!(self.use_of(id), Use::Nothing) || !self.redirect(from, to) {
+                    self.add(Instruction::Move { to, from }, span);
+                }
+                return Ok(from);
+            }
+            ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
+                let from = self.place(value);
+                self.release(from);
+                let to = self.take()?;
+                (to, Instruction::IsZero { to, from })
+            }
+            ExpressionKind::Binary(operator, left, right) => {
+                let (left, right) = self.operands(left, right);
+                let to = self.take()?;
+                (to, binary(operator, to, left, right))
+            }
+            ExpressionKind::Call(function, ref arguments) => {
+                return self.call(function, arguments, span);
+            }
+            // Both always have labels.
+            ExpressionKind::Logical(..) | ExpressionKind::Conditional(..) => return self.take(),
+        };
+        self.add(instruction, span);
+        Ok(to)
+    }
+
+    fn call(
+        &mut self,
+        function: FunctionId,
+        arguments: &[ExpressionId],
+        span: Span,
+    ) -> Compiled<Register> {
+        if let Some(first) = arguments.first() {
+            self.release(self.place(*first));
+        }
+        let first = self.take()?;
+        while let Some((to, from, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
+            self.add(Instruction::Move { to, from }, span);
+        }
+        let instruction = match self.bodies.get(function.index()) {
+            Some(None) => Instruction::CallNative { function, first },
+            _ => Instruction::Call { function, first },
+        };
+        self.add(instruction, span);
+        Ok(first)
+    }
+
+    /// The places of two parts, whose registers are free afterwards.
+    fn operands(&mut self, left: ExpressionId, right: ExpressionId) -> (Register, Register) {
+        let (left, right) = (self.place(left), self.place(right));
+        self.release(right);
+        self.release(left);
+        (left, right)
+    }
+
+    /// Brings the last value to the first register behind those still in use.
+    fn on_top(&mut self, from: Register, span: Span) -> Compiled<Register> {
+        self.release(from);
+        let to = self.take()?;
+        if from != to {
+            self.add(Instruction::Move { to, from }, span);
+        }
+        Ok(to)
+    }
+
+    /// Lets the last instruction set `to` instead of `from`, if it sets that
+    /// and `from` is only a value in between.
+    fn redirect(&mut self, from: Register, to: Register) -> bool {
+        // Behind a `?:`, the last instruction sets only one of two values.
+        if self.is_local(from) || self.labels.leads_to(self.code.instructions.len()) {
+            return false;
+        }
+        let last = self.code.instructions.last_mut();
+        match last.and_then(Instruction::result_mut) {
+            Some(result) if *result == from => {
+                *result = to;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn place(&self, id: ExpressionId) -> Register {
+        self.places.get(id.0).copied().unwrap_or(Register(0))
+    }
+
+    fn use_of(&self, id: ExpressionId) -> Use {
+        self.uses.get(id.0).copied().unwrap_or(Use::Value)
+    }
+
+    fn set_use(&mut self, id: ExpressionId, purpose: Use) {
+        if let Some(entry) = self.uses.get_mut(id.0) {
+            *entry = purpose;
+        }
+    }
+}
+
+fn binary(operator: BinaryOperator, to: Register, left: Register, right: Register) -> Instruction {
+    match operator {
+        BinaryOperator::Add => Instruction::AddInt { to, left, right },
+        BinaryOperator::Subtract => Instruction::SubInt { to, left, right },
+        BinaryOperator::Equal => Instruction::EqualInt { to, left, right },
+        BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
+        BinaryOperator::Less => Instruction::LessInt { to, left, right },
+        BinaryOperator::LessEqual => Instruction::LessEqualInt { to, left, right },
+        BinaryOperator::Greater => binary(BinaryOperator::Less, to, right, left),
+        BinaryOperator::GreaterEqual => binary(BinaryOperator::LessEqual, to, right, left),
+    }
+}
+
+/// How two numbers compare.
+#[derive(Clone, Copy)]
+enum Relation {
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
+}
+
+impl Relation {
+    const fn of(operator: BinaryOperator) -> Option<Self> {
+        Some(match operator {
+            BinaryOperator::Equal => Self::Equal,
+            BinaryOperator::NotEqual => Self::NotEqual,
+            BinaryOperator::Less => Self::Less,
+            BinaryOperator::LessEqual => Self::LessEqual,
+            BinaryOperator::Greater => Self::Greater,
+            BinaryOperator::GreaterEqual => Self::GreaterEqual,
+            BinaryOperator::Add | BinaryOperator::Subtract => return None,
+        })
+    }
+
+    /// The relation that holds exactly if this one does not.
+    const fn opposite(self) -> Self {
+        match self {
+            Self::Equal => Self::NotEqual,
+            Self::NotEqual => Self::Equal,
+            Self::Less => Self::GreaterEqual,
+            Self::LessEqual => Self::Greater,
+            Self::Greater => Self::LessEqual,
+            Self::GreaterEqual => Self::Less,
+        }
+    }
+
+    /// A jump for the case that the relation holds, without its target.
+    const fn jump(self, left: Register, right: Register) -> Instruction {
+        let target = 0;
+        let (left, right) = match self {
+            Self::Greater | Self::GreaterEqual => (right, left),
+            _ => (left, right),
+        };
+        match self {
+            Self::Equal => Instruction::JumpIfEqualInt {
+                left,
+                right,
+                target,
+            },
+            Self::NotEqual => Instruction::JumpIfNotEqualInt {
+                left,
+                right,
+                target,
+            },
+            Self::Less | Self::Greater => Instruction::JumpIfLessInt {
+                left,
+                right,
+                target,
+            },
+            Self::LessEqual | Self::GreaterEqual => Instruction::JumpIfLessEqualInt {
+                left,
+                right,
+                target,
+            },
+        }
+    }
+}

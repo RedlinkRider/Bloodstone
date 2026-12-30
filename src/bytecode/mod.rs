@@ -47,10 +47,6 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "nothing is compiled to jumps and comparisons yet")
-)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -166,6 +162,20 @@ impl Instruction {
             | Self::LessEqualInt { to, .. }
             | Self::IsZero { to, .. }
             | Self::IsNotZero { to, .. } => Some(to),
+            _ => None,
+        }
+    }
+
+    /// Where the instruction may jump to.
+    pub(crate) const fn jump_target_mut(&mut self) -> Option<&mut u32> {
+        match self {
+            Self::Jump { target }
+            | Self::JumpIfZero { target, .. }
+            | Self::JumpIfNotZero { target, .. }
+            | Self::JumpIfEqualInt { target, .. }
+            | Self::JumpIfNotEqualInt { target, .. }
+            | Self::JumpIfLessInt { target, .. }
+            | Self::JumpIfLessEqualInt { target, .. } => Some(target),
             _ => None,
         }
     }
