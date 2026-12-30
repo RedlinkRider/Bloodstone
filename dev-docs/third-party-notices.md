@@ -6,7 +6,12 @@ An entry names what was taken, the files it is in, the source with its commit, t
 
 ## zscript_parser
 
-Bloodstone's parser builds on [zscript_parser](https://github.com/UZDoom/zscript_parser) by **Jessica Russell (Gutawer)**, commit `d3b41b8f34907ef645183a6ffceee260667eabd1`. No code has been adapted yet. Each file that contains adapted code will be listed here, with the original file it comes from.
+Bloodstone's parser builds on [zscript_parser](https://github.com/UZDoom/zscript_parser) by **Jessica Russell (Gutawer)**, commit `d3b41b8f34907ef645183a6ffceee260667eabd1`. Files that contain adapted code, however much it changed:
+
+| File | Adapted from | What |
+|---|---|---|
+| [token.rs](../src/parse/token.rs) | [its tokenizer.rs](https://github.com/UZDoom/zscript_parser/blob/d3b41b8f34907ef645183a6ffceee260667eabd1/src/tokenizer.rs) | The tables of keywords and signs |
+| [tokenize.rs](../src/parse/tokenize.rs) | [its tokenizer.rs](https://github.com/UZDoom/zscript_parser/blob/d3b41b8f34907ef645183a6ffceee260667eabd1/src/tokenizer.rs) | The structure of the tokenizer and its rules for numbers |
 
 License: MIT.
 

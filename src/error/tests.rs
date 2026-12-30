@@ -1,5 +1,14 @@
-use super::{Errors, MAX_ERRORS};
+use super::{Errors, MAX_ERRORS, quoted};
 use crate::source::{Sources, Span};
+
+#[test]
+fn quoted_text_is_short_and_harmless() {
+    assert_eq!(quoted("Attack"), "`Attack`");
+    assert_eq!(quoted("\u{1b}[31m\n"), "`\\u{1b}[31m\\n`");
+    assert_eq!(quoted("a\u{202e}b"), "`a\\u{202e}b`");
+    assert_eq!(quoted(&"x".repeat(40)), format!("`{}`", "x".repeat(40)));
+    assert_eq!(quoted(&"x".repeat(41)), format!("`{}...`", "x".repeat(40)));
+}
 
 #[test]
 fn errors_are_sorted_limited_and_counted() {

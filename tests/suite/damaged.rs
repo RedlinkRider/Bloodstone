@@ -1,0 +1,53 @@
+//! Damaged and hostile scripts, which must never crash or hang Bloodstone.
+//! A crash fails the test, and a hang is noticed by whoever runs it.
+
+use bloodstone::{Package, Program};
+
+use crate::scripts::scripts_in;
+
+/// Loads a script for the sake of surviving it.
+fn survive(text: &str) {
+    let result = Program::load(&[Package::new("damaged.zs", text)]);
+    let _shown = result.map_err(|error| error.to_string());
+}
+
+#[test]
+fn scripts_cut_off_anywhere() {
+    for (_, text) in scripts_in("samples") {
+        for (end, _) in text.char_indices() {
+            survive(&text[..end]);
+        }
+    }
+}
+
+#[test]
+fn scripts_with_a_character_changed() {
+    for (_, text) in scripts_in("samples") {
+        for (index, character) in text.char_indices() {
+            for other in [
+                "", "\"", "'", "/*", "(", "}", "0", ".", "\\", "\0", "\u{e9}",
+            ] {
+                let after = &text[index + character.len_utf8()..];
+                survive(&format!("{}{other}{after}", &text[..index]));
+            }
+        }
+    }
+}
+
+#[test]
+fn long_and_deep_scripts() {
+    let repeated = |part: &str, times| part.repeat(times);
+    let function = |value: &str| format!("class A {{ static int F() {{ return {value}; }} }}");
+
+    survive(&function(&format!(
+        "{}1{}",
+        repeated("(", 10_000),
+        repeated(")", 10_000)
+    )));
+    survive(&function(&format!("1{}", repeated(" + 1", 100_000))));
+    for part in [
+        "$", "\"", "\\\"", "'", "/*", "/", "#", ".", "0x", "1.", "9", "a", "\u{e9}", "{",
+    ] {
+        survive(&repeated(part, 1_000_000));
+    }
+}

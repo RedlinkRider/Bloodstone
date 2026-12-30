@@ -28,6 +28,8 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Program.** Everything loaded from scripts: classes, functions and bytecode. It never changes while running.
 * **Register.** A numbered place for a value within a running function. Do not call it a slot, which ZScript uses for weapons.
 * **Session.** The changing data of one running game's scripts: objects, their fields and the running calls.
+* **Sign.** An operator or punctuation mark, such as `+` or `{`.
 * **Stage.** One step on the way from source text to a running script. See [the stages](architecture.md#the-stages).
+* **Token.** The smallest piece of a script: a word, a sign or a number.
 * **Vertical slice.** The first working path through every layer, with as little of the language as possible.
 * **Virtual machine.** The part that runs bytecode. In code: `vm`.

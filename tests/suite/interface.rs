@@ -11,6 +11,19 @@ fn load(packages: &[(&str, &str)]) -> Result<Program, LoadError> {
 }
 
 #[test]
+fn errors_of_all_packages_come_in_their_order() {
+    let error = load(&[("b.zs", "$"), ("a.zs", "\n\n$ $")]).unwrap_err();
+
+    let places: Vec<_> = error
+        .errors()
+        .iter()
+        .map(|it| (it.file(), it.line()))
+        .collect();
+    assert_eq!(places, [("b.zs", 1), ("a.zs", 3), ("a.zs", 3)]);
+    assert_eq!(error.errors()[0].message(), "unexpected character `$`");
+}
+
+#[test]
 fn a_script_without_mistakes_is_refused_as_unsupported() {
     let error = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap_err();
 
@@ -30,8 +43,8 @@ fn a_huge_script_is_refused_with_its_name() {
 }
 
 #[test]
-fn names_cannot_control_the_terminal() {
-    let error = load(&[("\u{1b}[2J.zs", "")]).unwrap_err();
+fn names_and_scripts_cannot_control_the_terminal() {
+    let error = load(&[("\u{1b}[2J.zs", "\u{1b}[31m")]).unwrap_err();
 
     assert!(!error.to_string().contains('\u{1b}'));
 }

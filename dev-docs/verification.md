@@ -35,6 +35,18 @@ A check is worth something only if it could have failed. Before changing anythin
 * **Two ways to the same answer.** Where a fast path exists, test it against the slow, obvious one.
 * **Property tests** generate input and check what must hold for all of it. Commit the failing case they find.
 
+### Script tests
+
+Most tests should be only a script in `tests/scripts`, which needs no Rust code. The test program in `tests/suite` finds and loads each of them.
+
+A script in `tests/scripts/errors` announces every error it should give, at the end of the faulty line. A missing, additional or different one fails the test:
+
+```c
+return 1 $ 2; // ERROR: unexpected character `$`
+```
+
+Tests in Rust belong in `tests/suite` when a script cannot show the behavior, such as the public interface, limits, damaged input and the command line.
+
 ## Comparing with UZDoom
 
 UZDoom decides what is right. Public documentation can be incomplete or out of date.

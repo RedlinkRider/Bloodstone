@@ -1,0 +1,156 @@
+use super::super::token::{Keyword, Sign, TokenKind, Version};
+use super::Tokenizer;
+use crate::error::Errors;
+use crate::source::Sources;
+
+/// The kinds of all tokens in `text`, and the messages reported.
+fn read(text: &str) -> (Vec<TokenKind<'_>>, Vec<String>) {
+    let mut sources = Sources::default();
+    let whole = sources.add("test.zs", text).unwrap();
+    let mut errors = Errors::default();
+    let kinds = Tokenizer::new(text, whole.start, &mut errors)
+        .map(|token| token.kind)
+        .collect();
+    let messages = errors.finish(&sources).err().map_or(Vec::new(), |error| {
+        let messages = error.errors().iter().map(|it| it.message().to_owned());
+        messages.collect()
+    });
+    (kinds, messages)
+}
+
+/// The kinds of all tokens in `text`, which has no errors.
+fn kinds(text: &str) -> Vec<TokenKind<'_>> {
+    let (kinds, messages) = read(text);
+    assert_eq!(messages, [""; 0], "{text}");
+    kinds
+}
+
+#[test]
+fn a_function_becomes_words_and_signs() {
+    use TokenKind::{Identifier, Keyword as Word, Sign as Mark};
+
+    assert_eq!(
+        kinds("static int Add(int a)\n{\treturn a+1; }"),
+        [
+            Word(Keyword::Static),
+            Identifier("int"),
+            Identifier("Add"),
+            Mark(Sign::LeftRound),
+            Identifier("int"),
+            Identifier("a"),
+            Mark(Sign::RightRound),
+            Mark(Sign::LeftCurly),
+            Word(Keyword::Return),
+            Identifier("a"),
+            Mark(Sign::Plus),
+            TokenKind::Integer {
+                value: 1,
+                unsigned: false
+            },
+            Mark(Sign::Semicolon),
+            Mark(Sign::RightCurly),
+        ]
+    );
+}
+
+#[test]
+fn spans_cover_the_text_of_each_token() {
+    let text = "ab /* c */ 0x1Fu\n>>= d";
+    let mut errors = Errors::default();
+    let spans = Tokenizer::new(text, 100, &mut errors).map(|token| token.span);
+
+    let texts: Vec<_> = spans
+        .map(|it| &text[it.start as usize - 100..it.end as usize - 100])
+        .collect();
+
+    assert_eq!(texts, ["ab", "0x1Fu", ">>=", "d"]);
+}
+
+// Expected values printed by UZDoom 5.0.4, except those with a suffix or two
+// signs, which come from reading its source at b3a66d026a.
+#[test]
+fn integers_have_the_values_of_uzdoom() {
+    for (text, value, unsigned) in [
+        ("0", 0, false),
+        ("2147483647", i32::MAX, false),
+        ("2147483648", i32::MIN, false),
+        ("4294967301", 5, false),
+        ("99999999999999999999", -1, false),
+        ("010", 8, false),
+        ("09", 0, false),
+        ("0x1F", 31, false),
+        ("0XffffFFFF", -1, false),
+        ("7u", 7, true),
+        ("7LU", 7, true),
+        ("7l", 7, false),
+    ] {
+        let expected = TokenKind::Integer { value, unsigned };
+        assert_eq!(kinds(text), [expected], "{text}");
+    }
+}
+
+#[test]
+fn a_prefix_without_digits_is_a_zero_and_a_word() {
+    assert_eq!(kinds("0x").len(), 2);
+    assert_eq!(kinds("1e").len(), 2);
+    assert_eq!(kinds("1ulu").len(), 2);
+}
+
+#[test]
+fn the_longest_sign_wins() {
+    use Sign::{Greater, LessEqualGreater, LessGreaterEqual, UnsignedShiftRightAssign};
+
+    let expected = [
+        UnsignedShiftRightAssign,
+        LessGreaterEqual,
+        LessEqualGreater,
+        Greater,
+    ];
+    assert_eq!(kinds(">>>=<>=<=>>"), expected.map(TokenKind::Sign));
+}
+
+#[test]
+fn keywords_ignore_case_and_follow_the_version() {
+    assert_eq!(kinds("rEtUrN"), [TokenKind::Keyword(Keyword::Return)]);
+    // UZDoom 5.0.4 accepts both as parameter names in a script without version.
+    assert_eq!(
+        kinds("ui int"),
+        [TokenKind::Identifier("ui"), TokenKind::Identifier("int")]
+    );
+    let later = Version(2, 4, 0);
+    assert_eq!(Keyword::find("ui", later), Some(Keyword::UI));
+}
+
+#[test]
+fn comments_and_regions_are_skipped() {
+    let text = "// a\n#region b\n#endregion\n/* c\n* / */ d /**/ e // f";
+
+    assert_eq!(
+        kinds(text),
+        [TokenKind::Identifier("d"), TokenKind::Identifier("e")]
+    );
+    assert_eq!(kinds("a /* never closed").len(), 1);
+    assert_eq!(kinds("/*/ still open").len(), 0);
+}
+
+#[test]
+fn unsupported_literals_are_reported_once_and_kept() {
+    for text in [
+        "1.5",
+        "1.",
+        ".5f",
+        "1e5",
+        "1.5E-3f",
+        "\"a\"",
+        "\"\"",
+        "\"a\\\"b\\\\\" c\"",
+        "'a b'",
+        "#Include",
+    ] {
+        let (kinds, messages) = read(text);
+
+        assert_eq!(kinds, [TokenKind::Unsupported], "{text}");
+        assert_eq!(messages.len(), 1, "{text}");
+        assert!(messages[0].ends_with("not supported yet"), "{text}");
+    }
+}

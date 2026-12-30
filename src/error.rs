@@ -8,6 +8,9 @@ use crate::source::{Sources, Span};
 /// How many errors are kept. A damaged script can have one for each character.
 const MAX_ERRORS: usize = 100;
 
+/// How much of a script's own text a message quotes.
+const MAX_QUOTED_CHARACTERS: usize = 40;
+
 /// One mistake in a script, in words for its author.
 ///
 /// It is displayed as `rules.zs:8: unexpected character`, without line breaks
@@ -94,7 +97,7 @@ pub(crate) struct Errors {
 }
 
 impl Errors {
-    /// Adds an error.
+    /// Adds an error. Text that comes from a script has to be [`quoted`].
     pub(crate) fn report(&mut self, span: Span, message: impl Into<String>) {
         if self.found.len() < MAX_ERRORS {
             self.found.push((span, message.into()));
@@ -123,6 +126,18 @@ impl Errors {
             left_out: self.left_out,
         })
     }
+}
+
+/// Text from a script, fit for a message: marked, short, and unable to send
+/// control codes to a terminal.
+pub(crate) fn quoted(text: &str) -> String {
+    let shown = escaped(text.chars().take(MAX_QUOTED_CHARACTERS));
+    let rest = if text.chars().nth(MAX_QUOTED_CHARACTERS).is_some() {
+        "..."
+    } else {
+        ""
+    };
+    format!("`{shown}{rest}`")
 }
 
 /// Replaces control characters, and the invisible ones that change the

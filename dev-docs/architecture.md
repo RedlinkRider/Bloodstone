@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** Loading exists as a frame, which reads nothing of a script yet. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** Loading exists as a frame, and `parse` splits a script into words and signs. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 

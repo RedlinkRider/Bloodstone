@@ -1,4 +1,8 @@
 //! All tests that use Bloodstone as its users do, in one program.
+//!
+//! Most of them are only a script in `tests/scripts`.
 
 mod cli;
+mod damaged;
 mod interface;
+mod scripts;

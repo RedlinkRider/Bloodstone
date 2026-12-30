@@ -1,6 +1,7 @@
 //! Loading: the only place where all stages meet.
 
 use crate::error::{Errors, LoadError};
+use crate::parse::Tokenizer;
 use crate::source::Sources;
 
 /// The script of one mod, or of the game itself.
@@ -26,7 +27,8 @@ pub struct Program(());
 impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
-    /// **This always fails for now**, because no part of the language is built.
+    /// **This always fails for now.** Only the first step is built: it splits
+    /// a script into words and signs, and reports what is wrong with them.
     ///
     /// # Errors
     ///
@@ -35,19 +37,20 @@ impl Program {
     /// ```
     /// use bloodstone::{Package, Program};
     ///
-    /// let error = Program::load(&[Package::new("rules.zs", "class Rules {}")]).unwrap_err();
+    /// let error = Program::load(&[Package::new("rules.zs", "class Rules\n{ $ }")]).unwrap_err();
     ///
-    /// assert_eq!(error.to_string(), "rules.zs:1: running scripts is not supported yet");
+    /// assert_eq!(error.to_string(), "rules.zs:2: unexpected character `$`");
     /// ```
     pub fn load(packages: &[Package<'_>]) -> Result<Self, LoadError> {
         let mut sources = Sources::default();
         let mut errors = Errors::default();
         for package in packages {
-            if sources.add(package.name, package.text).is_err() {
+            let Ok(whole) = sources.add(package.name, package.text) else {
                 let empty = sources.add(package.name, "");
                 errors.report(empty.unwrap_or_default(), "the script is too large");
                 break;
-            }
+            };
+            Tokenizer::new(package.text, whole.start, &mut errors).for_each(drop);
         }
         errors.finish(&sources)?;
 

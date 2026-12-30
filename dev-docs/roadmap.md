@@ -8,7 +8,6 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Words and signs** (~390). The tokenizer, which splits text into words, signs and numbers, and the first test scripts.
 - [ ] **Parse** (~280). A syntax tree for classes, functions, sums and calls.
 - [ ] **Resolve** (~220). What each name refers to. The first tables of names, with `rustc-hash` and its [defense](architecture.md#decided).
 - [ ] **Keep the stages apart** (~120). The check that no stage uses a [later one](architecture.md#separation).
