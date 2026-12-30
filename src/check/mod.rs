@@ -64,7 +64,7 @@ impl Checker<'_, '_> {
     }
 
     /// Reports that a function which gives a value does not end with `return`.
-    fn no_return(&mut self, block: &Block) {
+    fn no_return(&mut self, block: &Block<'_>) {
         if let Some(parsed::Statement::Block(last)) = block.statements.last()
             && last.statements.iter().any(returns)
         {
@@ -86,23 +86,27 @@ impl Checker<'_, '_> {
     }
 
     /// The place of a statement, or of its first part.
-    fn start_of(&self, statement: &parsed::Statement) -> Span {
+    fn start_of(&self, statement: &parsed::Statement<'_>) -> Span {
         match statement {
             parsed::Statement::Block(block) => block.start,
+            parsed::Statement::Locals(locals) => {
+                locals.first().map(|it| it.name.span).unwrap_or_default()
+            }
             parsed::Statement::Return(span, _) => *span,
             parsed::Statement::Evaluate(value) => self.span(value.id),
         }
     }
 
-    fn block(&mut self, block: &Block) -> Vec<Statement> {
+    fn block(&mut self, block: &Block<'_>) -> Vec<Statement> {
         let statements = block.statements.iter();
         statements.filter_map(|it| self.statement(it)).collect()
     }
 
     /// Checks a statement. What is missing has been reported.
-    fn statement(&mut self, statement: &parsed::Statement) -> Option<Statement> {
+    fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
+            parsed::Statement::Locals(_) => None,
             parsed::Statement::Evaluate(root) => {
                 let first = self.expressions(root);
                 match self.found(root.id) {
@@ -180,6 +184,7 @@ impl Checker<'_, '_> {
             (parsed::ExpressionKind::Name(_) | parsed::ExpressionKind::Member(..), _) => {
                 Found::Neither
             }
+            (parsed::ExpressionKind::Assign(_, value), _) => self.found(*value),
         }
     }
 
@@ -242,11 +247,11 @@ impl Checker<'_, '_> {
 /// Whether a statement counts as one that always returns.
 // QUIRK: only the last statement of a block counts, so `return 1; F();` does
 // not, although its end is never reached. Seen in UZDoom 5.0.4.
-fn returns(statement: &parsed::Statement) -> bool {
+fn returns(statement: &parsed::Statement<'_>) -> bool {
     match statement {
         parsed::Statement::Block(block) => block.statements.last().is_some_and(returns),
         parsed::Statement::Return(..) => true,
-        parsed::Statement::Evaluate(_) => false,
+        parsed::Statement::Locals(_) | parsed::Statement::Evaluate(_) => false,
     }
 }
 

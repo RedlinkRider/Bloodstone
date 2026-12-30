@@ -27,6 +27,9 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             let arguments: Vec<_> = arguments.iter().map(|&it| shown(body, it)).collect();
             format!("{}[{}]", shown(body, *function), arguments.join(", "))
         }
+        ExpressionKind::Assign(target, value) => {
+            format!("({} = {})", shown(body, *target), shown(body, *value))
+        }
         ExpressionKind::Binary(operator, left, right) => {
             let sign = match operator {
                 BinaryOperator::Add => '+',
@@ -64,7 +67,7 @@ fn outline(text: &str) -> Vec<String> {
     lines
 }
 
-fn block(body: &Body<'_>, block: &Block, text: &str, lines: &mut Vec<String>) {
+fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>) {
     let at = |span: Span| &text[span.start as usize..span.end as usize];
     assert_eq!([at(block.start), at(block.end)], ["{", "}"]);
     for statement in &block.statements {
@@ -73,6 +76,20 @@ fn block(body: &Body<'_>, block: &Block, text: &str, lines: &mut Vec<String>) {
                 lines.push("{".to_owned());
                 self::block(body, inner, text, lines);
                 "}".to_owned()
+            }
+            Statement::Locals(locals) => {
+                let shown = locals.iter().map(|it| {
+                    let value = it
+                        .value
+                        .map(|value| format!(" = {}", shown(body, value.id)));
+                    format!(
+                        "{:?} {}{}",
+                        it.type_name,
+                        it.name.text,
+                        value.unwrap_or_default()
+                    )
+                });
+                shown.collect::<Vec<_>>().join(", ")
             }
             Statement::Return(span, value) => {
                 assert!(at(*span).eq_ignore_ascii_case("return"));
@@ -155,7 +172,9 @@ fn an_expression_comes_after_its_parts() {
             ExpressionKind::Call(function, arguments) => {
                 [&[*function], arguments.as_slice()].concat()
             }
-            ExpressionKind::Binary(_, left, right) => vec![*left, *right],
+            ExpressionKind::Binary(_, left, right) | ExpressionKind::Assign(left, right) => {
+                vec![*left, *right]
+            }
         };
         assert!(parts.iter().all(|part| part.0 < index));
     }
@@ -168,6 +187,18 @@ fn blocks_can_be_nested() {
     assert_eq!(
         outline("class A { int F() { G(1); { ; { return 2 + a; } } {} } }")[2..],
         ["G[1]", "{", "{", "return (2 + a)", "}", "}", "{", "}"]
+    );
+}
+
+#[test]
+fn variables_are_declared_and_set() {
+    assert_eq!(
+        outline("class A { void F() { int a, B = 1 + 2; let c = a = b = 3 - 4; a.b = 1; } }")[2..],
+        [
+            "Some(Int) a, Some(Int) B = (1 + 2)",
+            "None c = (a = (b = (3 - 4)))",
+            "(a.b = 1)"
+        ]
     );
 }
 

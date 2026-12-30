@@ -51,15 +51,15 @@ pub(crate) struct Parameter<'text> {
 /// and no script can nest so deeply that this uses up the stack.
 #[derive(Debug, Default)]
 pub(crate) struct Body<'text> {
-    pub(crate) block: Block,
+    pub(crate) block: Block<'text>,
     pub(crate) expressions: Vec<Expression<'text>>,
 }
 
 /// Statements between curly brackets. How deeply they nest is limited, so the
 /// stages can go through them with functions that call themselves.
 #[derive(Debug, Default)]
-pub(crate) struct Block {
-    pub(crate) statements: Vec<Statement>,
+pub(crate) struct Block<'text> {
+    pub(crate) statements: Vec<Statement<'text>>,
     /// The opening bracket.
     pub(crate) start: Span,
     /// The closing bracket.
@@ -67,11 +67,26 @@ pub(crate) struct Block {
 }
 
 #[derive(Debug)]
-pub(crate) enum Statement {
-    Block(Block),
+pub(crate) enum Statement<'text> {
+    Block(Block<'text>),
+    /// Variables declared together. There is at least one.
+    Locals(Vec<Local<'text>>),
     Return(Span, Option<Root>),
     /// An expression whose value is not used, such as a call.
     Evaluate(Root),
+}
+
+/// A variable of a function.
+#[derive(Debug)]
+pub(crate) struct Local<'text> {
+    /// Missing for `let`, which takes the type of the value.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "it matters once variables are compiled")
+    )]
+    pub(crate) type_name: Option<TypeName>,
+    pub(crate) name: Name<'text>,
+    pub(crate) value: Option<Root>,
 }
 
 /// An expression that is not a part of another one.
@@ -115,6 +130,8 @@ pub(crate) enum ExpressionKind<'text> {
     /// `function(arguments)`
     Call(ExpressionId, Vec<ExpressionId>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
+    /// `variable = value`
+    Assign(ExpressionId, ExpressionId),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

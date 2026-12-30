@@ -19,6 +19,8 @@ pub(super) struct Reader<'text, 'errors> {
     position: u32,
     tokens: Tokenizer<'text, 'errors>,
     next: Option<Token<'text>>,
+    /// The token after the next one, if it was looked at.
+    second: Option<Option<Token<'text>>>,
     /// Where the last token taken ends.
     taken: u32,
     /// How many curly brackets are open.
@@ -35,6 +37,7 @@ impl<'text, 'errors> Reader<'text, 'errors> {
             position,
             tokens,
             next,
+            second: None,
             taken: position,
             braces: 0,
             has_failed: false,
@@ -43,6 +46,12 @@ impl<'text, 'errors> Reader<'text, 'errors> {
 
     pub(super) fn peek(&self) -> Option<TokenKind<'text>> {
         self.next.map(|token| token.kind)
+    }
+
+    /// The token after the next one.
+    pub(super) fn peek_second(&mut self) -> Option<TokenKind<'text>> {
+        let second = self.second.get_or_insert_with(|| self.tokens.next());
+        second.map(|token| token.kind)
     }
 
     pub(super) fn is_at(&self, sign: Sign) -> bool {
@@ -63,7 +72,7 @@ impl<'text, 'errors> Reader<'text, 'errors> {
         if let Some(token) = self.next {
             self.taken = token.span.end;
         }
-        self.next = self.tokens.next();
+        self.next = self.second.take().unwrap_or_else(|| self.tokens.next());
     }
 
     /// From the start of `first` to the last token taken.

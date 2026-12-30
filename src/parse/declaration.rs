@@ -158,7 +158,7 @@ impl<'text> Reader<'text, '_> {
         }
     }
 
-    fn type_name(&mut self, expected: &str) -> Parsed<TypeName> {
+    pub(super) fn type_name(&mut self, expected: &str) -> Parsed<TypeName> {
         let Some(TokenKind::Identifier(word)) = self.peek() else {
             return self.unexpected(expected);
         };

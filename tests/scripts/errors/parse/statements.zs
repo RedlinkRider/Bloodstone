@@ -15,6 +15,10 @@ class Statements
 	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`
 	static int Several() { return 1, 2; } // ERROR: several results are not supported yet
 
+	static void NoName() { int damage = 5, ; } // ERROR: expected the name of the variable, found `;`
+	static void NoComma() { int damage armor; } // ERROR: expected `;`, found `armor`
+	static void OtherType() { string text; } // ERROR: the type `string` is not supported yet
+
 	static void Loop()
 	{
 		for (int i = 0; i < 5; i++) // ERROR: `for` is not supported yet
@@ -25,7 +29,7 @@ class Statements
 
 	static void Local()
 	{
-		int damage = 5; // ERROR: a local variable is not supported yet
+		int damage[5]; // ERROR: `[` is not supported yet
 		return );
 	}
 

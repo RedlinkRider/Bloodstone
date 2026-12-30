@@ -10,37 +10,86 @@ use crate::source::Span;
 /// written script comes near this one.
 const MAX_DEPTH: usize = 256;
 
+/// The operators between two values, with how tightly they bind. Those that
+/// bind the same are read from the left.
+const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
+    (Sign::Plus, 12, BinaryOperator::Add),
+    (Sign::Minus, 12, BinaryOperator::Subtract),
+];
+
+/// An operator between two values.
+#[derive(Clone, Copy)]
+enum Infix {
+    /// Binds the least, and is read from the right.
+    Assign,
+    Binary(BinaryOperator, u8),
+}
+
+impl Infix {
+    /// Whether this operator applies before `next`, which stands behind it.
+    const fn comes_before(self, next: Self) -> bool {
+        match (self, next) {
+            (Self::Assign, _) => false,
+            (Self::Binary(..), Self::Assign) => true,
+            (Self::Binary(_, level), Self::Binary(_, next)) => level >= next,
+        }
+    }
+}
+
 impl<'text> Reader<'text, '_> {
     /// Reads an expression into `body`.
     pub(super) fn expression(&mut self, body: &mut Body<'text>) -> Parsed<Root> {
         let first = ExpressionId(body.expressions.len());
-        let id = self.sum(body, 0)?;
+        let id = self.operators(body, 0)?;
         Ok(Root { id, first })
     }
 
-    /// `depth` counts the expressions that this one is nested in.
-    fn sum(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
+    /// Reads operators and the values between them. `depth` counts the
+    /// expressions that this one is nested in.
+    ///
+    /// Operators wait until the next one shows whether it binds less tightly.
+    /// They wait in a list and not on the stack of the host, so that a long
+    /// expression without brackets has no limit.
+    fn operators(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
         if depth > MAX_DEPTH {
             return self.fail("this expression is nested too deeply");
         }
-        let start = self.span();
-        let mut left = self.operand(body, depth)?;
+        let mut waiting: Vec<(Infix, ExpressionId, Span)> = Vec::new();
         loop {
-            let operator = match self.peek() {
-                Some(TokenKind::Sign(Sign::Plus)) => BinaryOperator::Add,
-                Some(TokenKind::Sign(Sign::Minus)) => BinaryOperator::Subtract,
-                Some(TokenKind::Sign(sign)) if !can_follow_expression(sign) => {
-                    return self.unsupported();
-                }
-                Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot | Keyword::Is)) => {
-                    return self.unsupported();
-                }
-                _ => return Ok(left),
+            let mut start = self.span();
+            let mut value = self.operand(body, depth)?;
+            let next = self.infix()?;
+            while let Some((infix, left, left_start)) =
+                waiting.pop_if(|(before, ..)| next.is_none_or(|next| before.comes_before(next)))
+            {
+                let kind = match infix {
+                    Infix::Assign => ExpressionKind::Assign(left, value),
+                    Infix::Binary(operator, _) => ExpressionKind::Binary(operator, left, value),
+                };
+                start = left_start;
+                value = add(body, kind, self.span_from(start));
+            }
+            let Some(infix) = next else {
+                return Ok(value);
             };
+            waiting.push((infix, value, start));
             self.advance();
-            let right = self.operand(body, depth)?;
-            let kind = ExpressionKind::Binary(operator, left, right);
-            left = add(body, kind, self.span_from(start));
+        }
+    }
+
+    /// The operator that comes next, if any.
+    fn infix(&mut self) -> Parsed<Option<Infix>> {
+        match self.peek() {
+            Some(TokenKind::Sign(Sign::Assign)) => Ok(Some(Infix::Assign)),
+            Some(TokenKind::Sign(sign)) => match BINARY_OPERATORS.iter().find(|it| it.0 == sign) {
+                Some(&(_, level, operator)) => Ok(Some(Infix::Binary(operator, level))),
+                None if can_follow_expression(sign) => Ok(None),
+                None => self.unsupported(),
+            },
+            Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot | Keyword::Is)) => {
+                self.unsupported()
+            }
+            _ => Ok(None),
         }
     }
 
@@ -53,7 +102,7 @@ impl<'text> Reader<'text, '_> {
             }
             Some(TokenKind::Sign(Sign::LeftRound)) => {
                 self.advance();
-                let inner = self.sum(body, depth + 1)?;
+                let inner = self.operators(body, depth + 1)?;
                 if self.is_at(Sign::Comma) {
                     return self.fail("a vector is not supported yet");
                 }
@@ -105,7 +154,7 @@ impl<'text> Reader<'text, '_> {
             if self.is_at(Sign::Comma) || self.is_at(Sign::RightRound) {
                 return self.fail("leaving out an argument is not supported yet");
             }
-            arguments.push(self.sum(body, depth + 1)?);
+            arguments.push(self.operators(body, depth + 1)?);
             if !self.accept(Sign::Comma) {
                 self.expect(Sign::RightRound, "`,` or `)`")?;
                 return Ok(arguments);

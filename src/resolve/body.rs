@@ -56,10 +56,17 @@ impl<'text> Resolved<'text> {
 }
 
 impl<'text> Scope<'_, 'text> {
-    fn block(&mut self, block: &Block) {
+    fn block(&mut self, block: &Block<'_>) {
         for statement in &block.statements {
             match statement {
                 Statement::Block(block) => self.block(block),
+                Statement::Locals(locals) => {
+                    let message = "a local variable is not supported yet";
+                    for local in locals {
+                        self.errors.report(local.name.span, message);
+                        local.value.into_iter().for_each(|it| self.root(it));
+                    }
+                }
                 Statement::Return(_, None) => {}
                 Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }
@@ -110,6 +117,13 @@ impl<'text> Scope<'_, 'text> {
                     self.errors.report(expression.span, message);
                 }
                 Meaning::Value
+            }
+            (ExpressionKind::Assign(target, _), _) => {
+                let target = tree.expressions.get(target.0);
+                let span = target.map(|it| it.span).unwrap_or_default();
+                let message = "setting a variable is not supported yet";
+                self.errors.report(span, message);
+                Meaning::Unknown
             }
             (ExpressionKind::Integer { .. } | ExpressionKind::Binary(..), _) => Meaning::Value,
         };
