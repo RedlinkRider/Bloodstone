@@ -63,9 +63,9 @@ Tests in Rust belong in `tests/suite` when a script cannot show the behavior, su
 UZDoom decides what is right. Public documentation can be incomplete or out of date.
 
 1. Write a small script that prints its results.
-2. Run it in UZDoom and keep the output. Note the commit of `../UZDoom`. If the program was not built from that commit, as with an installed release, note its version too, and check in the source whether the behavior differs.
+2. Run it in UZDoom and keep the output. Note its commit. With a release, note the version, and check whether the current UZDoom behaves differently.
 3. Put the script and the expected results into a test, with the UZDoom commit in a comment.
-4. After `../UZDoom` was updated, look at what changed in its scripting code. Check affected tests again, and change an expected result only when UZDoom really changed.
+4. When UZDoom changes, look at what changed in its scripting code. Check affected tests again, and change an expected result only when UZDoom really changed.
 
 For tables, such as operators and conversions, compare every combination by script instead of a sample.
 

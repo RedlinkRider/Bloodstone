@@ -52,7 +52,7 @@ Bloodstone has a parser of its own, which grows with the engine: each piece of s
 * Every part is made safe when it arrives: no panics, limited nesting and tests with damaged scripts.
 * **Known deviation:** expressions may be nested 256 levels deep, because reading them uses the stack of the host. UZDoom 5.0.4 read 3,000. Long sums have no limit.
 * Syntax that is not supported yet gives an error that says so. It is never skipped.
-* `zscript_parser` is read, and compared with, in the [local checkout](engineering-standards.md#sources) `../zscript_parser`. Nothing in this repository may need it to build or to pass its checks.
+* `zscript_parser` is only read and compared with; see [Sources](engineering-standards.md#sources). Nothing in this repository may need it to build or to pass its checks.
 
 Names, inheritance and state labels depend on what else is loaded. Load order and the rules for replacing a class are therefore explicit input to `resolve`, not an accident of the order in which files are read.
 
@@ -240,7 +240,7 @@ To keep the way open, bytecode states the types it works on and does not depend 
 * **The core has three parts: program, session and host** (2026-12-30). See [Three parts](#three-parts). The alternative was one part for the loaded scripts and the running game, which would mix up what a saved game contains.
 * **Ownership of objects is split** (2026-12-30). See [Objects and cleanup](#objects-and-cleanup). If the host owned all objects, every game would have to manage those that only scripts use. If Bloodstone owned them, the game's core data would move into the language library. The price of the split is that native fields are reached through the interface.
 * **Saving and garbage collection only between calls** (2026-12-30). See [Saving](#saving). Doing either during a call would mean searching or saving half-finished functions. The price is that one call which creates very many objects can reach the memory limit.
-* **UZDoom means the current state of the local checkout `../UZDoom`** (2026-12-30), which the owner updates regularly, not a fixed release. Bloodstone so keeps up with the language. The price is that an update can make recorded results outdated, so each names its commit. See [Comparing with UZDoom](verification.md#comparing-with-uzdoom).
+* **UZDoom means its current development version** (2026-12-30), not a fixed release. Bloodstone so keeps up with the language. The price is that an update can make recorded results outdated, so each names its commit. See [Comparing with UZDoom](verification.md#comparing-with-uzdoom).
 * **Behavior only from UZDoom** (2026-12-29).
 * **Unsafe code will be allowed in the virtual machine, in the performance stage** (2026-12-30), and only within [strict guardrails](engineering-standards.md#unsafe-code). Until then it stays forbidden.
 * **A just-in-time compiler is possible, not planned** (2026-12-30). This replaces the decision of 2026-12-29 to have none, because beating UZDoom's performance is the reason for the project.

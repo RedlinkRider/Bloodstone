@@ -29,7 +29,7 @@ Read these when the work touches them:
 
 ## Rules that never bend
 
-1. **Only behavior comes from UZDoom.** Read its source to learn what a script should do, then design our own code. Never copy or translate its code. Read it, like `zscript_parser`, only in the local checkouts `../UZDoom` and `../zscript_parser`, and never change those. See [Sources](dev-docs/engineering-standards.md#sources).
+1. **Only behavior comes from UZDoom.** Read its source to learn what a script should do, then design our own code. Never copy or translate its code. See [Sources](dev-docs/engineering-standards.md#sources).
 2. **Bloodstone knows nothing about Doom.** No actors, maps, sectors or sounds, and no dependency on Redlink or any other game. The game supplies these through the [host](dev-docs/architecture.md#the-host).
 3. **UZDoom's scripts are never committed here**, and neither are scripts of mods. Tests use scripts written for Bloodstone. Local tests may read other scripts from a folder outside the repository.
 4. **Scripts are untrusted input.** A faulty script gives an error that names its file and line. It never panics, and it never hangs the program.

@@ -231,9 +231,9 @@ Documentation of the language helps to find questions and first answers, but [UZ
 | [zdoom-agent-docs](https://github.com/Combinebobnt/zdoom-agent-docs) | Differs by file | Recent, says what each entry was checked against. Written with the help of AI agents |
 | [ZScript Basics](https://github.com/jekyllgrim/ZScript_Basics) | None found | A guide for script authors |
 
-Two of them have local checkouts beside this repository: `../zdoom-docs-staging` and `../zdoom-agent-docs`. Look there first, and never change them. They are wrong in places, so confirm in UZDoom whatever the code will rely on.
+Any of them can be wrong, so confirm in UZDoom whatever the code will rely on.
 
-Read UZDoom and zscript_parser only in the local checkouts beside this repository, `../UZDoom` and `../zscript_parser`, not on the web or from memory. Never change them, and record the commit a finding came from. The owner updates them; if one is missing, ask.
+Use a current version of UZDoom, never what someone remembers of it, and record the commit a finding came from.
 
 * Contributors MUST respect the licenses of all code, dependencies and test data.
 * Code reused from a permissively licensed project keeps its copyright notice and license text, and is recorded in the [third-party notices](third-party-notices.md).
@@ -257,7 +257,7 @@ Bloodstone's parser builds on the work of Jessica Russell (Gutawer). Crediting h
 ### Reproducing behavior
 
 1. State the question, such as "what does an integer division by zero do?" Turn vague goals, such as "this mod behaves oddly", into such questions first.
-2. Find the answer by running a small script in UZDoom or by reading its source in the [local checkout](#sources). Public documentation, such as the ZDoom wiki, is only a hint and has to be confirmed there.
+2. Find the answer by running a small script in UZDoom or by reading its [source](#sources). Public documentation, such as the ZDoom wiki, is only a hint and has to be confirmed there.
 3. Write it down in our own words, as a test and, where useful, a sentence of documentation. Record the UZDoom commit it came from.
 4. Design the code from that description, in Bloodstone's own structures. Never work through UZDoom's code line by line.
 5. Mark every oddity the code keeps with a comment that starts with `// QUIRK:`, on the line above. It says what is odd and how it was observed.
