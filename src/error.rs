@@ -44,8 +44,8 @@ impl ScriptError {
 
 impl Display for ScriptError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        let file = escaped(self.file.chars());
-        write!(formatter, "{file}:{}: {}", self.line, self.message)
+        let place = shown_place(&self.file, self.line);
+        write!(formatter, "{place}: {}", self.message)
     }
 }
 
@@ -131,18 +131,26 @@ impl Errors {
 /// Text from a script, fit for a message: marked, short, and unable to send
 /// control codes to a terminal.
 pub(crate) fn quoted(text: &str) -> String {
-    let shown = escaped(text.chars().take(MAX_QUOTED_CHARACTERS));
-    let rest = if text.chars().nth(MAX_QUOTED_CHARACTERS).is_some() {
-        "..."
-    } else {
-        ""
-    };
-    format!("`{shown}{rest}`")
+    format!("`{}`", shortened(text))
+}
+
+/// The same without marks.
+pub(crate) fn shortened(text: &str) -> String {
+    let mut shown = escaped(text.chars().take(MAX_QUOTED_CHARACTERS));
+    if text.chars().nth(MAX_QUOTED_CHARACTERS).is_some() {
+        shown.push_str("...");
+    }
+    shown
+}
+
+/// A file and line, unable to send control codes to a terminal.
+pub(crate) fn shown_place(file: &str, line: usize) -> String {
+    format!("{}:{line}", escaped(file.chars()))
 }
 
 /// Replaces control characters, and the invisible ones that change the
 /// direction of text, by their code.
-pub(crate) fn escaped(characters: impl Iterator<Item = char>) -> String {
+fn escaped(characters: impl Iterator<Item = char>) -> String {
     let mut result = String::new();
     for character in characters {
         match character {

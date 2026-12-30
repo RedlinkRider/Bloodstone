@@ -35,7 +35,7 @@ fn machine() -> Machine {
 fn call(machine: &mut Machine, bytecode: &Bytecode, arguments: &[i32]) -> Result<i32, Stop> {
     let arguments: Vec<_> = arguments.iter().copied().map(int_to_bits).collect();
     let result = machine.call(bytecode, FunctionId::new(0), &arguments);
-    result.map(int_from_bits)
+    result.map(int_from_bits).map_err(|failure| failure.stop)
 }
 
 #[test]
@@ -73,6 +73,34 @@ fn endless_calls_end_at_the_depth_and_the_machine_stays_usable() {
 
     assert_eq!(call(&mut machine, &endless, &[0]), Err(Stop::Depth));
     assert_eq!(call(&mut machine, &add, &[2, 3]), Ok(5));
+}
+
+#[test]
+fn a_failure_tells_what_was_running() {
+    let bytecode = compiled(
+        "static int F() { return 1 + G(); } static int G() { N(); return 2; } \
+         native static void N();",
+    );
+    let failure = machine().call(&bytecode, FunctionId::new(0), &[]);
+    let failure = failure.unwrap_err();
+
+    let running = failure.running.iter().map(|&(function, instruction)| {
+        let function = bytecode.function(function).unwrap();
+        (function.full_name(), instruction)
+    });
+    // F loads 1 before it calls G.
+    assert_eq!(
+        running.collect::<Vec<_>>(),
+        [("T.G".to_owned(), 0), ("T.F".to_owned(), 1)]
+    );
+    assert_eq!(failure.left_out, 0);
+
+    let endless = compiled("static int F() { return F(); }");
+    let mut machine = machine();
+    machine.max_depth = 103;
+    let failure = machine.call(&endless, FunctionId::new(0), &[]);
+    let failure = failure.unwrap_err();
+    assert_eq!((failure.running.len(), failure.left_out), (100, 3));
 }
 
 #[test]

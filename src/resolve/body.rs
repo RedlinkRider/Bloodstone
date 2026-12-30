@@ -108,9 +108,9 @@ impl<'text> Scope<'_, 'text> {
             return Meaning::Parameter(parameter);
         }
         let name = quoted(text);
-        let message = if self.program.find_function(self.class, text).is_some() {
+        let message = if self.program.index.find_function(self.class, text).is_some() {
             format!("{name} is a function, not a value")
-        } else if self.program.find_class(text).is_some() {
+        } else if self.program.index.find_class(text).is_some() {
             format!("{name} is a class, not a value")
         } else {
             format!("unknown name {name}")
@@ -122,10 +122,10 @@ impl<'text> Scope<'_, 'text> {
     /// A name that is called. It never means a parameter: UZDoom 5.0.4 calls
     /// the function `F` even where a parameter has the same name.
     fn function(&mut self, text: &str, span: Span) -> Meaning {
-        if let Some(function) = self.program.find_function(self.class, text) {
+        if let Some(function) = self.program.index.find_function(self.class, text) {
             return Meaning::Function(function);
         }
-        let message = if self.program.find_class(text).is_some() {
+        let message = if self.program.index.find_class(text).is_some() {
             "a cast to a class is not supported yet".to_owned()
         } else {
             format!("unknown function {}", quoted(text))
@@ -138,7 +138,7 @@ impl<'text> Scope<'_, 'text> {
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
             (Some(&Meaning::Class(class)), Role::Called) => {
-                match self.program.find_function(class, name.text) {
+                match self.program.index.find_function(class, name.text) {
                     Some(function) => return Meaning::Function(function),
                     None => format!("this class has no function {}", quoted(name.text)),
                 }
@@ -152,7 +152,7 @@ impl<'text> Scope<'_, 'text> {
     }
 
     fn parameter(&self, text: &str) -> Option<usize> {
-        let name = self.program.names.find(text)?;
+        let name = self.program.index.names.find(text)?;
         self.parameters.get(&name).copied()
     }
 
@@ -163,8 +163,8 @@ impl<'text> Scope<'_, 'text> {
             return None;
         };
         let is_hidden = self.parameter(text).is_some()
-            || self.program.find_function(self.class, text).is_some();
-        self.program.find_class(text).filter(|_| !is_hidden)
+            || self.program.index.find_function(self.class, text).is_some();
+        self.program.index.find_class(text).filter(|_| !is_hidden)
     }
 
     /// Whether an expression is a name, alone or behind a dot.

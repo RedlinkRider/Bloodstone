@@ -14,10 +14,16 @@ use crate::types::{ClassId, FunctionId, Signature, Type};
 /// All classes and functions, in the order of the packages and their text.
 #[derive(Debug, Default)]
 pub(crate) struct Resolved<'text> {
+    pub(crate) index: Index,
+    pub(crate) functions: Vec<Function<'text>>,
+}
+
+/// Finds classes and functions by name, also after loading.
+#[derive(Debug, Default)]
+pub(crate) struct Index {
     names: Names,
     classes: Vec<Class>,
     class_ids: BTreeMap<NameId, ClassId>,
-    pub(crate) functions: Vec<Function<'text>>,
 }
 
 #[derive(Debug)]
@@ -93,9 +99,9 @@ impl<'text> Resolved<'text> {
         bodies: &mut Vec<Option<Unresolved<'text>>>,
         errors: &mut Errors,
     ) {
-        let id = ClassId(self.classes.len());
+        let id = ClassId(self.index.classes.len());
         let name = class.name;
-        match self.class_ids.entry(self.names.add(name.text)) {
+        match self.index.class_ids.entry(self.index.names.add(name.text)) {
             Entry::Vacant(entry) => {
                 entry.insert(id);
             }
@@ -104,7 +110,7 @@ impl<'text> Resolved<'text> {
         let mut functions = BTreeMap::new();
         for function in class.functions {
             let name = function.name;
-            match functions.entry(self.names.add(name.text)) {
+            match functions.entry(self.index.names.add(name.text)) {
                 Entry::Vacant(entry) => {
                     entry.insert(FunctionId::new(self.functions.len()));
                 }
@@ -132,30 +138,34 @@ impl<'text> Resolved<'text> {
                 errors.report(name.span, "a function needs a body unless it is `native`");
             }
             let parameters = function.parameters.iter();
-            let parameters = parameters.map(|it| self.names.add(it.name.text)).collect();
+            let parameters = parameters
+                .map(|it| self.index.names.add(it.name.text))
+                .collect();
             bodies.push(body.map(|tree| Unresolved {
                 class: id,
                 parameters,
                 tree,
             }));
         }
-        self.classes.push(Class {
+        self.index.classes.push(Class {
             name: name.text.into(),
             functions,
         });
     }
+}
 
+impl Index {
     /// The name of a class as its declaration spells it.
     pub(crate) fn class_name(&self, class: ClassId) -> Arc<str> {
         let class = self.classes.get(class.0);
         class.map(|it| it.name.clone()).unwrap_or_default()
     }
 
-    fn find_class(&self, name: &str) -> Option<ClassId> {
+    pub(crate) fn find_class(&self, name: &str) -> Option<ClassId> {
         self.class_ids.get(&self.names.find(name)?).copied()
     }
 
-    fn find_function(&self, class: ClassId, name: &str) -> Option<FunctionId> {
+    pub(crate) fn find_function(&self, class: ClassId, name: &str) -> Option<FunctionId> {
         let class = self.classes.get(class.0)?;
         class.functions.get(&self.names.find(name)?).copied()
     }

@@ -18,6 +18,20 @@ pub(super) enum Stop {
     Broken,
 }
 
+/// How many running functions a [`Failure`] names.
+const MAX_TRACED: usize = 100;
+
+/// Why and where a call ended early.
+#[derive(Debug)]
+pub(super) struct Failure {
+    pub(super) stop: Stop,
+    /// The functions that were running and the instruction that each had
+    /// reached, the innermost first.
+    pub(super) running: Vec<(FunctionId, usize)>,
+    /// How many more were running.
+    pub(super) left_out: usize,
+}
+
 /// The running calls and their registers.
 ///
 /// Calls of scripts among each other live here and not on the stack of the
@@ -57,15 +71,28 @@ impl Machine {
         bytecode: &Bytecode,
         function: FunctionId,
         arguments: &[u64],
-    ) -> Result<u64, Stop> {
+    ) -> Result<u64, Failure> {
         let result = self.enter(function, 0).and_then(|()| {
             let places = self.registers.iter_mut();
             places.zip(arguments).for_each(|(to, from)| *to = *from);
             self.run(bytecode)
         });
+        let result = result.and_then(|()| self.registers.first().copied().ok_or(Stop::Broken));
+        result.map_err(|stop| self.abandon(stop))
+    }
+
+    /// Ends all running calls.
+    fn abandon(&mut self, stop: Stop) -> Failure {
+        let innermost = self.frames.iter().rev().take(MAX_TRACED);
+        let failure = Failure {
+            stop,
+            running: innermost
+                .map(|frame| (frame.function, frame.next.saturating_sub(1)))
+                .collect(),
+            left_out: self.frames.len().saturating_sub(MAX_TRACED),
+        };
         self.frames.clear();
-        result?;
-        self.registers.first().copied().ok_or(Stop::Broken)
+        failure
     }
 
     /// Starts a function whose arguments stand at `base` already.

@@ -3,8 +3,8 @@
 use std::fmt::{self, Write};
 
 use super::{Bytecode, Function, Instruction, type_name};
-use crate::error::escaped;
-use crate::source::{Sources, Span};
+use crate::error::shown_place;
+use crate::source::Sources;
 use crate::types::FunctionId;
 
 impl Bytecode {
@@ -35,7 +35,14 @@ impl Bytecode {
         let Some(code) = &function.code else {
             return Ok(());
         };
-        let places: Vec<_> = code.spans.iter().map(|it| place(sources, *it)).collect();
+        let places: Vec<_> = code
+            .spans
+            .iter()
+            .map(|span| {
+                let (file, line) = sources.locate(*span);
+                shown_place(file, line)
+            })
+            .collect();
         let width = places.iter().map(|it| it.chars().count()).max();
         let width = width.unwrap_or_default();
         let lines = code.instructions.iter().zip(&places);
@@ -83,10 +90,4 @@ impl Bytecode {
         }
         writeln!(out, ")")
     }
-}
-
-/// The file and line, without anything that could control a terminal.
-fn place(sources: &Sources, span: Span) -> String {
-    let (file, line) = sources.locate(span);
-    format!("{}:{line}", escaped(file.chars()))
 }

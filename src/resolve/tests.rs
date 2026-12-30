@@ -31,7 +31,7 @@ fn meanings(resolved: &Resolved<'_>, function: usize) -> Vec<Meaning> {
 fn the_names_in_rules_are_found() {
     let resolved = resolved(&[include_str!("../../samples/rules.zs")]);
 
-    let hurt = resolved.find_function(ClassId(0), "HURT").unwrap();
+    let hurt = resolved.index.find_function(ClassId(0), "HURT").unwrap();
     assert!(resolved.functions[hurt.index()].body.is_none());
     assert_eq!(resolved.functions[1].name.text, "Attack");
     assert_eq!(

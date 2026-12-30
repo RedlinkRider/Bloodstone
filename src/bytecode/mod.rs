@@ -5,6 +5,7 @@ mod verify;
 
 use std::sync::Arc;
 
+use crate::error::shortened;
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 
@@ -89,6 +90,13 @@ impl Bytecode {
     }
 }
 
+impl Function {
+    /// The name with its class, such as `Rules.Attack`, fit for a message.
+    pub(crate) fn full_name(&self) -> String {
+        format!("{}.{}", shortened(&self.class), shortened(&self.name))
+    }
+}
+
 /// How many registers a call uses, for its arguments or its result.
 fn call_width(signature: &Signature) -> usize {
     let results = signature.result.iter().count();
@@ -96,7 +104,7 @@ fn call_width(signature: &Signature) -> usize {
 }
 
 /// The type as scripts write it.
-const fn type_name(result: Option<Type>) -> &'static str {
+pub(crate) const fn type_name(result: Option<Type>) -> &'static str {
     match result {
         Some(Type::Int) => "int",
         None => "void",
