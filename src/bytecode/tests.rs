@@ -217,6 +217,72 @@ fn faulty_calculations_are_refused() {
     }
 }
 
+/// The instructions for `uint`, with these registers.
+fn unsigned(to: Register, left: Register, right: Register, target: u32) -> Vec<Instruction> {
+    vec![
+        Instruction::DivUint { to, left, right },
+        Instruction::RemUint { to, left, right },
+        Instruction::OrderUint { to, left, right },
+        Instruction::LessUint { to, left, right },
+        Instruction::LessEqualUint { to, left, right },
+        Instruction::JumpIfLessUint {
+            left,
+            right,
+            target,
+        },
+        Instruction::JumpIfLessEqualUint {
+            left,
+            right,
+            target,
+        },
+        Instruction::UintToDouble { to, from: left },
+        Instruction::DoubleToUint { to, from: left },
+    ]
+}
+
+#[test]
+fn the_listing_shows_numbers_without_a_sign() {
+    let mut instructions = unsigned(R2, R0, R1, 7);
+    instructions.push(Instruction::ReturnValue { from: R2 });
+    let bytecode = program(3, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  div.uint  r2 = r0 / r1
+   1  a.zs:1  rem.uint  r2 = r0 % r1
+   2  a.zs:1  ord.uint  r2 = r0 <>= r1
+   3  a.zs:1  less.uint r2 = r0 < r1
+   4  a.zs:1  less.uint r2 = r0 <= r1
+   5  a.zs:1  jump.uint 7 if r0 < r1
+   6  a.zs:1  jump.uint 7 if r0 <= r1
+   7  a.zs:1  to.dbl    r2 = uint r0
+   8  a.zs:1  to.uint   r2 = double r0
+   9  a.zs:1  return    r2
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_instructions_for_uint_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
+    assert!(unsigned(R1, R0, R1, 1).iter().all(|it| is_valid(*it)));
+    let faulty = [
+        &unsigned(R2, R0, R0, 1)[..5],
+        &unsigned(R2, R0, R0, 1)[7..],
+        &unsigned(R0, R2, R0, 1),
+        &unsigned(R0, R0, R2, 1)[..7],
+        &unsigned(R0, R0, R0, 2)[5..7],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+}
+
 /// The instructions for `double`, with these registers.
 fn fractions(to: Register, left: Register, right: Register) -> Vec<Instruction> {
     vec![

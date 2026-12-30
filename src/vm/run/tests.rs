@@ -256,6 +256,61 @@ fn comparisons_tell_the_order_of_two_numbers() {
 }
 
 #[test]
+fn numbers_without_a_sign_are_calculated_and_compared() {
+    let (to, left, right, from) = (Register(2), Register(0), Register(1), Register(0));
+    // The highest `uint` and 7, 7 twice, and 7 and the highest.
+    let numbers = [(-1, 7), (7, 7), (7, -1)];
+    for (instruction, expected) in [
+        (
+            Instruction::DivUint { to, left, right },
+            [613_566_756, 1, 0],
+        ),
+        (Instruction::RemUint { to, left, right }, [3, 0, 7]),
+        (Instruction::OrderUint { to, left, right }, [1, 0, -1]),
+        (Instruction::LessUint { to, left, right }, [0, 0, 1]),
+        (Instruction::LessEqualUint { to, left, right }, [0, 1, 1]),
+        (
+            Instruction::JumpIfLessUint {
+                left,
+                right,
+                target: 3,
+            },
+            [0, 0, 1],
+        ),
+        (
+            Instruction::JumpIfLessEqualUint {
+                left,
+                right,
+                target: 3,
+            },
+            [0, 1, 1],
+        ),
+    ] {
+        let found = numbers.map(|(left, right)| result_of(instruction, left, right));
+        assert_eq!(found, expected, "{instruction:?}");
+    }
+    for instruction in [
+        Instruction::DivUint { to, left, right },
+        Instruction::RemUint { to, left, right },
+    ] {
+        let end = Instruction::ReturnValue { from: to };
+        let program = assembled(2, 3, vec![instruction, end]);
+        let result = call(&mut machine(), &program, &[1, 0]);
+        assert_eq!(result, Err(Stop::DivisionByZero), "{instruction:?}");
+    }
+
+    let end = Instruction::ReturnValue { from: to };
+    let converted = |instruction, value: u64| {
+        let program = assembled(1, 3, vec![instruction, end]);
+        run(&mut machine(), &program, &[value]).unwrap()
+    };
+    let to_double = converted(Instruction::UintToDouble { to, from }, int_to_bits(-1));
+    assert_eq!(to_double, 4_294_967_295.0_f64.to_bits());
+    let to_uint = converted(Instruction::DoubleToUint { to, from }, 3e9_f64.to_bits());
+    assert_eq!(to_uint, 3_000_000_000);
+}
+
+#[test]
 fn numbers_are_calculated() {
     let (to, left, right, from) = (Register(2), Register(0), Register(1), Register(0));
     for (instruction, expected) in [

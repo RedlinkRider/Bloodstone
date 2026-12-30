@@ -42,5 +42,10 @@ pub(crate) const fn order(left: i32, right: i32) -> i32 {
     (left > right) as i32 - (left < right) as i32
 }
 
+/// The same for `uint`.
+pub(crate) const fn order_unsigned(left: u32, right: u32) -> i32 {
+    (left > right) as i32 - (left < right) as i32
+}
+
 #[cfg(test)]
 mod tests;

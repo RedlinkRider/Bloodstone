@@ -117,6 +117,21 @@ impl Bytecode {
             Instruction::LessEqualInt { to, left, right } => {
                 writeln!(out, "less.int  r{} = r{} <= r{}", to.0, left.0, right.0)
             }
+            Instruction::DivUint { to, left, right } => {
+                writeln!(out, "div.uint  r{} = r{} / r{}", to.0, left.0, right.0)
+            }
+            Instruction::RemUint { to, left, right } => {
+                writeln!(out, "rem.uint  r{} = r{} % r{}", to.0, left.0, right.0)
+            }
+            Instruction::OrderUint { to, left, right } => {
+                writeln!(out, "ord.uint  r{} = r{} <>= r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessUint { to, left, right } => {
+                writeln!(out, "less.uint r{} = r{} < r{}", to.0, left.0, right.0)
+            }
+            Instruction::LessEqualUint { to, left, right } => {
+                writeln!(out, "less.uint r{} = r{} <= r{}", to.0, left.0, right.0)
+            }
             Instruction::IsZero { to, from } => writeln!(out, "not       r{} = !r{}", to.0, from.0),
             Instruction::IsNotZero { to, from } => {
                 writeln!(out, "bool      r{} = r{} != 0", to.0, from.0)
@@ -167,6 +182,12 @@ impl Bytecode {
             Instruction::DoubleToInt { to, from } => {
                 writeln!(out, "to.int    r{} = double r{}", to.0, from.0)
             }
+            Instruction::UintToDouble { to, from } => {
+                writeln!(out, "to.dbl    r{} = uint r{}", to.0, from.0)
+            }
+            Instruction::DoubleToUint { to, from } => {
+                writeln!(out, "to.uint   r{} = double r{}", to.0, from.0)
+            }
             Instruction::IsNotZeroDouble { to, from } => {
                 writeln!(out, "bool.dbl  r{} = r{} != 0", to.0, from.0)
             }
@@ -204,6 +225,20 @@ impl Bytecode {
                 target,
             } => {
                 writeln!(out, "jump.int  {target} if r{} <= r{}", left.0, right.0)
+            }
+            Instruction::JumpIfLessUint {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.uint {target} if r{} < r{}", left.0, right.0)
+            }
+            Instruction::JumpIfLessEqualUint {
+                left,
+                right,
+                target,
+            } => {
+                writeln!(out, "jump.uint {target} if r{} <= r{}", left.0, right.0)
             }
             Instruction::Switch { value, index } => {
                 write!(out, "switch    r{}: ", value.0)?;

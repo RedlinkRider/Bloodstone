@@ -38,5 +38,22 @@ pub(crate) fn to_int(value: f64) -> i32 {
     i32::MIN
 }
 
+/// Drops the fraction, and all bits but the lower 32.
+// QUIRK(a-fraction-becomes-a-uint-in-two-ways): this is one of them. Seen in
+// UZDoom 5.0.4.
+pub(crate) fn to_uint(value: f64) -> u32 {
+    if value.abs() < 9_223_372_036_854_775_808.0 {
+        #[expect(clippy::cast_possible_truncation, reason = "it was checked to fit")]
+        let whole = value as i64;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "only the lower bits are wanted"
+        )]
+        return whole as u32;
+    }
+    0
+}
+
 #[cfg(test)]
 mod tests;

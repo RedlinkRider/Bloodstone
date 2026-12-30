@@ -159,6 +159,17 @@ double large = 1e10;
 int(large)                            // -2147483648
 ```
 
+### A fraction becomes a uint in two ways
+
+Setting a variable that exists converts a `double` as for an `int`, so everything from 2147483648 on becomes that number. A new variable, an argument, a result, one of several results and a cast keep the lower 32 bits instead.
+
+```c
+double large = 3000000005.0;
+uint a = large;                       // 3000000005
+a = large;                            // 2147483648
+a = uint(large);                      // 3000000005
+```
+
 ### What is not a number is greater than everything
 
 `>` and `>=` are worked out as the opposites of `<=` and `<`. With something that is not a number, such as the square root of -1, all four should be false, but these two are true.

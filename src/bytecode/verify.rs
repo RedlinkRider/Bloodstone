@@ -40,6 +40,8 @@ impl Bytecode {
                 | Instruction::NegDouble { to, from }
                 | Instruction::IntToDouble { to, from }
                 | Instruction::DoubleToInt { to, from }
+                | Instruction::UintToDouble { to, from }
+                | Instruction::DoubleToUint { to, from }
                 | Instruction::IsNotZeroDouble { to, from }
                 | Instruction::AddConstantInt { to, from, .. }
                 | Instruction::NegInt { to, from }
@@ -72,6 +74,11 @@ impl Bytecode {
                 | Instruction::EqualInt { to, left, right }
                 | Instruction::NotEqualInt { to, left, right }
                 | Instruction::LessInt { to, left, right }
+                | Instruction::DivUint { to, left, right }
+                | Instruction::RemUint { to, left, right }
+                | Instruction::OrderUint { to, left, right }
+                | Instruction::LessUint { to, left, right }
+                | Instruction::LessEqualUint { to, left, right }
                 | Instruction::LessEqualInt { to, left, right } => {
                     exists(to) && exists(left) && exists(right)
                 }
@@ -98,6 +105,16 @@ impl Bytecode {
                     target,
                 }
                 | Instruction::JumpIfLessInt {
+                    left,
+                    right,
+                    target,
+                }
+                | Instruction::JumpIfLessUint {
+                    left,
+                    right,
+                    target,
+                }
+                | Instruction::JumpIfLessEqualUint {
                     left,
                     right,
                     target,

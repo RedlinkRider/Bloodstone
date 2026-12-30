@@ -322,6 +322,28 @@ fn run_function(
                 let is_so = int(registers, left) <= int(registers, right);
                 set(registers, to, is_so.into());
             }
+            Instruction::DivUint { to, left, right } => {
+                let (left, right) = (uint(registers, left), uint(registers, right));
+                let result = left.checked_div(right).ok_or(Stop::DivisionByZero)?;
+                set(registers, to, result.into());
+            }
+            Instruction::RemUint { to, left, right } => {
+                let (left, right) = (uint(registers, left), uint(registers, right));
+                let result = left.checked_rem(right).ok_or(Stop::DivisionByZero)?;
+                set(registers, to, result.into());
+            }
+            Instruction::OrderUint { to, left, right } => {
+                let (left, right) = (uint(registers, left), uint(registers, right));
+                set_int(registers, to, integer::order_unsigned(left, right));
+            }
+            Instruction::LessUint { to, left, right } => {
+                let is_so = uint(registers, left) < uint(registers, right);
+                set(registers, to, is_so.into());
+            }
+            Instruction::LessEqualUint { to, left, right } => {
+                let is_so = uint(registers, left) <= uint(registers, right);
+                set(registers, to, is_so.into());
+            }
             Instruction::IsZero { to, from } => {
                 let is_so = int(registers, from) == 0;
                 set(registers, to, is_so.into());
@@ -391,6 +413,13 @@ fn run_function(
             Instruction::DoubleToInt { to, from } => {
                 set_int(registers, to, double::to_int(double(registers, from)));
             }
+            Instruction::UintToDouble { to, from } => {
+                set_double(registers, to, uint(registers, from).into());
+            }
+            Instruction::DoubleToUint { to, from } => {
+                let value = double::to_uint(double(registers, from));
+                set(registers, to, value.into());
+            }
             Instruction::IsNotZeroDouble { to, from } => {
                 let is_so = double(registers, from) != 0.0;
                 set(registers, to, is_so.into());
@@ -442,6 +471,24 @@ fn run_function(
                     *next = target as usize;
                 }
             }
+            Instruction::JumpIfLessUint {
+                left,
+                right,
+                target,
+            } => {
+                if uint(registers, left) < uint(registers, right) {
+                    *next = target as usize;
+                }
+            }
+            Instruction::JumpIfLessEqualUint {
+                left,
+                right,
+                target,
+            } => {
+                if uint(registers, left) <= uint(registers, right) {
+                    *next = target as usize;
+                }
+            }
             Instruction::Switch { value, index } => {
                 let cases = code.switches.get(index as usize);
                 let cases = cases.ok_or(Stop::Broken)?;
@@ -480,6 +527,10 @@ fn set(registers: &mut Window, to: Register, value: u64) {
 
 fn int(registers: &Window, from: Register) -> i32 {
     int_from_bits(get(registers, from))
+}
+
+fn uint(registers: &Window, from: Register) -> u32 {
+    int(registers, from).cast_unsigned()
 }
 
 fn set_int(registers: &mut Window, to: Register, value: i32) {

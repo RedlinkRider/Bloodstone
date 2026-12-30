@@ -176,6 +176,37 @@ pub(crate) enum Instruction {
         left: Register,
         right: Register,
     },
+    // These take both as `uint`. The first two end the call if `right` is 0.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    DivUint {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    RemUint {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    OrderUint {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    LessUint {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    LessEqualUint {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
     IsZero {
         to: Register,
         from: Register,
@@ -262,6 +293,17 @@ pub(crate) enum Instruction {
         to: Register,
         from: Register,
     },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    UintToDouble {
+        to: Register,
+        from: Register,
+    },
+    /// Drops the fraction and all bits but the lower 32.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    DoubleToUint {
+        to: Register,
+        from: Register,
+    },
     IsNotZeroDouble {
         to: Register,
         from: Register,
@@ -294,6 +336,18 @@ pub(crate) enum Instruction {
         target: u32,
     },
     JumpIfLessEqualInt {
+        left: Register,
+        right: Register,
+        target: u32,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    JumpIfLessUint {
+        left: Register,
+        right: Register,
+        target: u32,
+    },
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    JumpIfLessEqualUint {
         left: Register,
         right: Register,
         target: u32,
@@ -354,6 +408,11 @@ impl Instruction {
             | Self::NotEqualInt { to, .. }
             | Self::LessInt { to, .. }
             | Self::LessEqualInt { to, .. }
+            | Self::DivUint { to, .. }
+            | Self::RemUint { to, .. }
+            | Self::OrderUint { to, .. }
+            | Self::LessUint { to, .. }
+            | Self::LessEqualUint { to, .. }
             | Self::IsZero { to, .. }
             | Self::IsNotZero { to, .. }
             | Self::LoadDouble { to, .. }
@@ -371,6 +430,8 @@ impl Instruction {
             | Self::NegDouble { to, .. }
             | Self::IntToDouble { to, .. }
             | Self::DoubleToInt { to, .. }
+            | Self::UintToDouble { to, .. }
+            | Self::DoubleToUint { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }
@@ -385,7 +446,9 @@ impl Instruction {
             | Self::JumpIfEqualInt { target, .. }
             | Self::JumpIfNotEqualInt { target, .. }
             | Self::JumpIfLessInt { target, .. }
-            | Self::JumpIfLessEqualInt { target, .. } => Some(target),
+            | Self::JumpIfLessEqualInt { target, .. }
+            | Self::JumpIfLessUint { target, .. }
+            | Self::JumpIfLessEqualUint { target, .. } => Some(target),
             _ => None,
         }
     }

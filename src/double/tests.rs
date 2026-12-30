@@ -1,4 +1,4 @@
-use super::{divide, is_like, order, remainder, to_int};
+use super::{divide, is_like, order, remainder, to_int, to_uint};
 
 // All expected values but the order come from UZDoom 5.0.4.
 
@@ -48,4 +48,24 @@ fn a_number_loses_its_fraction_and_has_to_fit() {
 fn the_order_is_a_number() {
     let found = [(1.0, 2.5), (2.5, 2.5), (3.0, 2.5)].map(|(left, right)| order(left, right));
     assert_eq!(found, [-1, 0, 1]);
+}
+
+#[test]
+fn a_uint_keeps_the_lower_bits() {
+    for (value, expected) in [
+        (1.9, 1),
+        (-0.5, 0),
+        (-1.0, u32::MAX),
+        (3_000_000_000.7, 3_000_000_000),
+        (4_294_967_295.5, u32::MAX),
+        (4_294_967_297.0, 1),
+        (1e10, 1_410_065_408),
+        (-3e9, 1_294_967_296),
+        (9_223_372_036_854_775_807.0, 0),
+        (1e300, 0),
+        (f64::NEG_INFINITY, 0),
+        (f64::NAN, 0),
+    ] {
+        assert_eq!(to_uint(value), expected, "{value}");
+    }
 }

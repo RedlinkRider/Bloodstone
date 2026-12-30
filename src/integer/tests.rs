@@ -1,4 +1,6 @@
-use super::{divide, order, remainder, shift_left, shift_right, shift_right_unsigned};
+use super::{
+    divide, order, order_unsigned, remainder, shift_left, shift_right, shift_right_unsigned,
+};
 
 const MIN: i32 = i32::MIN;
 
@@ -34,4 +36,10 @@ fn the_order_is_a_number() {
         [(1, 2), (2, 2), (MIN, i32::MAX), (3, 2)].map(|(a, b)| order(a, b)),
         [-1, 0, -1, 1]
     );
+}
+
+#[test]
+fn the_order_of_uint_has_no_negative_numbers() {
+    let pairs = [(1, 2), (2, 2), (u32::MAX, 1)];
+    assert_eq!(pairs.map(|(a, b)| order_unsigned(a, b)), [-1, 0, 1]);
 }
