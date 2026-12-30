@@ -92,6 +92,20 @@ impl Index {
         Some(id)
     }
 
+    /// The class or struct that an extension adds to.
+    // QUIRK(an-extension-of-nothing-is-ignored): also of a class in another
+    // package. Seen in UZDoom 5.0.4.
+    pub(super) fn extended_class(&self, part: &tree::Class<'_>, package: usize) -> Option<ClassId> {
+        let id = self.find_class(part.name.text)?;
+        let class = self.classes.get(id.index())?;
+        (class.package == package && !part.is_struct).then_some(id)
+    }
+
+    pub(super) fn is_abstract(&self, class: ClassId) -> bool {
+        let class = self.classes.get(class.index());
+        class.is_some_and(|it| it.is_abstract)
+    }
+
     /// Finds the parents of all classes. Afterwards no row of parents is too
     /// long or leads back to its start.
     pub(super) fn link_parents<'a, 'text: 'a>(

@@ -9,4 +9,4 @@ class Monster
 	void F(out int a) {} // ERROR: `out` is not supported yet
 }
 
-extend class Monster { int health; } // ERROR: the extension of `Monster` is not supported yet
+extend class Monster { int health; }

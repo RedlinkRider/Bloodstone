@@ -30,7 +30,7 @@ impl Kind {
     // Seen in UZDoom 5.0.4.
     pub(super) fn of(
         function: &tree::Function<'_>,
-        class: &tree::Modifiers,
+        in_abstract_class: bool,
         errors: &mut Errors,
     ) -> Self {
         let words = [
@@ -59,7 +59,7 @@ impl Kind {
             errors.report(function.name.span, message);
         }
         if kind == Self::Abstract {
-            let problem = if !class.has(Modifier::Abstract) {
+            let problem = if !in_abstract_class {
                 Some("only an `abstract` class can have an `abstract` function")
             } else if function.body.is_some() {
                 Some("an `abstract` function has no body")

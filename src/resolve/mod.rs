@@ -150,6 +150,7 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     // The types of members need all classes, and those of functions also the
     // enumerations.
     let mut packages = Vec::new();
+    let mut extensions = Vec::new();
     for (package, tree) in trees.into_iter().enumerate() {
         refuse_parts(&tree, errors);
         for name in &tree.enumerations {
@@ -163,11 +164,16 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
             Some((id, class))
         });
         packages.push((classes.collect::<Vec<_>>(), tree.constants));
+        let parts = tree.extensions.into_iter().filter_map(|part| {
+            let id = resolved.index.extended_class(&part, package)?;
+            Some((id, part))
+        });
+        extensions.push(parts.collect::<Vec<_>>());
         values.push(tree.values);
     }
     let classes = packages.iter().flat_map(|(classes, _)| classes);
     resolved.index.link_parents(classes.clone(), errors);
-    for (id, class) in classes.clone() {
+    for (id, class) in classes.clone().chain(extensions.iter().flatten()) {
         for name in &class.enumerations {
             let member = Member::Enumeration;
             resolved.index.add_member(*id, *name, member, errors);
@@ -175,8 +181,9 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     }
     let class_names: Vec<_> = classes.map(|(id, class)| (*id, class.name)).collect();
     let mut fields = Vec::new();
-    for (package, (classes, constants)) in packages.into_iter().enumerate() {
-        for (id, class) in classes {
+    let packages = packages.into_iter().zip(extensions).enumerate();
+    for (package, ((classes, constants), extensions)) in packages {
+        for (id, class) in classes.into_iter().chain(extensions) {
             fields.extend(class.fields.iter().map(|it| (id, it.name)));
             resolved.declare_members(id, class, package, &mut bodies, errors);
         }
@@ -217,10 +224,8 @@ fn refuse_parts(tree: &Tree<'_>, errors: &mut Errors) {
         refuse(it.class.name, "the mixin");
     });
     let classes = mixins.map(|it| &it.class).collect::<Vec<_>>();
-    for extension in &tree.extensions {
-        refuse(extension.name, "the extension of");
-    }
-    for class in classes.into_iter().chain(&tree.classes) {
+    let written = tree.classes.iter().chain(&tree.extensions);
+    for class in classes.into_iter().chain(written) {
         for part in std::iter::once(class).chain(&class.structs) {
             if part.is_struct {
                 refuse(part.name, "the struct");
@@ -280,14 +285,13 @@ impl<'text> Resolved<'text> {
         errors: &mut Errors,
     ) {
         refuse_unsupported(&class, errors);
-        let class_modifiers = class.modifiers;
         for function in class.functions {
             let name = function.name;
             let member = Member::Function(FunctionId::new(self.functions.len()));
             if !self.index.add_member(id, name, member, errors) {
                 continue;
             }
-            let kind = Kind::of(&function, &class_modifiers, errors);
+            let kind = Kind::of(&function, self.index.is_abstract(id), errors);
             let is_method = !function.modifiers.has(Modifier::Static);
             let mut signature = self.index.signature(&function, id, package, errors);
             if is_method {

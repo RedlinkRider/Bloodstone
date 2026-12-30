@@ -340,6 +340,10 @@ stubborn.Left = 3; stubborn.Destroy();
 stubborn.Calls                        // 4
 ```
 
+### An extension of nothing is ignored
+
+`extend class Imp { int rage; }` adds to the class `Imp` of the same package. If the package has no such class, the whole extension is dropped without a word, even if another package has one. The first sign of the mistake is that `rage` is unknown elsewhere.
+
 ### Only fields forget a destroyed object
 
 A field whose object is destroyed reads as `null`. A variable, a parameter or a result still reaches the object, with all its fields and methods. So the same object can be there and not be there, even within one line.
