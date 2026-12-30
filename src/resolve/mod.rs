@@ -99,6 +99,8 @@ pub(crate) enum Meaning {
     Constant(ConstantId),
     /// The class before the name of a function or constant. It is not a value.
     Class(ClassId),
+    /// A call of `new`, which creates an object of the class.
+    New(ClassId),
     /// Nothing, which has been reported.
     Unknown,
 }

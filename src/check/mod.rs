@@ -641,6 +641,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                 }
                 _ => Found::Neither,
             },
+            (_, Meaning::New(class)) => {
+                self.add(ExpressionKind::New(class), Some(Type::Object(class)), span)
+            }
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }

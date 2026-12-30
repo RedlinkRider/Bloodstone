@@ -419,6 +419,10 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 
 `let target = null;` crashes the whole game, as `null` does not tell the type. Bloodstone reports an error.
 
+### New without a name
+
+`new("")` and `new("None")` crash the whole game. Bloodstone reports an unknown class.
+
 ### Many results
 
 A function with 9 results works, but one with 12 crashes UZDoom while loading. In Bloodstone, their number has no limit of its own.

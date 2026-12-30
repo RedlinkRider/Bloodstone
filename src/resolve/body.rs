@@ -7,7 +7,7 @@ use super::{Body, ConstantId, Index, Meaning, Resolved, Unresolved, already_exis
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{
-    self, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
+    self, Argument, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
 };
 use crate::source::Span;
 use crate::types::{ClassId, Type};
@@ -244,6 +244,14 @@ impl<'all, 'text> Scope<'all, 'text> {
     fn give_roles(&mut self, id: ExpressionId) {
         let tree = self.tree;
         match tree.expressions.get(id.0).map(|it| &it.kind) {
+            Some(ExpressionKind::Call(called, arguments)) if self.creates(*called) => {
+                self.set_role(*called, Role::Settled);
+                for argument in arguments {
+                    if self.quoted_at(argument.value.id).is_some() {
+                        self.set_role(argument.value.id, Role::Settled);
+                    }
+                }
+            }
             Some(&ExpressionKind::Call(called, _)) if self.is_named(called) => {
                 self.set_role(called, Role::Called);
             }
@@ -269,6 +277,9 @@ impl<'all, 'text> Scope<'all, 'text> {
             (ExpressionKind::Name(text), Role::Called) => self.function(text, expression.span),
             (ExpressionKind::Name(text), Role::Value) => self.value(text, expression.span),
             (ExpressionKind::Member(object, name), _) => self.member(*object, *name, role),
+            (ExpressionKind::Call(called, arguments), _) if self.creates(*called) => {
+                self.created(arguments, expression.span)
+            }
             (ExpressionKind::Call(called, _), _) => {
                 if !self.is_named(*called) {
                     let message = "only a function can be called";
@@ -353,13 +364,73 @@ impl<'all, 'text> Scope<'all, 'text> {
         }
         let message = if self.index.class(id).is_some() {
             "a cast to a class is not supported yet".to_owned()
-        } else if text.eq_ignore_ascii_case("new") {
-            "`new` is not supported yet".to_owned()
         } else {
             format!("unknown function {}", quoted(text))
         };
         self.errors.report(span, message);
         Meaning::Unknown
+    }
+
+    /// Whether a call of that is `new`, and not a function with this name.
+    fn creates(&self, called: ExpressionId) -> bool {
+        let called = self.tree.expressions.get(called.0).map(|it| &it.kind);
+        let is_new =
+            matches!(called, Some(ExpressionKind::Name(it)) if it.eq_ignore_ascii_case("new"));
+        is_new && {
+            let id = self.names.find("new");
+            let member = self.class.zip(id);
+            let member = member.and_then(|(class, id)| self.index.member(class, id));
+            !matches!(member, Some(Member::Function(_)))
+        }
+    }
+
+    /// The text of an expression that is only text or a name in quotes.
+    fn quoted_at(&self, id: ExpressionId) -> Option<&'text str> {
+        match self.tree.expressions.get(id.0)?.kind {
+            ExpressionKind::Text(text) | ExpressionKind::QuotedName(text) => Some(text),
+            _ => None,
+        }
+    }
+
+    /// The class of the object that `new` creates.
+    fn created(&mut self, arguments: &[Argument<'text>], span: Span) -> Meaning {
+        let id = match arguments {
+            [] if self.class.is_some() => self.class,
+            [Argument { name: None, value }] => {
+                if let Some(text) = self.quoted_at(value.id) {
+                    let class = self.names.find(text).and_then(|it| self.index.class(it));
+                    if class.is_none() {
+                        let message = format!("unknown class {}", quoted(text));
+                        self.errors.report(self.span(value.id), message);
+                    }
+                    class
+                } else {
+                    // Otherwise it has its own error.
+                    if self.meanings.get(value.id.0) != Some(&Meaning::Unknown) {
+                        let message = "`new` needs a name in quotes; others are not supported yet";
+                        self.errors.report(self.span(value.id), message);
+                    }
+                    None
+                }
+            }
+            _ => {
+                let message = "`new` takes the name of one class, as in `new(\"Object\")`";
+                self.errors.report(span, message);
+                None
+            }
+        };
+        let class = id.and_then(|it| self.index.classes.get(it.index()));
+        if let Some(class) = class.filter(|it| it.is_abstract) {
+            let name = quoted(&class.name);
+            let message = format!("the class {name} is `abstract`, so it has no objects itself");
+            self.errors.report(span, message);
+        }
+        id.map_or(Meaning::Unknown, Meaning::New)
+    }
+
+    fn span(&self, id: ExpressionId) -> Span {
+        let expression = self.tree.expressions.get(id.0);
+        expression.map(|it| it.span).unwrap_or_default()
     }
 
     /// `object.name`, where only a class can be the object for now.

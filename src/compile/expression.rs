@@ -238,6 +238,10 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::LoadInt { to, value: 0 })
             }
+            ExpressionKind::New(class) => {
+                let to = self.take()?;
+                (to, Instruction::New { to, class })
+            }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);

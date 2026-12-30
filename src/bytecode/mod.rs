@@ -319,7 +319,6 @@ pub(crate) enum Instruction {
     },
     /// Creates an object, whose fields are all 0. A register with an object
     /// holds its number as an `int`, and 0 if it is `null`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the compiler comes next"))]
     New {
         to: Register,
         class: ClassId,

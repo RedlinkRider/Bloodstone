@@ -9,7 +9,7 @@ class Unsupported
 
 	static void Objects(int a)
 	{
-		new("A"); // ERROR: `new` is not supported yet // ERROR: text is not supported yet
+		new(a); // ERROR: `new` needs a name in quotes; others are not supported yet
 		a is "A"; // ERROR: `is` is not supported yet
 		Super.F(); // ERROR: `super` is not supported yet
 	}

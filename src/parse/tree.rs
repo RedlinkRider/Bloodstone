@@ -307,10 +307,8 @@ pub(crate) enum ExpressionKind<'text> {
     Truth(bool),
     Null,
     /// What stands between quotes, as the script writes it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
     Text(&'text str),
     /// The same between single quotes, which is a name.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
     QuotedName(&'text str),
     Name(&'text str),
     /// `super`, which is the object seen as one of its parent class.

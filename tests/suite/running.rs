@@ -117,6 +117,18 @@ fn only_a_fitting_function_is_found() {
     assert!(program.function::<(i32,), i32>("T", "F").is_err());
 }
 
+/// Hosts cannot take objects yet.
+#[test]
+fn a_function_with_objects_is_described_with_their_classes() {
+    let program = program("static T F(T a, Object b) { return a; }");
+
+    let error = program.function::<(i32, i32), i32>("T", "F").unwrap_err();
+
+    assert_eq!(error.kind(), FindErrorKind::OtherTypes);
+    let message = "`T.F` is declared as `T (T, Object)`, not `int (int, int)`";
+    assert_eq!(error.to_string(), message);
+}
+
 #[test]
 fn a_failed_call_says_where_and_the_session_stays_usable() {
     let program = program(
@@ -190,6 +202,20 @@ fn each_limit_has_its_own_error_and_a_safe_default() {
         .unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooManyNestedCalls);
     assert_eq!((error.trace().len(), error.left_out()), (100, 19_900));
+}
+
+/// They stay when a call ends, so the limit holds for all calls together.
+#[test]
+fn endless_objects_reach_the_limit_of_memory() {
+    let program = program("static void Make() { for (int i = 0; i < 1000; i++) new(\"T\"); }");
+    let make = program.function::<(), ()>("T", "Make").unwrap();
+    let mut session = started(&program, Limits::default().with_memory(100_000));
+
+    assert_eq!(session.call(&make, (), &mut ()), Ok(()));
+    let errors = (0..10).filter_map(|_| session.call(&make, (), &mut ()).err());
+    let kinds: Vec<_> = errors.map(|it| it.kind()).collect();
+
+    assert!(kinds.contains(&CallErrorKind::TooMuchMemory), "{kinds:?}");
 }
 
 #[test]

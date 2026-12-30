@@ -26,6 +26,8 @@ pub(super) struct Class {
     parent: Option<ClassId>,
     /// Whether it cannot be a parent.
     is_final: bool,
+    /// Whether it has no objects of its own.
+    pub(super) is_abstract: bool,
     members: BTreeMap<NameId, Member>,
 }
 
@@ -68,6 +70,7 @@ impl Index {
             package,
             parent: None,
             is_final: class.modifiers.has(Modifier::Final),
+            is_abstract: class.modifiers.has(Modifier::Abstract),
             members: BTreeMap::new(),
         });
         Some(id)
