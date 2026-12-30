@@ -329,7 +329,6 @@ pub(crate) enum ExpressionKind<'text> {
     /// `++` or `--`
     Step(Step, ExpressionId),
     /// `object is class`
-    #[cfg_attr(not(test), expect(dead_code, reason = "only refused so far"))]
     Is(ExpressionId, ExpressionId),
 }
 

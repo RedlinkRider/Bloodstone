@@ -130,6 +130,8 @@ pub(crate) enum Meaning {
     Field(Field),
     /// A call of `new`, which creates an object of the class.
     New(ClassId),
+    /// The class in `object is class`. No object is one without it.
+    Is(Option<ClassId>),
     /// Nothing, which has been reported.
     Unknown,
 }

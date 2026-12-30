@@ -330,7 +330,6 @@ pub(crate) enum Instruction {
     },
     /// Sets `to` to 1 if the object is one of the class or of one below it,
     /// otherwise to 0, also for `null`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
     IsClass {
         to: Register,
         object: Register,
@@ -338,7 +337,6 @@ pub(crate) enum Instruction {
     },
     /// Sets `to` to the object if it is one of the class or of one below it,
     /// otherwise to `null`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "only tests use it so far"))]
     Cast {
         to: Register,
         object: Register,

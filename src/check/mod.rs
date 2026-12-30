@@ -639,6 +639,12 @@ impl<'all, 'text> Checker<'all, 'text> {
             (_, Meaning::New(class)) => {
                 self.add(ExpressionKind::New(class), Some(Type::Object(class)), span)
             }
+            (&parsed::ExpressionKind::Is(object, _), Meaning::Is(class)) => {
+                let object = self.value(object);
+                let object = object.filter(|it| self.object(*it).is_some());
+                let kind = object.map(|it| (ExpressionKind::Is(it, class), Type::Bool));
+                self.add_found(kind, span)
+            }
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }
@@ -762,7 +768,11 @@ impl<'all, 'text> Checker<'all, 'text> {
     /// Checks a type that is called like a function, such as `int(1.5)`.
     fn cast(&mut self, needed: Type, arguments: &[Argument<'_>], span: Span) -> Found {
         if arguments.len() != 1 {
-            let message = wrong_count(needed.word().unwrap_or_default(), 1..=1, arguments.len());
+            let name = match needed {
+                Type::Object(class) => self.program.index.class_name(class),
+                _ => needed.word().unwrap_or_default().into(),
+            };
+            let message = wrong_count(&name, 1..=1, arguments.len());
             self.errors.report(span, message);
         }
         for name in arguments.iter().filter_map(|it| it.name) {
@@ -773,6 +783,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         let [Some(value)] = &values[..] else {
             return Found::Neither;
         };
+        if let Type::Object(class) = needed {
+            return self.cast_object(*value, class, span);
+        }
         if !self.expect(*value, needed) {
             return Found::Neither;
         }

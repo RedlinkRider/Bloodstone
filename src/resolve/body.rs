@@ -260,7 +260,9 @@ impl<'all, 'text> Scope<'all, 'text> {
             Some(&ExpressionKind::Call(called, _)) if self.is_named(called) => {
                 self.set_role(called, Role::Called);
             }
-            Some(&ExpressionKind::Is(_, class)) => self.set_role(class, Role::Settled),
+            Some(&ExpressionKind::Is(_, class)) if self.quoted_at(class).is_some() => {
+                self.set_role(class, Role::Settled);
+            }
             Some(&ExpressionKind::Member(object, _)) if self.is_super(object) => {
                 self.set_role(object, Role::Settled);
             }
@@ -304,7 +306,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                 self.errors.report(expression.span, message);
                 Meaning::Unknown
             }
-            (ExpressionKind::Is(..), _) => self.unsupported("`is`", expression.span),
+            (&ExpressionKind::Is(_, class), _) => self.asked(class),
             (
                 ExpressionKind::Integer { .. }
                 | ExpressionKind::Double(_)
@@ -376,11 +378,10 @@ impl<'all, 'text> Scope<'all, 'text> {
         if let Some(needed) = TypeName::find(text).and_then(TypeName::value) {
             return Meaning::Cast(needed);
         }
-        let message = if self.index.class(id).is_some() {
-            "a cast to a class is not supported yet".to_owned()
-        } else {
-            format!("unknown function {}", quoted(text))
-        };
+        if let Some(class) = self.index.class(id) {
+            return Meaning::Cast(Type::Object(class));
+        }
+        let message = format!("unknown function {}", quoted(text));
         self.errors.report(span, message);
         Meaning::Unknown
     }
@@ -410,23 +411,7 @@ impl<'all, 'text> Scope<'all, 'text> {
     fn created(&mut self, arguments: &[Argument<'text>], span: Span) -> Meaning {
         let id = match arguments {
             [] if self.class.is_some() => self.class,
-            [Argument { name: None, value }] => {
-                if let Some(text) = self.quoted_at(value.id) {
-                    let class = self.names.find(text).and_then(|it| self.index.class(it));
-                    if class.is_none() {
-                        let message = format!("unknown class {}", quoted(text));
-                        self.errors.report(self.span(value.id), message);
-                    }
-                    class
-                } else {
-                    // Otherwise it has its own error.
-                    if self.meanings.get(value.id.0) != Some(&Meaning::Unknown) {
-                        let message = "`new` needs a name in quotes; others are not supported yet";
-                        self.errors.report(self.span(value.id), message);
-                    }
-                    None
-                }
-            }
+            [Argument { name: None, value }] => self.class_quoted(value.id, "new"),
             _ => {
                 let message = "`new` takes the name of one class, as in `new(\"Object\")`";
                 self.errors.report(span, message);
@@ -440,6 +425,35 @@ impl<'all, 'text> Scope<'all, 'text> {
             self.errors.report(span, message);
         }
         id.map_or(Meaning::Unknown, Meaning::New)
+    }
+
+    /// The class behind `is`.
+    // QUIRK(nothing-is-of-the-class-none): seen in UZDoom 5.0.4.
+    fn asked(&mut self, class: ExpressionId) -> Meaning {
+        let text = self.quoted_at(class);
+        if text.is_some_and(|it| it.is_empty() || it.eq_ignore_ascii_case("None")) {
+            return Meaning::Is(None);
+        }
+        let class = self.class_quoted(class, "is");
+        class.map_or(Meaning::Unknown, |it| Meaning::Is(Some(it)))
+    }
+
+    /// The class whose name stands in quotes behind `word`.
+    fn class_quoted(&mut self, id: ExpressionId, word: &str) -> Option<ClassId> {
+        let message = if let Some(text) = self.quoted_at(id) {
+            let class = self.names.find(text).and_then(|it| self.index.class(it));
+            if class.is_some() {
+                return class;
+            }
+            format!("unknown class {}", quoted(text))
+        } else if self.meanings.get(id.0) == Some(&Meaning::Unknown) {
+            // It has its own error.
+            return None;
+        } else {
+            format!("`{word}` needs a name in quotes; others are not supported yet")
+        };
+        self.errors.report(self.span(id), message);
+        None
     }
 
     fn span(&self, id: ExpressionId) -> Span {

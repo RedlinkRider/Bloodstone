@@ -257,6 +257,22 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::New { to, class })
             }
+            ExpressionKind::Is(object, class) => {
+                let object = self.place(object);
+                self.release(object);
+                let to = self.take()?;
+                let instruction = match class {
+                    Some(class) => Instruction::IsClass { to, object, class },
+                    None => Instruction::LoadInt { to, value: 0 },
+                };
+                (to, instruction)
+            }
+            ExpressionKind::Cast(object, class) => {
+                let object = self.place(object);
+                self.release(object);
+                let to = self.take()?;
+                (to, Instruction::Cast { to, object, class })
+            }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);

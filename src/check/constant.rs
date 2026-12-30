@@ -139,6 +139,8 @@ impl Checker<'_, '_> {
                 | ExpressionKind::Change(Place::Field { object, .. }, ..)
                 | ExpressionKind::Step(Place::Field { object, .. }, _) => *object,
                 ExpressionKind::Convert(first)
+                | ExpressionKind::Is(first, _)
+                | ExpressionKind::Cast(first, _)
                 | ExpressionKind::Field(first, _)
                 | ExpressionKind::Owner(first)
                 | ExpressionKind::Unary(_, first)

@@ -174,6 +174,11 @@ pub(crate) enum ExpressionKind {
     Null,
     /// Creates an object of the class.
     New(ClassId),
+    /// Whether an object is one of the class or of one below it. Without a
+    /// class, none is.
+    Is(ExpressionId, Option<ClassId>),
+    /// The object, or `null` if it is not one of the class or of one below it.
+    Cast(ExpressionId, ClassId),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
     /// A field of an object, which is read at once.

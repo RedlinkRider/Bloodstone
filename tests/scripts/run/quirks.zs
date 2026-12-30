@@ -80,8 +80,16 @@ class Checks
 		int int = 4; Test.Equal(int + int(2.5), 6);
 	}
 
+	static void Objects()
+	{
+		Object made = new("Object");
+		Test.Equal(made is "", 0);
+		Test.Equal(made is "None", 0);
+	}
+
 	static void Run()
 	{
+		Objects();
 		Order(); Constants(); Operators(); Numbers(); Results(); Names();
 	}
 }

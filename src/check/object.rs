@@ -6,7 +6,7 @@ use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::resolve::{Meaning, Member};
 use crate::source::Span;
-use crate::types::{Field, FunctionId, Type};
+use crate::types::{ClassId, Field, FunctionId, Type};
 
 impl Checker<'_, '_> {
     /// Whether a value of one type can be used as another one without a cast.
@@ -99,6 +99,32 @@ impl Checker<'_, '_> {
                 None
             }
         }
+    }
+
+    /// An expression that has to be an object or `null`, with its type.
+    pub(super) fn object(&mut self, id: ExpressionId) -> Option<Type> {
+        let expression = self.checked.expressions.get(id.0)?;
+        let (found, span) = (expression.result?, expression.span);
+        if !found.is_object() {
+            let message = format!("expected an object, found {}", self.described(found));
+            self.errors.report(span, message);
+            return None;
+        }
+        Some(found)
+    }
+
+    /// Checks a class that is called like a function, such as `Imp(monster)`.
+    pub(super) fn cast_object(&mut self, id: ExpressionId, class: ClassId, span: Span) -> Found {
+        let needed = Type::Object(class);
+        let kind = self.object(id).map(|found| {
+            // Nothing has to be asked while running if it always fits.
+            if self.fits(found, needed) {
+                ExpressionKind::Convert(id)
+            } else {
+                ExpressionKind::Cast(id, class)
+            }
+        });
+        self.add_found(kind.map(|it| (it, needed)), span)
     }
 
     /// The object that the function belongs to.

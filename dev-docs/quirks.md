@@ -295,6 +295,16 @@ Monster a = is_strong ? new("Imp") : new("Monster");   // error
 
 A constant can be read through an object, as in `imp.SIZE`. Only the class of the object matters: it can be `null`, and a call that gives it does not even run. The same holds for an object before a `static` function, as in `Find().Count()`.
 
+### Nothing is of the class None
+
+A class that does not exist is an error behind `is`, but not without a name or as `"None"`. No object is one of that class.
+
+```c
+imp is "Missing"                      // error
+imp is ""                             // false
+imp is "None"                         // false
+```
+
 ### An override keeps the default values
 
 An `override` cannot have default values. A call that leaves out an argument gets those of the first `virtual` function, whatever class the object has. Names of arguments, on the other hand, are those of the class that the script knows at that place.
