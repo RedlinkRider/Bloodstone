@@ -1,9 +1,10 @@
-//! Classes and functions.
+//! Classes, functions and statements.
 
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{Class, Function, Parameter, Tree, TypeName};
+use super::tree::{Body, Class, ExpressionKind, Function, Parameter, Statement, Tree, TypeName};
 use crate::error::quoted;
+use crate::source::Span;
 
 impl<'text> Reader<'text, '_> {
     /// Reads the whole script.
@@ -105,16 +106,19 @@ impl<'text> Reader<'text, '_> {
         if let Some(TokenKind::Keyword(Keyword::Const | Keyword::Unsafe)) = self.peek() {
             return self.unsupported();
         }
-        if self.is_at(Sign::LeftCurly) {
-            return self.fail("the body of a function is not supported yet");
-        }
-        self.expect(Sign::Semicolon, "`{` or `;`")?;
+        let body = if self.accept(Sign::Semicolon) {
+            None
+        } else {
+            self.expect(Sign::LeftCurly, "`{` or `;`")?;
+            Some(self.body()?)
+        };
         Ok(Function {
             name,
             is_static,
             is_native,
             result,
             parameters,
+            body,
         })
     }
 
@@ -165,6 +169,61 @@ impl<'text> Reader<'text, '_> {
             return self.unsupported();
         }
         Ok(*found)
+    }
+
+    /// Reads statements up to the closing bracket.
+    fn body(&mut self) -> Parsed<Body<'text>> {
+        let mut body = Body::default();
+        loop {
+            let span = self.span();
+            if self.accept(Sign::RightCurly) {
+                body.end = span;
+                return Ok(body);
+            }
+            if self.accept(Sign::Semicolon) {
+                continue;
+            }
+            let statement = match self.peek() {
+                None => return self.unexpected("`}` at the end of the function"),
+                Some(TokenKind::Keyword(Keyword::Return)) => {
+                    self.advance();
+                    self.results(&mut body, span)?
+                }
+                Some(TokenKind::Keyword(Keyword::Static)) => {
+                    return self.fail("`static` cannot stand in a function yet");
+                }
+                Some(TokenKind::Keyword(word)) if starts_statement(word) => {
+                    return self.unsupported();
+                }
+                Some(TokenKind::Sign(Sign::LeftCurly)) => return self.unsupported(),
+                Some(_) => self.evaluate(&mut body)?,
+            };
+            self.expect(Sign::Semicolon, "`;`")?;
+            body.statements.push(statement);
+        }
+    }
+
+    /// Reads what follows `return`, which stands at `span`.
+    fn results(&mut self, body: &mut Body<'text>, span: Span) -> Parsed<Statement> {
+        if self.is_at(Sign::Semicolon) {
+            return Ok(Statement::Return(span, None));
+        }
+        let value = self.expression(body)?;
+        if self.is_at(Sign::Comma) {
+            return self.fail("several results are not supported yet");
+        }
+        Ok(Statement::Return(span, Some(value)))
+    }
+
+    fn evaluate(&mut self, body: &mut Body<'text>) -> Parsed<Statement> {
+        let value = self.expression(body)?;
+        let last = body.expressions.last().map(|it| &it.kind);
+        // Two names in a row, such as `int damage`.
+        if let (Some(ExpressionKind::Name(_)), Some(TokenKind::Identifier(_))) = (last, self.peek())
+        {
+            return self.fail("a local variable is not supported yet");
+        }
+        Ok(Statement::Evaluate(value))
     }
 }
 

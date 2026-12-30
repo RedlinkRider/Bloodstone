@@ -24,11 +24,11 @@ class Declarations
 	static int NoName(int) { return 1; } // ERROR: expected the name of the parameter, found `)`
 	static int NoBody() return 1; // ERROR: expected `{` or `;`, found `return`
 	return 1; // ERROR: expected a function, found `return`
-	static int Fine(); ; // ERROR: expected a function, found `;`
+	static int Fine() { return 1; }; // ERROR: expected a function, found `;`
 }
 
 } // ERROR: expected a class, found `}`
 
 class { } // ERROR: expected the name of the class, found `{`
 
-class Last { static int Body() { return 1; } } // ERROR: the body of a function is not supported yet
+class Last { static int Faulty() { return; ) } } // ERROR: expected a value, found `)`

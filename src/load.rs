@@ -28,8 +28,8 @@ impl Program {
     /// Loads scripts, in the order of `packages`.
     ///
     /// **This always fails for now.** Only the first stage is built: it
-    /// reads classes and the declarations of functions, and reports what is wrong
-    /// with them or not supported yet.
+    /// reads classes, functions, sums and calls, and reports what is wrong with
+    /// them or not supported yet.
     ///
     /// # Errors
     ///

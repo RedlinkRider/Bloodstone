@@ -7,9 +7,7 @@ The concrete tasks at hand. The [roadmap](roadmap.md) holds the order of the lar
 It grows in parts, as described under [The parser](architecture.md#the-parser).
 
 - [ ] Read the parser of `zscript_parser`, and note which parts suit Bloodstone. The tokenizer is done.
-- [ ] Read only what the first running script needs: a class with one static function, integer parameters, a sum and `return`.
 - [ ] Read the words in `States` blocks, which follow other rules: sprite frames such as `[\]` are no words of the language.
-- [ ] Limit nesting, and test with damaged scripts that nothing panics or hangs.
 - [ ] Load included files through the host, by name, never from the disk directly.
 - [ ] Read text in quotes, names in quotes and fractional numbers, which only give an error now.
 - [ ] Compare with `zscript_parser` on the same scripts, outside this repository. List which of UZDoom's scripts Bloodstone reads.

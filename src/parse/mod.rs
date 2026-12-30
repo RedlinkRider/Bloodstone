@@ -1,6 +1,7 @@
 //! The first stage: from text to a syntax tree.
 
 mod declaration;
+mod expression;
 mod reader;
 mod token;
 mod tokenize;

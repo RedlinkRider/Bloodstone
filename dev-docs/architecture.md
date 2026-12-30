@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** Loading exists as a frame, and `parse` reads classes and the declarations of functions, but not their bodies. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** Loading exists as a frame, and `parse` reads classes, functions, sums and calls. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -50,6 +50,7 @@ Bloodstone has a parser of its own, which grows with the engine: each piece of s
 * Adapted parts are changed freely to fit Bloodstone: to improve them, and wherever they conflict with these documents. Our rules win.
 * Nobody has to use a part. Write our own where that serves Bloodstone better, and say why in the handover.
 * Every part is made safe when it arrives: no panics, limited nesting and tests with damaged scripts.
+* **Known deviation:** expressions may be nested 256 levels deep, because reading them uses the stack of the host. UZDoom 5.0.4 read 3,000. Long sums have no limit.
 * Syntax that is not supported yet gives an error that says so. It is never skipped.
 * `zscript_parser` is read, and compared with, in the [local checkout](engineering-standards.md#sources) `../zscript_parser`. Nothing in this repository may need it to build or to pass its checks.
 

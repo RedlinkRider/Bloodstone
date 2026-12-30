@@ -1,0 +1,39 @@
+class Statements
+{
+	static int NoSemicolon() { return 1 } // ERROR: expected `;`, found `}`
+	static int TwoValues() { return 1 2; } // ERROR: expected `;`, found `2`
+	static int NoValue() { return 1 + ; } // ERROR: expected a value, found `;`
+	static int NoBracket() { return (1; } // ERROR: expected `)`, found `;`
+	static int Vector() { return (1, 2); } // ERROR: a vector is not supported yet
+	static int Product() { return 1 * 2; } // ERROR: `*` is not supported yet
+	static int Negative() { return -1; } // ERROR: `-` is not supported yet
+	static int Truth() { return true; } // ERROR: `true` is not supported yet
+	static int NoArgument() { return F(1,,2); } // ERROR: leaving out an argument is not supported yet
+	static int Named() { return F(a: 1); } // ERROR: `:` is not supported yet
+	static int Open() { return F(1; } // ERROR: expected `,` or `)`, found `;`
+	static int NoMember() { return a.1; } // ERROR: a fractional number is not supported yet
+	static int BadMember() { return a.+; } // ERROR: expected a name after `.`, found `+`
+	static int Several() { return 1, 2; } // ERROR: several results are not supported yet
+
+	static void Loop()
+	{
+		for (int i = 0; i < 5; i++) // ERROR: `for` is not supported yet
+		{
+			Take(i);
+		}
+	}
+
+	static void Local()
+	{
+		int damage = 5; // ERROR: a local variable is not supported yet
+		return );
+	}
+
+	static void NotClosed()
+	{
+		return;
+
+	static void Next() // ERROR: `static` cannot stand in a function yet
+	{
+	}
+}

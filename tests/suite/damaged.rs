@@ -1,6 +1,8 @@
 //! Damaged and hostile scripts, which must never crash or hang Bloodstone.
 //! A crash fails the test, and a hang is noticed by whoever runs it.
 
+use std::thread;
+
 use bloodstone::{Package, Program};
 
 use crate::scripts::scripts_in;
@@ -45,9 +47,36 @@ fn long_and_deep_scripts() {
         repeated(")", 10_000)
     )));
     survive(&function(&format!("1{}", repeated(" + 1", 100_000))));
-    for part in [
-        "$", "\"", "\\\"", "'", "/*", "/", "#", ".", "0x", "1.", "9", "a", "\u{e9}", "{",
-    ] {
-        survive(&repeated(part, 1_000_000));
-    }
+}
+
+/// Each part repeated a million times, side by side because that takes long.
+#[test]
+fn endless_repetitions() {
+    let parts = [
+        "$",
+        "\"",
+        "\\\"",
+        "'",
+        "/*",
+        "/",
+        "#",
+        ".",
+        "0x",
+        "1.",
+        "9",
+        "a",
+        "\u{e9}",
+        "{",
+        "}",
+        "class A {",
+        "class A; int F() {",
+        "F(",
+        "a.",
+        "return ",
+    ];
+    thread::scope(|scope| {
+        for part in parts {
+            scope.spawn(move || survive(&part.repeat(1_000_000)));
+        }
+    });
 }

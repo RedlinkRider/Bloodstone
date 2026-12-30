@@ -8,7 +8,6 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Parse bodies** (~300). `return`, sums and calls.
 - [ ] **Resolve** (~220). What each name refers to. The first tables of names, with `rustc-hash` and its [defense](architecture.md#decided).
 - [ ] **Keep the stages apart** (~120). The check that no stage uses a [later one](architecture.md#separation).
 - [ ] **Check** (~200). Whether the types fit.

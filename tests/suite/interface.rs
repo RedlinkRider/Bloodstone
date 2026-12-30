@@ -25,7 +25,7 @@ fn errors_of_all_packages_come_in_their_order() {
 
 #[test]
 fn a_script_without_mistakes_is_refused_as_unsupported() {
-    let error = load(&[("rules.zs", "class Rules {}")]).unwrap_err();
+    let error = load(&[("rules.zs", include_str!("../../samples/rules.zs"))]).unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -40,6 +40,23 @@ fn a_huge_script_is_refused_with_its_name() {
     let error = load(&[("small.zs", ""), ("huge.zs", &text)]).unwrap_err();
 
     assert_eq!(error.to_string(), "huge.zs:1: the script is too large");
+}
+
+// UZDoom 5.0.4 reads 3,000 levels. Tests run with a stack of 2 MiB.
+#[test]
+fn nesting_has_a_limit() {
+    let load_nested = |open: &str, levels| {
+        let (open, close) = (open.repeat(levels), ")".repeat(levels));
+        let text = format!("class A {{ static int F() {{ return {open}1{close}; }} }}");
+        load(&[("deep.zs", &text)]).unwrap_err().to_string()
+    };
+
+    for open in ["(", "F("] {
+        let accepted = load_nested(open, 256);
+        assert_eq!(accepted, "deep.zs:1: running scripts is not supported yet");
+        let refused = load_nested(open, 257);
+        assert_eq!(refused, "deep.zs:1: this expression is nested too deeply");
+    }
 }
 
 #[test]

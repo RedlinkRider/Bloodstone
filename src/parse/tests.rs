@@ -1,10 +1,10 @@
 use super::parse;
+use super::tree::{BinaryOperator, Body, ExpressionId, ExpressionKind, Statement, Tree};
 use crate::error::Errors;
 use crate::source::{Sources, Span};
 
-/// The tree of `text`, which has no errors, with one line for each class and
-/// function.
-fn outline(text: &str) -> Vec<String> {
+/// The tree of `text`, which has no errors.
+fn tree(text: &str) -> Tree<'_> {
     let mut sources = Sources::default();
     let whole = sources.add("test.zs", text).unwrap();
     let mut errors = Errors::default();
@@ -12,10 +12,36 @@ fn outline(text: &str) -> Vec<String> {
     if let Err(error) = errors.finish(&sources) {
         panic!("{error}");
     }
+    tree
+}
 
-    let at = |span: Span| &text[span.start as usize..span.end as usize];
+/// An expression with a bracket around each part, to show what belongs together.
+fn shown(body: &Body<'_>, id: ExpressionId) -> String {
+    match &body.expressions[id.0].kind {
+        ExpressionKind::Integer { value, unsigned } => {
+            format!("{value}{}", if *unsigned { "u" } else { "" })
+        }
+        ExpressionKind::Name(name) => (*name).to_owned(),
+        ExpressionKind::Member(object, name) => format!("{}.{}", shown(body, *object), name.text),
+        ExpressionKind::Call(function, arguments) => {
+            let arguments: Vec<_> = arguments.iter().map(|&it| shown(body, it)).collect();
+            format!("{}[{}]", shown(body, *function), arguments.join(", "))
+        }
+        ExpressionKind::Binary(operator, left, right) => {
+            let sign = match operator {
+                BinaryOperator::Add => '+',
+                BinaryOperator::Subtract => '-',
+            };
+            format!("({} {sign} {})", shown(body, *left), shown(body, *right))
+        }
+    }
+}
+
+/// A tree in short, one line for each class, function and statement.
+fn outline(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
-    for class in tree.classes {
+    let at = |span: Span| &text[span.start as usize..span.end as usize];
+    for class in tree(text).classes {
         assert_eq!(at(class.name.span), class.name.text);
         lines.push(format!("class {}", class.name.text));
         for function in class.functions {
@@ -31,21 +57,62 @@ fn outline(text: &str) -> Vec<String> {
                 function.name.text,
                 parameters.join(", ")
             ));
+            let Some(body) = function.body else { continue };
+            assert_eq!(at(body.end), "}");
+            for statement in &body.statements {
+                if let Statement::Return(span, _) = statement {
+                    assert!(at(*span).eq_ignore_ascii_case("return"));
+                }
+                lines.push(match statement {
+                    Statement::Return(_, None) => "return".to_owned(),
+                    Statement::Return(_, Some(value)) => format!("return {}", shown(&body, *value)),
+                    Statement::Evaluate(value) => shown(&body, *value),
+                });
+            }
         }
     }
     lines
 }
 
+/// The only statement of a function that returns `value`.
+fn returned(value: &str) -> String {
+    let text = format!("class A {{ int F() {{ return {value}; }} }}");
+    outline(&text).pop().unwrap()
+}
+
 #[test]
-fn classes_and_functions_become_a_tree() {
+fn the_samples_become_trees() {
     assert_eq!(
-        outline("class A { native static void F(int a, int b); int G(); } class B {}"),
+        outline(include_str!("../../samples/add.zs")),
         [
-            "class A",
-            "static native Void F(Int a, Int b)",
-            "Int G()",
-            "class B"
+            "class Numbers",
+            "static Int Add(Int a, Int b)",
+            "return (a + b)"
         ]
+    );
+    assert_eq!(
+        outline(include_str!("../../samples/rules.zs")),
+        [
+            "class Rules",
+            "static native Void Hurt(Int amount)",
+            "static Void Attack(Int damage, Int armor)",
+            "Hurt[(damage - armor)]",
+        ]
+    );
+}
+
+#[test]
+fn sums_are_read_from_the_left() {
+    assert_eq!(returned("1 - 2 + 3u"), "return ((1 - 2) + 3u)");
+    assert_eq!(returned("1 - (2 + 3)"), "return (1 - (2 + 3))");
+    assert_eq!(returned("((1))"), "return 1");
+}
+
+#[test]
+fn calls_and_members_bind_before_sums() {
+    assert_eq!(
+        returned("a + B.F(1, G() - 2).c"),
+        "return (a + B.F[1, (G[] - 2)].c)"
     );
 }
 
@@ -53,15 +120,43 @@ fn classes_and_functions_become_a_tree() {
 #[test]
 fn unusual_forms_are_accepted() {
     assert_eq!(
-        outline(
-            "CLASS A; STATIC Static INT int(VOID); void ui(int void); int Default(int default);"
-        ),
-        [
-            "class A",
-            "static Int int()",
-            "Void ui(Int void)",
-            "Int Default(Int default)"
-        ]
+        outline("CLASS A; STATIC Static INT int(VOID) { ;; Return; } void ui(int void);"),
+        ["class A", "static Int int()", "return", "Void ui(Int void)"]
+    );
+    assert_eq!(
+        outline("class B { int Default(int default) { return default; } }"),
+        ["class B", "Int Default(Int default)", "return default"]
     );
     assert!(outline(" // nothing").is_empty());
+}
+
+#[test]
+fn an_expression_comes_after_its_parts() {
+    let text = "class A { int F() { return (a - B.F(1, c)) + 2; } }";
+    let mut tree = tree(text);
+    let body = tree.classes[0].functions.remove(0).body.unwrap();
+
+    for (index, expression) in body.expressions.iter().enumerate() {
+        let parts = match &expression.kind {
+            ExpressionKind::Integer { .. } | ExpressionKind::Name(_) => Vec::new(),
+            ExpressionKind::Member(object, _) => vec![*object],
+            ExpressionKind::Call(function, arguments) => {
+                [&[*function], arguments.as_slice()].concat()
+            }
+            ExpressionKind::Binary(_, left, right) => vec![*left, *right],
+        };
+        assert!(parts.iter().all(|part| part.0 < index));
+    }
+    assert_eq!(body.expressions[0].span.start, 28);
+    assert_eq!(body.expressions.last().unwrap().span.start, 27);
+}
+
+#[test]
+fn a_long_sum_is_accepted() {
+    let text = format!(
+        "class A {{ int F() {{ return 1{}; }} }}",
+        " + 1".repeat(100_000)
+    );
+
+    assert_eq!(tree(&text).classes.len(), 1);
 }
