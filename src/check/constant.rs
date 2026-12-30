@@ -15,6 +15,7 @@ pub(super) enum Constant {
     /// A number marked with `u`.
     Uint(u32),
     Double(f64),
+    Null,
 }
 
 impl Constant {
@@ -23,6 +24,7 @@ impl Constant {
             Self::Int(value) => value != 0,
             Self::Uint(value) => value != 0,
             Self::Double(value) => value != 0.0,
+            Self::Null => false,
         }
     }
 
@@ -31,6 +33,7 @@ impl Constant {
         match self {
             Self::Int(_) | Self::Uint(_) => Type::Int,
             Self::Double(_) => Type::Double,
+            Self::Null => Type::Null,
         }
     }
 
@@ -39,6 +42,7 @@ impl Constant {
             Self::Int(value) => value,
             Self::Uint(value) => value.cast_signed(),
             Self::Double(value) => double::to_int(value),
+            Self::Null => 0,
         }
     }
 
@@ -47,6 +51,7 @@ impl Constant {
             Self::Int(value) => value.into(),
             Self::Uint(value) => value.into(),
             Self::Double(value) => value,
+            Self::Null => 0.0,
         }
     }
 
@@ -59,8 +64,7 @@ impl Constant {
             (Type::Int | Type::Uint, Self::Uint(value)) => ExpressionKind::Unsigned(value),
             (Type::Int | Type::Uint, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
-            // No constant can be an object, which has been reported.
-            (Type::Object(_), _) => ExpressionKind::Integer(0),
+            (Type::Object(_) | Type::Null, _) => ExpressionKind::Null,
         }
     }
 }
@@ -73,6 +77,7 @@ impl Checker<'_, '_> {
             ExpressionKind::Integer(value) => Some(Constant::Int(value)),
             ExpressionKind::Unsigned(value) => Some(Constant::Uint(value)),
             ExpressionKind::Double(value) => Some(Constant::Double(value)),
+            ExpressionKind::Null => Some(Constant::Null),
             _ => None,
         }
     }
@@ -158,8 +163,8 @@ fn unary(operator: UnaryOperator, value: Constant) -> Constant {
         (UnaryOperator::BitNot, Constant::Int(_) | Constant::Uint(_)) => {
             Constant::Int(!value.int())
         }
-        // Bits of a `double` have been refused.
-        (UnaryOperator::Plus | UnaryOperator::BitNot, _) => value,
+        // Bits of a `double` have been refused, and so has `-null`.
+        (UnaryOperator::Plus | UnaryOperator::BitNot | UnaryOperator::Negate, _) => value,
     }
 }
 

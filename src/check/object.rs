@@ -12,7 +12,8 @@ impl Checker<'_, '_> {
     pub(super) fn fits(&self, found: Type, needed: Type) -> bool {
         match (found, needed) {
             // An object is true unless it is `null`.
-            (Type::Object(_), Type::Bool) => true,
+            (Type::Object(_) | Type::Null, Type::Bool)
+            | (Type::Null, Type::Object(_) | Type::Null) => true,
             (Type::Object(found), Type::Object(needed)) => {
                 self.program.index.is_kind_of(found, needed)
             }
@@ -47,6 +48,7 @@ impl Checker<'_, '_> {
                 let name = self.program.index.class_name(class);
                 format!("an object of the class {}", quoted(&name))
             }
+            Type::Null => "`null`".to_owned(),
             Type::Int => "an `int`".to_owned(),
             _ => format!("a `{}`", it.word().unwrap_or_default()),
         }
@@ -86,6 +88,8 @@ impl Checker<'_, '_> {
     ) -> Option<Type> {
         let (first, second) = (self.type_of(then)?, self.type_of(otherwise)?);
         match (first, second) {
+            (_, Type::Null) if first.is_object() => Some(first),
+            (Type::Null, Type::Object(_)) => Some(second),
             _ if first == second => Some(first),
             _ => {
                 let (first, second) = (self.described(first), self.described(second));

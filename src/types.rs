@@ -12,6 +12,8 @@ pub enum Type {
     Double,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
+    /// Only `null`, which fits every class.
+    Null,
 }
 
 impl Type {
@@ -21,7 +23,7 @@ impl Type {
     }
 
     pub(crate) const fn is_object(self) -> bool {
-        matches!(self, Self::Object(_))
+        matches!(self, Self::Object(_) | Self::Null)
     }
 
     /// The type as scripts write it. It is missing for the objects of a class.
@@ -31,6 +33,7 @@ impl Type {
             Self::Int => "int",
             Self::Uint => "uint",
             Self::Double => "double",
+            Self::Null => "null",
             Self::Object(_) => return None,
         })
     }

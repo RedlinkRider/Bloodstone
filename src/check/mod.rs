@@ -204,6 +204,11 @@ impl<'all, 'text> Checker<'all, 'text> {
             // QUIRK(let-makes-an-int-of-a-bool): seen in UZDoom 5.0.4.
             (None, Some(value)) => match value.and_then(|it| self.type_of(it.id)) {
                 Some(Type::Bool) => Some(Type::Int),
+                Some(Type::Null) => {
+                    let message = "`null` does not tell the type of the variable";
+                    self.errors.report(span, message);
+                    None
+                }
                 other => other,
             },
             (None, None) => {
@@ -433,7 +438,10 @@ impl<'all, 'text> Checker<'all, 'text> {
             // Seen in UZDoom 5.0.4.
             match statement {
                 parsed::Statement::Case(_, Some(root)) => {
-                    if let Some((value, _)) = self.known(*root) {
+                    if let Some((value, result)) = self.known(*root) {
+                        if result == Some(Type::Null) {
+                            self.mismatch(self.span(root.id), Type::Null, Type::Int);
+                        }
                         cases.insert(value.int(), statements.len());
                     }
                 }
@@ -633,6 +641,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                 }
                 _ => Found::Neither,
             },
+            (parsed::ExpressionKind::Null, _) => {
+                self.add(ExpressionKind::Null, Some(Type::Null), span)
+            }
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match self.body.meanings.get(called.0) {
                     Some(&Meaning::Function(function)) => self.call(function, arguments, span),
@@ -710,7 +721,6 @@ impl<'all, 'text> Checker<'all, 'text> {
             (
                 parsed::ExpressionKind::Name(_)
                 | parsed::ExpressionKind::Member(..)
-                | parsed::ExpressionKind::Null
                 | parsed::ExpressionKind::Text(_)
                 | parsed::ExpressionKind::QuotedName(_)
                 | parsed::ExpressionKind::Super

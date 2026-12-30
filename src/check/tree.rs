@@ -169,6 +169,7 @@ pub(crate) enum ExpressionKind {
     /// The same bits, but a `double` is made of them without a sign.
     Unsigned(u32),
     Double(f64),
+    Null,
     /// A variable, counted from 0, the parameters first.
     Local(usize),
     /// Has as many arguments as the function has parameters.

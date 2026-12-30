@@ -234,6 +234,10 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, self.load_double(to, value))
             }
+            ExpressionKind::Null => {
+                let to = self.take()?;
+                (to, Instruction::LoadInt { to, value: 0 })
+            }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
@@ -383,7 +387,7 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<Register> {
         let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
-            (Type::Int | Type::Uint | Type::Object(_), Type::Bool) => {
+            (Type::Int | Type::Uint | Type::Object(_) | Type::Null, Type::Bool) => {
                 |to, from| Instruction::IsNotZero { to, from }
             }
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },

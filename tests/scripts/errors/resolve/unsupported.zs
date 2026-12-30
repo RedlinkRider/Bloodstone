@@ -4,7 +4,6 @@ class Unsupported
 	{
 		Take("text"); // ERROR: text is not supported yet
 		Take('name'); // ERROR: a name in quotes is not supported yet
-		Take(null); // ERROR: `null` is not supported yet
 		Take(self); // ERROR: `self` is not supported yet
 	}
 

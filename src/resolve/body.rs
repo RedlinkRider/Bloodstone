@@ -280,13 +280,13 @@ impl<'all, 'text> Scope<'all, 'text> {
             (ExpressionKind::QuotedName(_), _) => {
                 self.unsupported("a name in quotes", expression.span)
             }
-            (ExpressionKind::Null, _) => self.unsupported("`null`", expression.span),
             (ExpressionKind::Super, _) => self.unsupported("`super`", expression.span),
             (ExpressionKind::Is(..), _) => self.unsupported("`is`", expression.span),
             (
                 ExpressionKind::Integer { .. }
                 | ExpressionKind::Double(_)
                 | ExpressionKind::Truth(_)
+                | ExpressionKind::Null
                 | ExpressionKind::Unary(..)
                 | ExpressionKind::Binary(..)
                 | ExpressionKind::Logical(..)
