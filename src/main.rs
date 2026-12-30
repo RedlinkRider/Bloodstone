@@ -7,8 +7,8 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use bloodstone::{
-    Arguments, CallError, Excerpt, FindErrorKind, Limits, Natives, Package, Program, ScriptError,
-    Session,
+    Arguments, CallError, Excerpt, FindErrorKind, FunctionInfo, Limits, Natives, Package, Program,
+    ScriptError, Session,
 };
 
 const HELP: &str = "\
@@ -25,7 +25,8 @@ Commands:
   bytecode       Show the instructions that a script, or one of its functions,
                  is compiled into
   run            Call a function with these numbers and show its result. It
-                 cannot use `native` functions, which only a game has
+                 cannot use `native` functions, which only a game has.
+                 Without a function, it shows which ones it can call
 
 Limits, each with a default:
   --instructions COUNT   How many instructions may run
@@ -39,18 +40,22 @@ Options:
 
 Errors have colors in a terminal, unless the variable NO_COLOR is set.";
 
+/// Ends the errors about a wrong command. The whole help would push the error
+/// itself out of sight.
+const HINT: &str = "`bloodstone --help` shows how to use it";
+
 fn main() -> ExitCode {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     let shown: Vec<_> = arguments.iter().map(|it| it.to_string_lossy()).collect();
     let words: Vec<&str> = shown.iter().map(AsRef::as_ref).collect();
 
     let result = match words[..] {
-        [] | ["-h" | "--help"] => print(format_args!("{HELP}\n")),
+        [] | ["-h" | "--help"] | [_, .., "-h" | "--help"] => print(format_args!("{HELP}\n")),
         ["-V" | "--version"] => print(format_args!("bloodstone {}\n", env!("CARGO_PKG_VERSION"))),
         ["check", ..] => check(arguments.get(1..).unwrap_or_default()),
         ["bytecode", ..] => bytecode(arguments.into_iter().skip(1)),
         ["run", ..] => run(arguments.into_iter().skip(1)),
-        _ => Err(format!("unknown arguments: {}\n\n{HELP}", words.join(" "))),
+        _ => Err(format!("unknown arguments: {}\n{HINT}", words.join(" "))),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -69,7 +74,7 @@ fn check(files: &[OsString]) -> Result<(), String> {
         return Err(unknown_option(&option.to_string_lossy()));
     }
     if files.is_empty() {
-        return Err(format!("`check` needs a script\n\n{HELP}"));
+        return Err(format!("`check` needs a script\n{HINT}"));
     }
     load(&read(files)?)?;
     print(format_args!("no errors found\n"))
@@ -92,7 +97,7 @@ fn bytecode(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String>
     let (file, function) = match places.as_slice() {
         [file] => (file, None),
         [file, function] => (file, Some(function.to_string_lossy())),
-        _ => return Err(format!("`bytecode` needs one script\n\n{HELP}")),
+        _ => return Err(format!("`bytecode` needs one script\n{HINT}")),
     };
 
     let program = load(&read(std::slice::from_ref(file))?)?;
@@ -130,11 +135,17 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
             _ => places.push(argument),
         }
     }
-    let [file, function, numbers @ ..] = places.as_slice() else {
-        return Err(format!("`run` needs a script and a function\n\n{HELP}"));
+    let [file, rest @ ..] = places.as_slice() else {
+        return Err(format!("`run` needs a script and a function\n{HINT}"));
+    };
+    let Some((function, numbers)) = rest.split_first() else {
+        return Err(which_function(file, "`run` needs to know which function")?);
     };
     let function = function.to_string_lossy();
-    let (class, name) = class_and_function(&function)?;
+    let Some((class, name)) = function.split_once('.') else {
+        let problem = format!("`{function}` is no `Class.Function`");
+        return Err(which_function(file, &problem)?);
+    };
     let numbers = numbers.iter().map(|it| {
         let number = it.to_string_lossy();
         let parsed = number.parse::<i32>();
@@ -163,6 +174,64 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
         _ => Err("a function can be called with at most 8 numbers".to_owned()),
     }?;
     result.map_or(Ok(()), |number| print(format_args!("{number}\n")))
+}
+
+/// Adds to a problem which functions of the script `run` can call.
+fn which_function(file: &OsString, problem: &str) -> Result<String, String> {
+    const SHOWN: usize = 20;
+    let scripts = read(std::slice::from_ref(file))?;
+    let program = load(&scripts)?;
+    if let Err(error) = Session::<()>::start(&program, &Natives::new(), Limits::default()) {
+        return Err(show(error.errors(), error.left_out(), &scripts));
+    }
+    let possible: Vec<_> = program
+        .functions()
+        .filter(|it| can_run(&program, it))
+        .collect();
+    let Some(first) = possible.first() else {
+        return Ok(format!(
+            "{problem}, but the script has no `static` function that takes only `int` \
+             and returns `int` or nothing"
+        ));
+    };
+    let mut text = format!("{problem}. It can call:\n");
+    for function in possible.iter().take(SHOWN) {
+        text.push_str(&format!("  {function}\n"));
+    }
+    if let more @ 1.. = possible.len().saturating_sub(SHOWN) {
+        text.push_str(&format!("  and {more} more\n"));
+    }
+    let (file, class, name) = (Path::new(file).display(), first.class(), first.name());
+    text.push_str(&format!(
+        "For example: bloodstone run {file} {class}.{name}"
+    ));
+    if first.to_string().ends_with("()") {
+        return Ok(text);
+    }
+    text.push_str(" NUMBER...");
+    Ok(text)
+}
+
+/// Whether [`Task::call`] accepts the function with some count of numbers.
+fn can_run(program: &Program, function: &FunctionInfo<'_>) -> bool {
+    fn fits<A: Arguments>(program: &Program, class: &str, name: &str) -> bool {
+        program.function::<A, i32>(class, name).is_ok()
+            || program.function::<A, ()>(class, name).is_ok()
+    }
+    type N = i32;
+    let fitting = [
+        fits::<()>,
+        fits::<(N,)>,
+        fits::<(N, N)>,
+        fits::<(N, N, N)>,
+        fits::<(N, N, N, N)>,
+        fits::<(N, N, N, N, N)>,
+        fits::<(N, N, N, N, N, N)>,
+        fits::<(N, N, N, N, N, N, N)>,
+        fits::<(N, N, N, N, N, N, N, N)>,
+    ];
+    let (class, name) = (function.class(), function.name());
+    fitting.iter().any(|fits| fits(program, class, name))
 }
 
 /// What `run` has to do, apart from the arguments of the function.
@@ -220,7 +289,7 @@ fn class_and_function(text: &str) -> Result<(&str, &str), String> {
 }
 
 fn unknown_option(option: &str) -> String {
-    format!("unknown option: {option}\n\n{HELP}")
+    format!("unknown option: {option}\n{HINT}")
 }
 
 /// The name and the text of a file.

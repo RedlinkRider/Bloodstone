@@ -72,6 +72,34 @@ impl Program {
         })
     }
 
+    /// All functions that the scripts declare, in their order, also `native` and
+    /// abstract ones.
+    ///
+    /// ```
+    /// use bloodstone::{Package, Program};
+    ///
+    /// let script = "class Numbers { static int Add(int a, int b) { return a + b; } }";
+    /// let program = Program::load(&[Package::new("numbers.zs", script)])?;
+    ///
+    /// let functions: Vec<_> = program.functions().map(|it| it.to_string()).collect();
+    /// assert_eq!(functions, ["int Numbers.Add(int, int)"]);
+    /// # Ok::<(), bloodstone::LoadError>(())
+    /// ```
+    pub fn functions(&self) -> impl Iterator<Item = FunctionInfo<'_>> {
+        let bytecode = &self.0.bytecode;
+        let functions = self.declared();
+        functions.map(move |function| FunctionInfo { bytecode, function })
+    }
+
+    /// The functions of the scripts, without those that are built in.
+    fn declared(&self) -> impl Iterator<Item = &Function> {
+        let Loaded {
+            bytecode, sources, ..
+        } = self.loaded();
+        let is_built_in = |it: &&Function| sources.is_built_in(it.span);
+        bytecode.functions.iter().skip_while(is_built_in)
+    }
+
     /// Shows the bytecode of all functions, in the order of the scripts.
     ///
     /// ```
@@ -143,6 +171,46 @@ pub(super) fn described(bytecode: &Bytecode, signature: &Signature) -> String {
     format!("{} ({parameters})", bytecode.result_names(signature))
 }
 
+/// A function that a script declares, from [`Program::functions`]. Displaying it
+/// gives its name and types, such as `int Numbers.Add(int, int)`. The first type
+/// of a method is that of its object.
+#[derive(Clone, Copy)]
+pub struct FunctionInfo<'a> {
+    bytecode: &'a Bytecode,
+    function: &'a Function,
+}
+
+impl<'a> FunctionInfo<'a> {
+    /// The name of its class.
+    #[must_use]
+    pub fn class(&self) -> &'a str {
+        &self.function.class
+    }
+
+    /// Its name, without that of the class.
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        &self.function.name
+    }
+}
+
+impl Display for FunctionInfo<'_> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let signature = &self.function.signature;
+        let result = self.bytecode.result_names(signature);
+        let parameters = self.bytecode.type_names(&signature.parameters);
+        let name = self.function.full_name();
+        write!(formatter, "{result} {name}({parameters})")
+    }
+}
+
+impl Debug for FunctionInfo<'_> {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let text = self.to_string();
+        formatter.debug_tuple("FunctionInfo").field(&text).finish()
+    }
+}
+
 /// Bytecode as text for people, made by [`Program::listing`]. Displaying it
 /// writes one line for each instruction, with its place in the script.
 ///
@@ -163,9 +231,7 @@ impl Display for Listing<'_> {
             let function = bytecode.function(only).ok_or(fmt::Error)?;
             return bytecode.list(function, sources, formatter);
         }
-        let is_built_in = |it: &&Function| sources.is_built_in(it.span);
-        let functions = bytecode.functions.iter().skip_while(is_built_in);
-        for (index, function) in functions.enumerate() {
+        for (index, function) in self.program.declared().enumerate() {
             if index > 0 {
                 formatter.write_str("\n")?;
             }

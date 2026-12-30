@@ -9,6 +9,7 @@
 - `Object`, which stands for an object of a script in the host. Functions can take and give it, of whatever class it is. The host can also call methods, with the object as the first argument, and offer `native` ones.
 - `Session::collect`, which destroys the objects that nothing needs any more and frees their memory. The host names those that it needs with `Session::keep` and `Session::release`.
 - Errors with file, line and exact place for mistakes in scripts, and for everything not supported yet. `Excerpt` draws one for a terminal: the line of the script with a mark under the faulty part, as the command `bloodstone check` does.
+- `Program::functions`, which lists the functions of the scripts with their types.
 - The bytecode of a script as text: `Program::listing`, `Program::function_listing` and the command `bloodstone bytecode`.
-- The command `bloodstone run`, which calls a function of a script that takes whole numbers and gives one or nothing, within limits that can be set. Scripts with `native` functions need a game.
+- The command `bloodstone run`, which calls a function of a script that takes whole numbers and gives one or nothing, within limits that can be set. Without the name of a function, it shows which ones it can call. Scripts with `native` functions need a game.
 - `Limits` for each call: instructions, nested calls of scripts and of the game's functions, and memory.

@@ -265,8 +265,22 @@ fn each_limit_of_a_run_can_be_set() {
 fn mistakes_in_a_run_command_are_explained() {
     let (rules, limit) = ("samples/rules.zs", "` needs a number from 0 to 4294967295");
     for (script, arguments, expected) in [
-        (ADD, "", "`run` needs a script and a function"),
-        (ADD, "Add", "write a function as `Class.Function`"),
+        (
+            ADD,
+            "",
+            "error: `run` needs to know which function. It can call:\n  \
+             int Numbers.Add(int, int)\n\
+             For example: bloodstone run samples/add.zs Numbers.Add NUMBER...\n",
+        ),
+        (
+            "samples/duel.zs",
+            "Whole",
+            "error: `Whole` is no `Class.Function`. It can call:\n  \
+             int Duel.Whole()\n\
+             For example: bloodstone run samples/duel.zs Duel.Whole\n",
+        ),
+        (rules, "", "4 |     native static void Hurt"),
+        ("missing.zs", "", "cannot read missing.zs: "),
         (
             ADD,
             "Numbers.Missing",
@@ -309,6 +323,40 @@ fn mistakes_in_a_run_command_are_explained() {
     ] {
         let error = run(script, arguments).unwrap_err();
         assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn only_functions_that_run_can_call_are_offered() {
+    let script = temporary("offered.zs");
+    let functions = (0..21).map(|index| format!("static void F{index}(int a) {{}}\n"));
+    let others =
+        "void G() {} static bool H() { return true; } static A I(double a) { return null; }";
+    let text = format!("class A {{ {others} {} }}", functions.collect::<String>());
+    fs::write(&script, text).unwrap();
+    let path = script.to_str().unwrap();
+    let error = run(path, "").unwrap_err();
+    assert!(error.contains("can call:\n  void A.F0(int)\n"), "{error}");
+    assert!(
+        error.contains("  void A.F19(int)\n  and 1 more\nFor"),
+        "{error}"
+    );
+
+    fs::write(&script, format!("class A {{ {others} }}")).unwrap();
+    let error = run(path, "").unwrap_err();
+    assert!(
+        error.contains("no `static` function that takes only"),
+        "{error}"
+    );
+}
+
+#[test]
+fn help_is_shown_for_each_command_and_errors_only_point_to_it() {
+    let help = shown(&["--help"]).unwrap();
+    for command in ["check", "bytecode", "run"] {
+        assert_eq!(shown(&[command, "--help"]).as_ref(), Ok(&help));
+        let error = shown(&[command, "--wrong"]).unwrap_err();
+        assert!(error.ends_with("--wrong\n`bloodstone --help` shows how to use it\n"));
     }
 }
 
