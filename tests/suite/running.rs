@@ -48,6 +48,35 @@ fn functions_of_all_sizes_and_packages_can_be_called() {
     );
 }
 
+/// Seen in UZDoom 5.0.4.
+#[test]
+fn a_package_uses_its_own_constants_and_those_of_earlier_ones() {
+    let program = load(&[
+        ("a.zs", "const A = 1; const B = 7; class First { static int F() { return A; } }"),
+        ("b.zs", "const A = A + 5; class Second { static int F() { return A; } static int G() { return B; } }"),
+        ("c.zs", "const First = 3; class A { static int F() { return First.F() + First; } }"),
+    ])
+    .unwrap();
+    let mut session = started(&program, Limits::default());
+    let mut result = |class, name| {
+        let function = program.function::<(), i32>(class, name).unwrap();
+        session.call(&function, (), &mut ()).unwrap()
+    };
+
+    assert_eq!(result("First", "F"), 1);
+    assert_eq!(result("Second", "F"), 6);
+    assert_eq!(result("Second", "G"), 7);
+    assert_eq!(result("A", "F"), 4);
+    let late = [
+        ("a.zs", "class C { static int F() { return A; } }"),
+        ("b.zs", "const A = 1;"),
+    ];
+    assert_eq!(
+        load(&late).unwrap_err().to_string(),
+        "a.zs:1: unknown name `A`"
+    );
+}
+
 #[test]
 fn only_a_fitting_function_is_found() {
     let program = program("static void F(int a) {} native static void N();");

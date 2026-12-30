@@ -2,14 +2,14 @@
 
 use std::collections::BTreeMap;
 
-use super::{Body, Index, Meaning, Unresolved, already_exists};
+use super::{Body, ConstantId, Index, Meaning, Resolved, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{
     self, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
 };
 use crate::source::Span;
-use crate::types::ClassId;
+use crate::types::{ClassId, FunctionId};
 
 /// What the expression around another one makes of it.
 #[derive(Clone, Copy)]
@@ -31,7 +31,11 @@ struct Local {
 struct Scope<'all, 'text> {
     index: &'all Index,
     names: &'all mut Names,
-    class: ClassId,
+    package: usize,
+    /// Missing outside of the classes.
+    class: Option<ClassId>,
+    /// The constant whose value this is.
+    defined: Option<ConstantId>,
     /// The variables that can be used at this place.
     locals: BTreeMap<NameId, Local>,
     /// What each name of an open block stood for before it.
@@ -57,20 +61,10 @@ pub(super) fn resolve_body<'text>(
         // QUIRK(of-two-equal-parameters-the-first-counts): seen in UZDoom 5.0.4.
         locals.entry(name).or_insert(Local { index, depth: 0 });
     }
-    let expressions = body.tree.expressions.len();
-    let mut scope = Scope {
-        index,
-        names,
-        class: body.class,
-        locals,
-        hidden: Vec::new(),
-        count: body.parameters.len(),
-        depth: 0,
-        tree: &body.tree,
-        roles: vec![Role::Value; expressions],
-        meanings: vec![Meaning::Unknown; expressions],
-        errors,
-    };
+    let mut scope = Scope::new(&body.tree, body.package, index, names, errors);
+    scope.class = Some(body.class);
+    scope.locals = locals;
+    scope.count = body.parameters.len();
     scope.block(&body.tree.block);
     let meanings = scope.meanings;
     Body {
@@ -79,7 +73,53 @@ pub(super) fn resolve_body<'text>(
     }
 }
 
-impl<'text> Scope<'_, 'text> {
+/// Resolves the values of the constants of all packages.
+pub(super) fn resolve_values<'text>(
+    values: Vec<tree::Body<'text>>,
+    program: &Resolved<'text>,
+    names: &mut Names,
+    errors: &mut Errors,
+) -> Vec<Body<'text>> {
+    let mut constants = program.constants.iter().enumerate().peekable();
+    let values = values.into_iter().enumerate().map(|(package, tree)| {
+        let mut scope = Scope::new(&tree, package, &program.index, names, errors);
+        while let Some((index, constant)) = constants.next_if(|(_, it)| it.package == package) {
+            scope.defined = Some(ConstantId(index));
+            scope.class = constant.class;
+            scope.root(constant.value);
+        }
+        let meanings = scope.meanings;
+        Body { tree, meanings }
+    });
+    values.collect()
+}
+
+impl<'all, 'text> Scope<'all, 'text> {
+    fn new(
+        tree: &'all tree::Body<'text>,
+        package: usize,
+        index: &'all Index,
+        names: &'all mut Names,
+        errors: &'all mut Errors,
+    ) -> Self {
+        let expressions = tree.expressions.len();
+        Self {
+            index,
+            names,
+            package,
+            class: None,
+            defined: None,
+            locals: BTreeMap::new(),
+            hidden: Vec::new(),
+            count: 0,
+            depth: 0,
+            tree,
+            roles: vec![Role::Value; expressions],
+            meanings: vec![Meaning::Unknown; expressions],
+            errors,
+        }
+    }
+
     fn block(&mut self, block: &Block<'_>) {
         let hidden = self.hidden.len();
         self.depth += 1;
@@ -203,9 +243,17 @@ impl<'text> Scope<'_, 'text> {
         if let Some(local) = self.locals.get(&id) {
             return Meaning::Local(local.index);
         }
+        let own = self.class.and_then(|it| self.index.class_constant(it, id));
+        // QUIRK(a-constant-can-extend-an-outer-one): in its own value, its name
+        // means another one, as in `const A = A + 1;`. Seen in UZDoom 5.0.4.
+        if let Some(constant) = own.filter(|it| Some(*it) != self.defined) {
+            return Meaning::Constant(constant);
+        }
         let name = quoted(text);
-        let message = if self.index.function(self.class, id).is_some() {
+        let message = if self.own_function(id).is_some() {
             format!("{name} is a function, not a value")
+        } else if let Some(constant) = self.index.global_constant(self.package, id, self.defined) {
+            return Meaning::Constant(constant);
         } else if self.index.class(id).is_some() {
             format!("{name} is a class, not a value")
         } else {
@@ -220,7 +268,7 @@ impl<'text> Scope<'_, 'text> {
     // where a variable has the same name.
     fn function(&mut self, text: &str, span: Span) -> Meaning {
         let id = self.names.add(text);
-        if let Some(function) = self.index.function(self.class, id) {
+        if let Some(function) = self.own_function(id) {
             return Meaning::Function(function);
         }
         if let Some(needed) = TypeName::find(text).and_then(TypeName::value) {
@@ -235,6 +283,11 @@ impl<'text> Scope<'_, 'text> {
         Meaning::Unknown
     }
 
+    /// A function of the class that the script is in.
+    fn own_function(&self, name: NameId) -> Option<FunctionId> {
+        self.index.function(self.class?, name)
+    }
+
     /// `object.name`, where only a class can be the object for now.
     fn member(&mut self, object: ExpressionId, name: Name<'text>, role: Role) -> Meaning {
         let message = match (self.meanings.get(object.0), role) {
@@ -245,23 +298,39 @@ impl<'text> Scope<'_, 'text> {
                     None => format!("this class has no function {}", quoted(name.text)),
                 }
             }
+            (Some(&Meaning::Class(class)), _) => {
+                let id = self.names.add(name.text);
+                if let Some(constant) = self.index.class_constant(class, id) {
+                    return Meaning::Constant(constant);
+                }
+                let name = quoted(name.text);
+                if self.index.function(class, id).is_some() {
+                    format!("{name} is a function, not a value")
+                } else {
+                    format!("this class has no constant {name}")
+                }
+            }
             // The object has its own error, as a name that is no value.
             (Some(Meaning::Unknown), _) => return Meaning::Unknown,
-            _ => "a member other than a function of a class is not supported yet".to_owned(),
+            _ => "a member of something other than a class is not supported yet".to_owned(),
         };
         self.errors.report(name.span, message);
         Meaning::Unknown
     }
 
-    /// The class that an expression names. A variable or a function of the
-    /// same class hides a class of that name, as in UZDoom 5.0.4.
+    /// The class that an expression names. A variable, or a function or constant
+    /// of the same class, hides a class of that name, as in UZDoom 5.0.4.
     fn class_named(&mut self, id: ExpressionId) -> Option<ClassId> {
         let ExpressionKind::Name(text) = self.tree.expressions.get(id.0)?.kind else {
             return None;
         };
         let name = self.names.add(text);
-        let is_hidden =
-            self.locals.contains_key(&name) || self.index.function(self.class, name).is_some();
+        let constant = self
+            .class
+            .and_then(|it| self.index.class_constant(it, name));
+        let is_hidden = self.locals.contains_key(&name)
+            || self.own_function(name).is_some()
+            || constant.is_some();
         self.index.class(name).filter(|_| !is_hidden)
     }
 

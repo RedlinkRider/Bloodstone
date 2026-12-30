@@ -6,7 +6,7 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions.
 
-- [ ] **Plain functions.** Variables, conditions, loops, operators and conversions for `int`, `double` and `bool` are done. Missing: `switch`, several results, default values of parameters, `uint` and the small number types, constants with a name, and `<=>`, the newer sign for `<>=`.
+- [ ] **Plain functions.** Variables, conditions, loops, operators and conversions for `int`, `double` and `bool` are done. Missing: `switch`, several results, default values of parameters, `uint` and the small number types, enumerations, and `<=>`, the newer sign for `<>=`.
 
 ## Then
 
@@ -14,6 +14,7 @@ Each step widens the path and brings the syntax it needs to the parser.
 
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
+- [ ] **The first real library.** Load the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics), a maths library that mods use, and give the same results as UZDoom. Then its matrices and its hash map. They need vectors, `sin`, `cos` and `sqrt` besides classes, but no actors. The library stays outside this repository.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
 - [ ] **Scopes and versions.** Rules for `play` and `ui` code, and differences between ZScript versions. One is known: in a script for a version before 3.7, or with no version, UZDoom 5.0.4 only warns about `return F();` when both functions are `void`. Bloodstone reports an error.
 - [ ] **A real library.** Read all remaining syntax. Load UZDoom's own scripts from a local checkout and list which native functions they need.

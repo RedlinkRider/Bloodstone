@@ -3,8 +3,9 @@
 
 use std::thread;
 
-use bloodstone::{Excerpt, Package, Program};
+use bloodstone::{Excerpt, Limits, Natives, Package, Program, Session};
 
+use crate::interface::load;
 use crate::scripts::scripts_in;
 
 /// Loads a script for the sake of surviving it. Its errors have to point at
@@ -66,6 +67,25 @@ fn long_and_deep_scripts() {
         repeated("}", 10_000)
     ));
     survive(&function(&format!("1{}", repeated(" + 1", 100_000))));
+}
+
+/// Each constant needs the next one, down to the last.
+#[test]
+fn a_long_row_of_constants() {
+    let row = |last: &str| {
+        let mut script: String = (0..100_000)
+            .map(|index| format!("const C{index} = C{} + 1;\n", index + 1))
+            .collect();
+        script.push_str(&format!("const C100000 = {last};\n"));
+        script + "class A { static int F() { return C0; } }"
+    };
+
+    let program = load(&[("row.zs", &row("1"))]).unwrap();
+    let last = program.function::<(), i32>("A", "F").unwrap();
+    let mut session = Session::<()>::start(&program, &Natives::new(), Limits::default()).unwrap();
+    assert_eq!(session.call(&last, (), &mut ()), Ok(100_001));
+    let error = load(&[("row.zs", &row("C0"))]).unwrap_err();
+    assert_eq!(error.errors().len(), 1);
 }
 
 /// Each part repeated a million times, side by side because that takes long.

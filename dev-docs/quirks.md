@@ -196,6 +196,19 @@ int int = 4;
 int + int(2.5)                        // 6
 ```
 
+### A constant can extend an outer one
+
+In the value of a constant, its own name means the constant of that name outside of the class, or the one of an earlier mod.
+
+```c
+const Speed = 1;
+class A { const Speed = Speed + 1; }  // 2 inside of the class
+```
+
+### A constant cannot be a bool
+
+`const A = true;` is an error, as are `!5`, `3 && 4` and `bool(5)`. But `1 < 2` is accepted, as 1. Bloodstone also accepts `int(true)`, which UZDoom refuses.
+
 ### Calls ignore variables
 
 `F()` calls the function `F`, even where a variable of that name exists. Anywhere else the name means the variable.
@@ -227,6 +240,15 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 ### Dividing the lowest int by -1
 
 `/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.
+
+### Constants that are not ready
+
+Before a constant of a class is worked out, UZDoom uses one of the same name outside of the class instead. The result then depends on the order of the lines and on whether the value is a plain number: here `X` is 1, but it would be 5 with `const A = 5;` or if it stood below `A`. In Bloodstone, `X` is 5 in any case.
+
+```c
+const A = 1;
+class B { const X = A; const A = 2 + 3; }
+```
 
 ## Limits that UZDoom does not have
 

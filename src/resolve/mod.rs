@@ -8,16 +8,33 @@ use std::sync::Arc;
 
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
-use crate::parse::tree::{self, Name, Tree, TypeName};
+use crate::parse::tree::{self, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, FunctionId, Signature, Type};
-use body::resolve_body;
+use body::{resolve_body, resolve_values};
 
-/// All classes and functions, in the order of the packages and their text.
+/// All classes, functions and constants, in the order of the packages and their text.
 #[derive(Debug, Default)]
 pub(crate) struct Resolved<'text> {
     pub(crate) index: Index,
     pub(crate) functions: Vec<Function<'text>>,
+    pub(crate) constants: Vec<Constant<'text>>,
+    /// The values of the constants of each package.
+    pub(crate) values: Vec<Body<'text>>,
 }
+
+#[derive(Debug)]
+pub(crate) struct Constant<'text> {
+    pub(crate) name: Name<'text>,
+    /// The package, whose values contain `value`.
+    pub(crate) package: usize,
+    /// Missing for one outside of the classes.
+    class: Option<ClassId>,
+    pub(crate) value: Root,
+}
+
+/// The place of a constant among all constants of the program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ConstantId(pub(crate) usize);
 
 /// Finds classes and functions by name, also after loading.
 #[derive(Debug, Default)]
@@ -25,12 +42,17 @@ pub(crate) struct Index {
     names: Names,
     classes: Vec<Class>,
     class_ids: BTreeMap<NameId, ClassId>,
+    /// Those outside of the classes, with their package. A package sees its own
+    /// and those of earlier ones, of which the last counts.
+    constants: BTreeMap<(NameId, usize), ConstantId>,
 }
 
 #[derive(Debug)]
 struct Class {
     name: Arc<str>,
     functions: BTreeMap<NameId, FunctionId>,
+    constants: BTreeMap<NameId, ConstantId>,
+    package: usize,
 }
 
 #[derive(Debug)]
@@ -61,7 +83,8 @@ pub(crate) enum Meaning {
     Function(FunctionId),
     /// The type before a value in brackets that is converted to it.
     Cast(Type),
-    /// The class before the name of a function. It is not a value.
+    Constant(ConstantId),
+    /// The class before the name of a function or constant. It is not a value.
     Class(ClassId),
     /// Nothing, which has been reported.
     Unknown,
@@ -73,16 +96,18 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     // Bodies wait until everything is declared, as they may refer to what
     // comes later.
     let mut bodies = Vec::new();
-    for tree in trees {
-        let of_classes = tree.classes.iter().flat_map(|it| &it.constants);
-        for constant in tree.constants.iter().chain(of_classes) {
-            errors.report(constant.name.span, "a constant is not supported yet");
-        }
+    let mut values = Vec::new();
+    for (package, tree) in trees.into_iter().enumerate() {
         for class in tree.classes {
-            resolved.declare_class(class, &mut bodies, errors);
+            resolved.declare_class(class, package, &mut bodies, errors);
         }
+        for constant in tree.constants {
+            resolved.declare_constant(constant, package, errors);
+        }
+        values.push(tree.values);
     }
     let mut names = std::mem::take(&mut resolved.index.names);
+    resolved.values = resolve_values(values, &resolved, &mut names, errors);
     let resolved_bodies: Vec<_> = bodies
         .into_iter()
         .map(|body| body.map(|body| resolve_body(body, &resolved.index, &mut names, errors)))
@@ -97,6 +122,7 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
 /// A body whose names are not resolved yet.
 #[derive(Debug)]
 struct Unresolved<'text> {
+    package: usize,
     class: ClassId,
     parameters: Vec<NameId>,
     tree: tree::Body<'text>,
@@ -108,6 +134,7 @@ impl<'text> Resolved<'text> {
     fn declare_class(
         &mut self,
         class: tree::Class<'text>,
+        package: usize,
         bodies: &mut Vec<Option<Unresolved<'text>>>,
         errors: &mut Errors,
     ) {
@@ -154,14 +181,62 @@ impl<'text> Resolved<'text> {
                 .map(|it| self.index.names.add(it.name.text))
                 .collect();
             bodies.push(body.map(|tree| Unresolved {
+                package,
                 class: id,
                 parameters,
                 tree,
             }));
         }
+        let mut constants = BTreeMap::new();
+        for constant in class.constants {
+            let name = self.index.names.add(constant.name.text);
+            let place = constants.entry(name);
+            match place {
+                Entry::Vacant(entry) if !functions.contains_key(&name) => {
+                    entry.insert(ConstantId(self.constants.len()));
+                }
+                _ => {
+                    already_exists("name", constant.name, errors);
+                    continue;
+                }
+            }
+            self.constants.push(Constant {
+                name: constant.name,
+                package,
+                class: Some(id),
+                value: constant.value,
+            });
+        }
         self.index.classes.push(Class {
             name: name.text.into(),
             functions,
+            constants,
+            package,
+        });
+    }
+
+    /// Adds a constant that stands outside of the classes.
+    fn declare_constant(
+        &mut self,
+        constant: tree::Constant<'text>,
+        package: usize,
+        errors: &mut Errors,
+    ) {
+        let name = self.index.names.add(constant.name.text);
+        let class = self.index.class(name);
+        let class = class.and_then(|it| self.index.classes.get(it.0));
+        let is_class = class.is_some_and(|it| it.package == package);
+        match self.index.constants.entry((name, package)) {
+            Entry::Vacant(entry) if !is_class => {
+                entry.insert(ConstantId(self.constants.len()));
+            }
+            _ => return already_exists("name", constant.name, errors),
+        }
+        self.constants.push(Constant {
+            name: constant.name,
+            package,
+            class: None,
+            value: constant.value,
         });
     }
 }
@@ -187,6 +262,24 @@ impl Index {
 
     fn function(&self, class: ClassId, name: NameId) -> Option<FunctionId> {
         self.classes.get(class.0)?.functions.get(&name).copied()
+    }
+
+    /// A constant of a class.
+    fn class_constant(&self, class: ClassId, name: NameId) -> Option<ConstantId> {
+        self.classes.get(class.0)?.constants.get(&name).copied()
+    }
+
+    /// A constant outside of the classes that a package can use, but not the
+    /// one that is `defined` there.
+    fn global_constant(
+        &self,
+        package: usize,
+        name: NameId,
+        defined: Option<ConstantId>,
+    ) -> Option<ConstantId> {
+        let visible = self.constants.range((name, 0)..=(name, package));
+        let mut visible = visible.rev().map(|(_, constant)| *constant);
+        visible.find(|it| Some(*it) != defined)
     }
 }
 

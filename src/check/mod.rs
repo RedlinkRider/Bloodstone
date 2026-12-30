@@ -1,6 +1,7 @@
 //! The third stage: whether the types fit.
 
 mod constant;
+mod named;
 pub(crate) mod tree;
 
 use crate::bytecode::type_name;
@@ -10,6 +11,7 @@ use crate::resolve::{self, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{FunctionId, Signature, Type};
 use constant::Constant;
+use named::constants;
 use parsed::{BinaryOperator, Step, TypeName, UnaryOperator};
 use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, Statement};
 
@@ -17,27 +19,13 @@ use tree::{Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Root, St
 /// if the host implements the function. It may be used only if no error was
 /// reported.
 pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Body>> {
+    let constants = constants(program, errors);
     let functions = program.functions.iter();
     functions
         .map(|function| {
             let body = function.body.as_ref()?;
-            let checker = Checker {
-                program,
-                signature: &function.signature,
-                body,
-                locals: function
-                    .signature
-                    .parameters
-                    .iter()
-                    .copied()
-                    .map(Some)
-                    .collect(),
-                found: vec![Found::Neither; body.tree.expressions.len()],
-                loops: Vec::new(),
-                checked: Body::default(),
-                errors,
-            };
-            Some(checker.body())
+            let checker = Checker::new(program, &constants, body, errors);
+            Some(checker.body(&function.signature))
         })
         .collect()
 }
@@ -54,23 +42,50 @@ enum Found {
 
 struct Checker<'all, 'text> {
     program: &'all Resolved<'text>,
-    signature: &'all Signature,
+    /// The values of the constants. One is missing after an error.
+    constants: &'all [Option<Constant>],
+    /// The type that `return` needs, if any.
+    result: Option<Type>,
     body: &'all resolve::Body<'text>,
     /// The types of the variables so far. One is missing after an error.
     locals: Vec<Option<Type>>,
-    /// One entry for each expression of the syntax tree.
+    /// What became of the parts of the expression that is checked now.
     found: Vec<Found>,
+    /// The first of those parts.
+    first: parsed::ExpressionId,
     /// Whether each open loop has a `break` or `continue`, the innermost last.
     loops: Vec<bool>,
     checked: Body,
     errors: &'all mut Errors,
 }
 
-impl Checker<'_, '_> {
-    fn body(mut self) -> Body {
+impl<'all, 'text> Checker<'all, 'text> {
+    fn new(
+        program: &'all Resolved<'text>,
+        constants: &'all [Option<Constant>],
+        body: &'all resolve::Body<'text>,
+        errors: &'all mut Errors,
+    ) -> Self {
+        Self {
+            program,
+            constants,
+            result: None,
+            body,
+            locals: Vec::new(),
+            found: Vec::new(),
+            first: parsed::ExpressionId(0),
+            loops: Vec::new(),
+            checked: Body::default(),
+            errors,
+        }
+    }
+
+    fn body(mut self, signature: &Signature) -> Body {
         let body = self.body;
+        self.result = signature.result;
+        self.locals = signature.parameters.iter().copied().map(Some).collect();
         self.checked.block = self.block(&body.tree.block);
-        if self.signature.result.is_some() && !self.checked.block.returns() {
+        if self.result.is_some() && !self.checked.block.returns() {
             let (span, message) = self.no_return(&self.checked.block);
             self.errors.report(span, message);
         }
@@ -191,7 +206,7 @@ impl Checker<'_, '_> {
             }
             parsed::Statement::Evaluate(root) => self.evaluated(root).map(Statement::Evaluate),
             parsed::Statement::Return(span, value) => {
-                let root = match (value, self.signature.result) {
+                let root = match (value, self.result) {
                     (Some(root), Some(result)) => {
                         // Even a faulty value makes it a `return`.
                         let root = self.root(root);
@@ -340,14 +355,15 @@ impl Checker<'_, '_> {
     fn expressions(&mut self, root: parsed::Root) -> ExpressionId {
         let first = ExpressionId(self.checked.expressions.len());
         let body = self.body;
+        self.found.clear();
+        self.first = root.first;
         for id in root.parts() {
             let expression = body.tree.expressions.get(id.0);
-            if let Some((expression, meaning)) = expression.zip(body.meanings.get(id.0)) {
-                let found = self.expression(expression, *meaning);
-                if let Some(place) = self.found.get_mut(id.0) {
-                    *place = found;
-                }
-            }
+            let found = match expression.zip(body.meanings.get(id.0)) {
+                Some((expression, meaning)) => self.expression(expression, *meaning),
+                None => Found::Neither,
+            };
+            self.found.push(found);
         }
         first
     }
@@ -362,6 +378,13 @@ impl Checker<'_, '_> {
             }
             (_, Meaning::Local(index)) => match self.locals.get(index) {
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
+                _ => Found::Neither,
+            },
+            (_, Meaning::Constant(constant)) => match self.constants.get(constant.0) {
+                Some(Some(value)) => {
+                    let result = value.natural_type();
+                    self.add(value.converted(result), Some(result), span)
+                }
                 _ => Found::Neither,
             },
             (parsed::ExpressionKind::Call(called, arguments), _) => {
@@ -720,7 +743,9 @@ impl Checker<'_, '_> {
     }
 
     fn found(&self, id: parsed::ExpressionId) -> Found {
-        self.found.get(id.0).copied().unwrap_or(Found::Neither)
+        let index = id.0.checked_sub(self.first.0);
+        let found = index.and_then(|it| self.found.get(it));
+        found.copied().unwrap_or(Found::Neither)
     }
 }
 

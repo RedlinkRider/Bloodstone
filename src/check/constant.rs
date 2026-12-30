@@ -23,6 +23,14 @@ impl Constant {
         }
     }
 
+    /// The type of the constant if nothing asks for another one.
+    pub(super) const fn natural_type(self) -> Type {
+        match self {
+            Self::Int(_) => Type::Int,
+            Self::Double(_) => Type::Double,
+        }
+    }
+
     fn double(self) -> f64 {
         match self {
             Self::Int(value) => value.into(),

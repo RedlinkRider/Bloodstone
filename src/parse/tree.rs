@@ -17,7 +17,6 @@ pub(crate) struct Tree<'text> {
 pub(crate) struct Constant<'text> {
     pub(crate) name: Name<'text>,
     /// Among the values of the package.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
     pub(crate) value: Root,
 }
 
