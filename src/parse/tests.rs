@@ -174,6 +174,19 @@ fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>
                 lines.extend(steps.map(|step| format!("then {step}")));
                 "again".to_owned()
             }
+            Statement::Switch {
+                start,
+                value,
+                body: inner,
+            } => {
+                lines.push(format!("{} {}", at(*start), shown(body, value.id)));
+                self::block(body, inner, text, lines);
+                "end".to_owned()
+            }
+            Statement::Case(span, value) => {
+                let value = value.map(|root| shown(body, root.id));
+                format!("{} = {value:?}", at(*span))
+            }
             Statement::Break(span) | Statement::Continue(span) => at(*span).to_owned(),
             Statement::Return(span, value) => {
                 assert!(at(*span).eq_ignore_ascii_case("return"));
@@ -427,4 +440,19 @@ fn constants_keep_their_place_and_value() {
     let expected = [("C".to_owned(), (1, 3)), ("D".to_owned(), (4, 4))];
     assert_eq!(found(&class.constants), expected);
     assert_eq!(tree.values.expressions.len(), 5);
+}
+
+#[test]
+fn cases_are_statements_of_a_switch() {
+    let text =
+        "class A { void F(int a) { switch (a + 1) { case 1 + 2: case a ? b : c: x; default: } } }";
+    let expected = [
+        "switch (a + 1)",
+        "case 1 + 2: = Some(\"(1 + 2)\")",
+        "case a ? b : c: = Some(\"(a ? b : c)\")",
+        "x",
+        "default: = None",
+        "end",
+    ];
+    assert_eq!(outline(text)[2..], expected);
 }

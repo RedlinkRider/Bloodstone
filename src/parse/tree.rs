@@ -152,7 +152,22 @@ pub(crate) enum Statement<'text> {
         otherwise: Option<Block<'text>>,
     },
     Loop(Loop<'text>),
-    /// Leaves the innermost loop.
+    Switch {
+        /// The word that starts it.
+        start: Span,
+        #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+        value: Root,
+        #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+        body: Block<'text>,
+    },
+    /// `case value:`, or `default:` without a value. Only directly in the body
+    /// of a `switch` it has a meaning.
+    Case(
+        Span,
+        #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+        Option<Root>,
+    ),
+    /// Leaves the innermost loop or `switch`.
     Break(Span),
     /// Goes on with the next round of the innermost loop.
     Continue(Span),

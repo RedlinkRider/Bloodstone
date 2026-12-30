@@ -193,7 +193,10 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn statement(&mut self, statement: &parsed::Statement<'_>) -> Option<Statement> {
         match *statement {
             parsed::Statement::Block(ref block) => Some(Statement::Block(self.block(block))),
-            parsed::Statement::Locals(_) => None,
+            // Name binding has refused the last two.
+            parsed::Statement::Locals(_)
+            | parsed::Statement::Switch { .. }
+            | parsed::Statement::Case(..) => None,
             parsed::Statement::If {
                 ref arms,
                 ref otherwise,

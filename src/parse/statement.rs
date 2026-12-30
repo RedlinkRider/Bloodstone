@@ -65,6 +65,21 @@ impl<'text> Reader<'text, '_> {
                 self.advance();
                 Statement::Continue(span)
             }
+            Some(TokenKind::Keyword(Keyword::Switch)) => return self.switch(body, depth),
+            Some(TokenKind::Keyword(Keyword::Case)) => {
+                self.advance();
+                let value = self.expression(body)?;
+                self.expect(Sign::Colon, "`:`")?;
+                return Ok(Statement::Case(self.span_from(span), Some(value)));
+            }
+            // It can also be a name.
+            Some(TokenKind::Keyword(Keyword::Default))
+                if self.peek_second() == Some(TokenKind::Sign(Sign::Colon)) =>
+            {
+                self.advance();
+                self.advance();
+                return Ok(Statement::Case(self.span_from(span), None));
+            }
             Some(TokenKind::Keyword(Keyword::Else)) => {
                 return self.unexpected("a statement");
             }
@@ -97,6 +112,17 @@ impl<'text> Reader<'text, '_> {
             }
         }
         Ok(Statement::If { arms, otherwise })
+    }
+
+    fn switch(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<Statement<'text>> {
+        let start = self.span();
+        self.advance();
+        let value = self.in_brackets(body, "`(` after `switch`")?;
+        if !self.is_at(Sign::LeftCurly) {
+            return self.unexpected("`{` after `switch`");
+        }
+        let body = self.block(body, depth + 1)?;
+        Ok(Statement::Switch { start, value, body })
     }
 
     fn in_brackets(&mut self, body: &mut Body<'text>, start: &str) -> Parsed<Root> {

@@ -23,7 +23,7 @@ class Statements
 
 	static void Loop()
 	{
-		switch (i) // ERROR: `switch` is not supported yet
+		goto (i) // ERROR: `goto` is not supported yet
 		{
 			Take(i);
 		}
@@ -33,6 +33,10 @@ class Statements
 	static void NoCheck() { while { } } // ERROR: expected `(` after `while`, found `{`
 	static void NoCheckAtEnd() { do ; until true; } // ERROR: expected `(` after `until`, found `true`
 	static void EmptyCheck() { while () ; } // ERROR: expected a value, found `)`
+	static void NoValue(int a) { switch { } } // ERROR: expected `(` after `switch`, found `{`
+	static void NoBlock(int a) { switch (a) case 1: a = 2; } // ERROR: expected `{` after `switch`, found `case`
+	static void EmptyCase(int a) { switch (a) { case : a = 2; } } // ERROR: expected a value, found `:`
+	static void NoColonAtCase(int a) { switch (a) { case 1 a = 2; } } // ERROR: expected `:`, found `a`
 	static void NoList() { for int i; } // ERROR: expected `(` after `for`, found `int`
 	static void ShortList() { for (int i; i < 2) ; } // ERROR: expected `;`, found `)`
 	static void LongList() { for (;;;) ; } // ERROR: expected a value, found `;`

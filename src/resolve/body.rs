@@ -161,6 +161,10 @@ impl<'all, 'text> Scope<'all, 'text> {
                     conditions.for_each(|root| self.root(*root));
                     self.block(&it.body);
                 }
+                Statement::Switch { start, .. } | Statement::Case(start, _) => {
+                    let message = "`switch` is not supported yet";
+                    self.errors.report(*start, message);
+                }
                 Statement::Return(_, None) | Statement::Break(_) | Statement::Continue(_) => {}
                 Statement::Return(_, Some(value)) | Statement::Evaluate(value) => self.root(*value),
             }
