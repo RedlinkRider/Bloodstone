@@ -1,6 +1,6 @@
 # Architecture
 
-**None of the stages is built yet**, only the frame of the [command-line tool](#the-command-line-tool). This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** Loading exists as a frame, which reads nothing of a script yet. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -60,7 +60,7 @@ Names, inheritance and state labels depend on what else is loaded. Load order an
 The **host** is the program that uses Bloodstone: a game, a tool or a test. Bloodstone owns the language, and the host owns the world.
 
 * Scripts declare functions as `native` when the program implements them. The host registers its implementation under the name the script uses. Adding one changes the host and not Bloodstone.
-* A missing or mismatched native function is reported when scripts are loaded, not when they first call it.
+* A missing or mismatched native function is reported when a session starts, not when a script first calls it.
 * Calls go both ways and nest. A script calls the host, which may call a script again before it returns. The design has to allow this from the start.
 * An object may be destroyed during any call to the host, also the one whose method is running. References are looked up again after each call and never kept as Rust borrows across it.
 * Results are immediate. When a script creates an object, it can use it in the next statement. Putting such effects off until later would change what scripts observe.
@@ -71,28 +71,43 @@ Tests use a tiny host of their own with a few functions and objects. If somethin
 
 ## What the host does
 
-A host, such as Redlink, takes five steps:
+A host, such as Redlink, takes five steps. Only the frame of the first is built:
 
-1. **Offer.** It registers its functions under the class and name that scripts declare as `native`.
-2. **Load.** It offers a way to get files by name, and gets either a checked program or a list of all errors found, each with file and line.
-3. **Find.** It looks up a script's function by name once and gets a small ID, so that later calls need no search by name.
-4. **Start.** It opens a [session](#three-parts) for a running game, with limits on time, memory and call depth.
-5. **Call.** It passes the ID, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
+1. **Load.** It hands over the scripts, later also a way to get included files by name, and gets either a checked program or a list of all errors found, each with file and line.
+2. **Find.** It looks up a script's function once, by name and by the Rust types it will pass and receive. If they fit the script, it gets a handle, and later calls need neither a search nor a check of the types.
+3. **Offer.** It registers its functions under the class and name that scripts declare as `native`.
+4. **Start.** It opens a [session](#three-parts) for a running game, with its functions and with limits on time, memory and call depth. Every native function that is missing or has other types is reported here.
+5. **Call.** It passes the handle, the arguments and its own game, which it lends for that call only. It gets the results, or one error with file and line. A failed call leaves the host running.
 
 For the script [rules.zs](../samples/rules.zs), that could look like this. It is a sketch, not working code:
 
 ```rust
-natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount| call.host().health -= amount);
+let program = Program::load(&[Package::new("rules.zs", text)])?;
+let attack = program.function::<(i32, i32), ()>("Rules", "Attack")?;
 
-let program = Program::load(files, natives)?;
-let attack = program.function("Rules", "Attack")?;
-let mut session = Session::new(&program, limits);
-session.call(attack, &[40, 15], &mut game)?;
+let mut natives = Natives::new();
+natives.add("Rules", "Hurt", |call: &mut Call<Game>, amount: i32| {
+    call.host().health -= amount;
+    Ok(())
+});
+
+let mut session = Session::start(&program, &natives, Limits::default())?;
+session.call(&attack, (40, 15), &mut game)?;
 ```
 
 A script and the host know each other only by these names. The script never sees the host's data, and Bloodstone passes it on without looking inside.
 
 The details may change until version 0.1.0.
+
+## Security
+
+Players download mods from strangers, and each mod is a program that runs on their computer. A script can therefore do only what the language offers and what the host allows. These rules hold for all of Bloodstone, and each needs a test when the part it concerns is built:
+
+* **No access by default.** The library opens no files, network connections or programs. Each native function is a door that the host opens, so the host has to check what a script passes to it. Bloodstone checks the types, not whether the values make sense.
+* **Memory stays safe.** [Unsafe code](engineering-standards.md#unsafe-code) is forbidden for now. Bytecode is verified before it runs, and never read from a file.
+* **Loading is limited:** the size of a script, the nesting of expressions, the registers of a function and the number of errors kept.
+* **Running is limited** by the host: instructions, call depth and memory.
+* **Messages are harmless.** Text from a script is shortened, and its control characters are replaced, before it appears in an error. Otherwise it could send commands to the terminal that shows it.
 
 ## The command-line tool
 
@@ -204,13 +219,15 @@ The owner settles each before the work that depends on it. Move the outcome to [
 *Needed in the [performance stage](roadmap.md#then), not before.* It turns bytecode into machine code while the game runs. UZDoom has one, only for x86-64, so beating it there in pure calculation may take one of our own.
 
 * Is the virtual machine still the obstacle, once its design and unsafe code have been used up? In a whole game, much of the time may go to the host instead.
-* Which platforms would it cover, and does an existing library such as [Cranelift](https://cranelift.dev/) serve better than our own?
+* Which platforms would it cover, and does an existing library serve better than our own? The owner is open to [Cranelift](https://cranelift.dev/). It should then be optional, because it brings many crates.
 * Is the gain worth the risk? In 2024 a hole in GZDoom let a malicious mod take over a computer, with the help of memory its just-in-time compiler had left both writable and executable (CVE-2024-54756).
 
 To keep the way open, bytecode states the types it works on and does not depend on how the virtual machine carries it out.
 
 ## Decided
 
+* **`rustc-hash` for tables of names, with a defense** (2026-12-30). It comes with the first such table, in the `resolve` stage. It is faster than the standard library's hashing and has no dependencies of its own, but its results are predictable: a hostile mod could choose names that all land in the same place, so that each search walks through all of them. The table therefore counts the steps of a search. Past a fixed limit, it changes to the standard library's hashing, whose random key a mod cannot know. A test with such names has to show that loading stays fast. Results never depend on the order of a table.
+* **Function handles know their types, and native functions join when a session starts** (2026-12-30). See [What the host does](#what-the-host-does). The types are compared once, when a function is looked up, and Rust checks each call after that. The alternative was a list of values checked at each call. Because native functions join a session and not a program, one program serves different hosts. The price is that a missing native function is reported a step later than other errors.
 * **A separate repository** (2026-12-29). Bloodstone is developed and tested without a game, so any Rust program can use it. Redlink will pin a commit.
 * **One standalone library package** (2026-12-29, meant for crates.io since 2026-12-30). It sits at the root of the repository. Split it only when a part has users of its own. `xtask` beside it holds the repository's tools, is not part of the library and can be removed. See [Packaging](engineering-standards.md#packaging).
 * **Stages are strictly separated modules, not crates** (2026-12-30). On crates.io every crate of a workspace that the library needs has to be published too, with matching versions and a visible interface. The price is that the order of the stages needs a [check of our own](#separation).

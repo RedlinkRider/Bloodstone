@@ -8,13 +8,15 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 Each step is one commit, with a rough count of production lines:
 
-- [ ] **Words and errors** (~300). Source positions, error messages and the tokenizer, which splits text into words and signs.
-- [ ] **Parse** (~250). A syntax tree for `add.zs`.
-- [ ] **Resolve and check** (~300). Names and types, and the check that keeps the [stages separate](architecture.md#separation).
-- [ ] **Compile and run** (~250). The first instructions, counted from the start, and their listing as text.
-- [ ] **Load, find and call** (~200). The public interface and the test host. `Add(2, 3)` gives 5.
+- [ ] **Words and signs** (~390). The tokenizer, which splits text into words, signs and numbers, and the first test scripts.
+- [ ] **Parse** (~280). A syntax tree for classes, functions, sums and calls.
+- [ ] **Resolve** (~220). What each name refers to. The first tables of names, with `rustc-hash` and its [defense](architecture.md#decided).
+- [ ] **Keep the stages apart** (~120). The check that no stage uses a [later one](architecture.md#separation).
+- [ ] **Check** (~200). Whether the types fit.
+- [ ] **Compile** (~280). The first instructions, their verification, and their listing as text.
+- [ ] **Run** (~300). Finding and calling a function, within limits. `Add(2, 3)` gives 5.
+- [ ] **Call the host** (~300). `Attack` in `rules.zs` calls the host's `Hurt`, and a native function calls a script again.
 - [ ] **Show the bytecode** (~100). The [command](architecture.md#showing-it) that prints the listing or writes it to a file.
-- [ ] **Call the host** (~250). `Attack` in `rules.zs` calls the host's `Hurt`.
 
 ## Then
 
@@ -46,6 +48,10 @@ None recorded.
 
 Ideas outside the current work. An entry here is not a promise.
 
+- [ ] A timing program to carry to a weak machine: one executable that loads and runs scripts and prints the times. The owner has such a machine, but nothing can be built or measured there directly. It becomes useful once scripts run.
+- [ ] `rayon`, to load the files of large mods on several processor cores. Decide when all loading stages exist and can be timed. It helps least where there are few cores, adds several crates and starts threads inside the host's game. Scripts themselves have to run one after another.
+- [ ] Fuzzing: feeding the library random scripts for hours, once the language is larger.
+- [ ] A separate package with a C interface, so that games not written in Rust can use Bloodstone.
 - [ ] Automatic checks on GitHub for every push.
 - [ ] DECORATE, the older actor language, sharing the later stages.
 - [ ] Publishing on crates.io. The package is [kept ready for it](engineering-standards.md#packaging), but only a [proven version](versioning/README.md#publishing) will be published.

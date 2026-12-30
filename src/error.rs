@@ -1,0 +1,145 @@
+//! Errors in scripts, for the people who write them.
+
+use std::error::Error;
+use std::fmt::{self, Display, Formatter};
+
+use crate::source::{Sources, Span};
+
+/// How many errors are kept. A damaged script can have one for each character.
+const MAX_ERRORS: usize = 100;
+
+/// One mistake in a script, in words for its author.
+///
+/// It is displayed as `rules.zs:8: unexpected character`, without line breaks
+/// or control characters, whatever the script contains.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct ScriptError {
+    file: String,
+    line: usize,
+    message: String,
+}
+
+impl ScriptError {
+    /// The name that the host gave the file.
+    #[must_use]
+    pub fn file(&self) -> &str {
+        &self.file
+    }
+
+    /// The line, counted from 1.
+    #[must_use]
+    pub const fn line(&self) -> usize {
+        self.line
+    }
+
+    /// What is wrong, without file and line.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl Display for ScriptError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        let file = escaped(self.file.chars());
+        write!(formatter, "{file}:{}: {}", self.line, self.message)
+    }
+}
+
+impl Error for ScriptError {}
+
+/// Why scripts could not be loaded: every error found, in the order of the
+/// files and lines.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct LoadError {
+    errors: Vec<ScriptError>,
+    left_out: usize,
+}
+
+impl LoadError {
+    /// The errors, of which there is at least one. Only the first 100 found
+    /// are kept.
+    #[must_use]
+    pub fn errors(&self) -> &[ScriptError] {
+        &self.errors
+    }
+
+    /// How many more errors were found than [`errors`](Self::errors) holds.
+    #[must_use]
+    pub const fn left_out(&self) -> usize {
+        self.left_out
+    }
+}
+
+impl Display for LoadError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        for (index, error) in self.errors.iter().enumerate() {
+            let separator = if index == 0 { "" } else { "\n" };
+            write!(formatter, "{separator}{error}")?;
+        }
+        if self.left_out > 0 {
+            write!(formatter, "\nand {} more", self.left_out)?;
+        }
+        Ok(())
+    }
+}
+
+impl Error for LoadError {}
+
+/// Collects errors while the stages run.
+#[derive(Debug, Default)]
+pub(crate) struct Errors {
+    found: Vec<(Span, String)>,
+    left_out: usize,
+}
+
+impl Errors {
+    /// Adds an error.
+    pub(crate) fn report(&mut self, span: Span, message: impl Into<String>) {
+        if self.found.len() < MAX_ERRORS {
+            self.found.push((span, message.into()));
+        } else {
+            self.left_out += 1;
+        }
+    }
+
+    /// Fails if there was any error.
+    pub(crate) fn finish(mut self, sources: &Sources) -> Result<(), LoadError> {
+        if self.found.is_empty() {
+            return Ok(());
+        }
+        self.found.sort_by_key(|(span, _)| *span);
+        let located = self.found.into_iter().map(|(span, message)| {
+            let (file, line) = sources.locate(span);
+            let file = file.to_owned();
+            ScriptError {
+                file,
+                line,
+                message,
+            }
+        });
+        Err(LoadError {
+            errors: located.collect(),
+            left_out: self.left_out,
+        })
+    }
+}
+
+/// Replaces control characters, and the invisible ones that change the
+/// direction of text, by their code.
+fn escaped(characters: impl Iterator<Item = char>) -> String {
+    let mut result = String::new();
+    for character in characters {
+        match character {
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {
+                result.extend(character.escape_unicode());
+            }
+            _ if character.is_control() => result.extend(character.escape_default()),
+            _ => result.push(character),
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests;

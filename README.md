@@ -19,6 +19,7 @@ Bloodstone is developed with the help of AI tools; see [how they are used](#use-
     - [Redlink](https://github.com/RedlinkRider/Redlink), a Doom source port in Rust, is the first intended user.
 - **Compatibility.** Scripts should behave as they do in UZDoom, the de facto standard implementation.
 - **Safety.** It contains no unsafe code, and a faulty script gives an error with its file and line.
+- **Performance, also on weak machines.** The long-term aim is to run scripts faster than UZDoom, on old and slow computers too. No speed has been compared yet.
 
 There is no just-in-time compiler, and as of now, none is planned.
 
