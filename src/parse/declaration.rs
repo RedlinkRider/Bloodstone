@@ -1,9 +1,9 @@
-//! Classes and functions.
+//! Classes, functions and constants.
 
 use super::reader::{Parsed, Reader};
 use super::statement::starts_statement;
 use super::token::{Keyword, Sign, TokenKind};
-use super::tree::{Class, Function, Parameter, Tree, TypeName};
+use super::tree::{Body, Class, Constant, Function, Parameter, Tree, TypeName};
 use crate::error::quoted;
 
 impl<'text> Reader<'text, '_> {
@@ -13,12 +13,12 @@ impl<'text> Reader<'text, '_> {
         while let Some(kind) = self.peek() {
             let result = match kind {
                 TokenKind::Keyword(Keyword::Class) => self.class(&mut tree),
+                TokenKind::Keyword(Keyword::Const) => {
+                    let constant = self.constant(&mut tree.values);
+                    constant.map(|it| tree.constants.push(it))
+                }
                 TokenKind::Keyword(
-                    Keyword::Const
-                    | Keyword::Enum
-                    | Keyword::Extend
-                    | Keyword::Mixin
-                    | Keyword::Struct,
+                    Keyword::Enum | Keyword::Extend | Keyword::Mixin | Keyword::Struct,
                 ) => self.unsupported(),
                 TokenKind::Unreadable => {
                     self.advance();
@@ -54,7 +54,11 @@ impl<'text> Reader<'text, '_> {
             self.expect(Sign::LeftCurly, "`{`")?;
         }
         let braces = self.braces;
-        let mut functions = Vec::new();
+        let mut class = Class {
+            name,
+            constants: Vec::new(),
+            functions: Vec::new(),
+        };
         while !(has_brackets && self.is_at(Sign::RightCurly)) {
             if self.peek().is_none() {
                 if has_brackets {
@@ -62,16 +66,31 @@ impl<'text> Reader<'text, '_> {
                 }
                 break;
             }
-            match self.function() {
-                Ok(function) => functions.push(function),
-                Err(_) => self.skip_declaration(braces),
+            let result = if self.peek() == Some(TokenKind::Keyword(Keyword::Const)) {
+                let constant = self.constant(&mut tree.values);
+                constant.map(|it| class.constants.push(it))
+            } else {
+                self.function().map(|it| class.functions.push(it))
+            };
+            if result.is_err() {
+                self.skip_declaration(braces);
             }
         }
         if has_brackets {
             self.advance();
         }
-        tree.classes.push(Class { name, functions });
+        tree.classes.push(class);
         Ok(())
+    }
+
+    /// Reads a constant, whose value goes to `values`.
+    fn constant(&mut self, values: &mut Body<'text>) -> Parsed<Constant<'text>> {
+        self.advance();
+        let name = self.name("the name of the constant")?;
+        self.expect(Sign::Assign, "`=`")?;
+        let value = self.expression(values)?;
+        self.expect(Sign::Semicolon, "`;`")?;
+        Ok(Constant { name, value })
     }
 
     fn function(&mut self) -> Parsed<Function<'text>> {

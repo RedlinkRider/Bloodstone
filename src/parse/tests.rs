@@ -1,6 +1,7 @@
 use super::parse;
 use super::tree::{
-    BinaryOperator, Block, Body, ExpressionId, ExpressionKind, Statement, Tree, UnaryOperator,
+    BinaryOperator, Block, Body, Constant, ExpressionId, ExpressionKind, Statement, Tree,
+    UnaryOperator,
 };
 use crate::error::Errors;
 use crate::source::{Sources, Span};
@@ -406,4 +407,24 @@ fn a_long_expression_is_accepted() {
         "if (a) ; else ".repeat(100_000)
     );
     assert_eq!(tree(&text).classes.len(), 1);
+}
+
+#[test]
+fn constants_keep_their_place_and_value() {
+    let tree = tree("const A = 1; class B { const C = A + 2; int F() { return 3; } const D = 4; }");
+
+    let [class] = &tree.classes[..] else {
+        panic!("{tree:?}");
+    };
+    let found = |constants: &[Constant<'_>]| {
+        let value = |it: &Constant<'_>| (it.value.first.0, it.value.id.0);
+        let found = constants
+            .iter()
+            .map(|it| (it.name.text.to_owned(), value(it)));
+        found.collect::<Vec<_>>()
+    };
+    assert_eq!(found(&tree.constants), [("A".to_owned(), (0, 0))]);
+    let expected = [("C".to_owned(), (1, 3)), ("D".to_owned(), (4, 4))];
+    assert_eq!(found(&class.constants), expected);
+    assert_eq!(tree.values.expressions.len(), 5);
 }

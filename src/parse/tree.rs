@@ -2,10 +2,23 @@
 
 use crate::source::Span;
 
-/// The classes of one package, in the order of its text.
+/// What one package declares, in the order of its text.
 #[derive(Debug, Default)]
 pub(crate) struct Tree<'text> {
     pub(crate) classes: Vec<Class<'text>>,
+    /// Those outside of the classes.
+    pub(crate) constants: Vec<Constant<'text>>,
+    /// The values of all constants. The block is empty.
+    pub(crate) values: Body<'text>,
+}
+
+/// `const name = value;`
+#[derive(Debug)]
+pub(crate) struct Constant<'text> {
+    pub(crate) name: Name<'text>,
+    /// Among the values of the package.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the next stages will use it"))]
+    pub(crate) value: Root,
 }
 
 /// A name as the script spells it. Names are the same in any case.
@@ -18,6 +31,7 @@ pub(crate) struct Name<'text> {
 #[derive(Debug)]
 pub(crate) struct Class<'text> {
     pub(crate) name: Name<'text>,
+    pub(crate) constants: Vec<Constant<'text>>,
     pub(crate) functions: Vec<Function<'text>>,
 }
 

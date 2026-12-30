@@ -73,8 +73,14 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     // Bodies wait until everything is declared, as they may refer to what
     // comes later.
     let mut bodies = Vec::new();
-    for class in trees.into_iter().flat_map(|tree| tree.classes) {
-        resolved.declare_class(class, &mut bodies, errors);
+    for tree in trees {
+        let of_classes = tree.classes.iter().flat_map(|it| &it.constants);
+        for constant in tree.constants.iter().chain(of_classes) {
+            errors.report(constant.name.span, "a constant is not supported yet");
+        }
+        for class in tree.classes {
+            resolved.declare_class(class, &mut bodies, errors);
+        }
     }
     let mut names = std::mem::take(&mut resolved.index.names);
     let resolved_bodies: Vec<_> = bodies
