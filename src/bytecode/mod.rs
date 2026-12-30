@@ -24,6 +24,8 @@ pub(crate) struct Function {
     /// very long name and very many functions.
     pub(crate) class: Arc<str>,
     pub(crate) name: String,
+    /// Where the script declares it.
+    pub(crate) span: Span,
     pub(crate) signature: Signature,
     /// Missing if the host implements the function.
     pub(crate) code: Option<Code>,

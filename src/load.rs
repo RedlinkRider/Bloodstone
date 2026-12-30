@@ -71,8 +71,8 @@ impl Program {
 
         let mut errors = Errors::default();
         if let Err((function, problem)) = bytecode.verify() {
-            let function = resolved.functions.get(function.index());
-            let span = function.map(|it| it.name.span).unwrap_or_default();
+            let function = bytecode.function(function);
+            let span = function.map(|it| it.span).unwrap_or_default();
             errors.report(span, format!("a fault in Bloodstone: {problem}"));
         }
         errors.finish(&sources)?;

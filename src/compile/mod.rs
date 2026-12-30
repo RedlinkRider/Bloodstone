@@ -29,6 +29,7 @@ pub(crate) fn compile(
         Function {
             class: program.index.class_name(function.class),
             name: function.name.text.to_owned(),
+            span: function.name.span,
             signature: function.signature.clone(),
             code,
         }

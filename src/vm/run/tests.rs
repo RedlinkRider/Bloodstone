@@ -184,6 +184,7 @@ fn faulty_bytecode_is_an_error() {
             functions: vec![Function {
                 class: "T".into(),
                 name: "F".to_owned(),
+                span: Span::default(),
                 signature: Signature {
                     parameters: Vec::new(),
                     result: None,

@@ -19,6 +19,7 @@ fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> 
     Function {
         class: "T".into(),
         name: name.to_owned(),
+        span: Span::default(),
         signature,
         code,
     }
