@@ -3,12 +3,12 @@
 mod arguments;
 mod constant;
 mod named;
+mod object;
 pub(crate) mod tree;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
-use crate::bytecode::type_name;
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
 use crate::resolve::{self, Meaning, Resolved};
@@ -336,6 +336,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (call, results) = call?;
         let targets = targets.into_iter().zip(results).map(|(target, from)| {
             let (local, to) = target?;
+            if !self.fits(*from, to) {
+                self.mismatch(span, *from, to);
+            }
             Some(Target {
                 local,
                 from: *from,
@@ -531,6 +534,9 @@ impl<'all, 'text> Checker<'all, 'text> {
     }
 
     fn convert(&mut self, id: ExpressionId, needed: Type) {
+        if !self.expect(id, needed) {
+            return;
+        }
         let constant = self.constant(id);
         let Some(expression) = self.checked.expressions.get_mut(id.0) else {
             return;
@@ -667,6 +673,11 @@ impl<'all, 'text> Checker<'all, 'text> {
                     return Found::Neither;
                 };
                 self.ask(condition);
+                if self.is_object(then) || self.is_object(otherwise) {
+                    let kind = ExpressionKind::Conditional(condition, then, otherwise);
+                    let result = self.common(then, otherwise, span);
+                    return self.add_found(result.map(|it| (kind, it)), span);
+                }
                 let is_double = self.meet(then, otherwise);
                 let is_so = self.constant(condition).map(Constant::is_true);
                 let result = match is_so {
@@ -724,7 +735,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     /// Checks a type that is called like a function, such as `int(1.5)`.
     fn cast(&mut self, needed: Type, arguments: &[Argument<'_>], span: Span) -> Found {
         if arguments.len() != 1 {
-            let message = wrong_count(type_name(needed), 1..=1, arguments.len());
+            let message = wrong_count(needed.word().unwrap_or_default(), 1..=1, arguments.len());
             self.errors.report(span, message);
         }
         for name in arguments.iter().filter_map(|it| it.name) {
@@ -735,6 +746,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         let [Some(value)] = &values[..] else {
             return Found::Neither;
         };
+        if !self.expect(*value, needed) {
+            return Found::Neither;
+        }
         let is_whole = |it: Type| it.is_whole();
         // QUIRK(a-constant-remembers-how-it-was-written): a fraction becomes an
         // `int`. Seen in UZDoom 5.0.4.
@@ -767,6 +781,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.ask(value);
                 Type::Bool
             }
+            _ if self.is_object(value) => {
+                self.errors.report(span, NO_NUMBER);
+                return None;
+            }
             UnaryOperator::BitNot if self.is_double(value) => {
                 self.errors.report(span, NO_BITS);
                 return None;
@@ -789,6 +807,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
+        if self.is_object(left) || self.is_object(right) {
+            return self.compared(operator, left, right, span);
+        }
         let are_truths = self.are_truths(left, right);
         let is_double = self.is_double(left) || self.is_double(right);
         let divides = matches!(operator, BinaryOperator::Divide | BinaryOperator::Remainder);
@@ -895,6 +916,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         self.type_of(id) == Some(Type::Double)
     }
 
+    fn is_object(&self, id: ExpressionId) -> bool {
+        self.type_of(id).is_some_and(Type::is_object)
+    }
+
     fn are_truths(&self, left: ExpressionId, right: ExpressionId) -> bool {
         [left, right].map(|it| self.type_of(it)) == [Some(Type::Bool); 2]
     }
@@ -928,6 +953,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         let value = self.value(value);
         let (local, result) = self.target(target)?;
         let value = value?;
+        if result.is_object() || result != Type::Bool && self.is_object(value) {
+            self.errors.report(span, NO_NUMBER);
+            return None;
+        }
         if result.is_whole()
             && self.is_double(value)
             && let Found::Value(old) = self.found(target)
@@ -977,6 +1006,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         if result == Type::Bool {
             let message = "`++` and `--` cannot change a `bool`";
             self.errors.report(span, message);
+            return None;
+        }
+        if result.is_object() {
+            self.errors.report(span, NO_NUMBER);
             return None;
         }
         Some((ExpressionKind::Step(local, step), result))
@@ -1075,6 +1108,8 @@ impl<'all, 'text> Checker<'all, 'text> {
         found.copied().unwrap_or(Found::Neither)
     }
 }
+
+const NO_NUMBER: &str = "this operator needs a number, not an object";
 
 const NO_BITS: &str = "this operator needs an `int`, not a `double`";
 

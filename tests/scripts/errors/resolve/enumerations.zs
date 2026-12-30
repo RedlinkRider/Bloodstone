@@ -21,7 +21,7 @@ class Enumerations
 	static Q OfOther() { return 1; } // ERROR: unknown type `Q`
 	static void Parameter(Missing a, void b) {} // ERROR: unknown type `Missing` // ERROR: a parameter cannot be `void`
 	static void Local() { Missing a = 1; a = 2; } // ERROR: unknown type `Missing`
-	static void OfClass() { Third a; } // ERROR: the class `Third` is not supported as a type yet
+	static void OfClass() { Third a; }
 }
 
 class Names {} // ERROR: the name `Names` already exists

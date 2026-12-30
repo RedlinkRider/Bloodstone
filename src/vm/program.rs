@@ -6,7 +6,7 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::convert::{Arguments, Returned, signature};
-use crate::bytecode::{Bytecode, Function, result_names, type_names};
+use crate::bytecode::{Bytecode, Function};
 use crate::error::quoted;
 use crate::resolve::Index;
 use crate::source::Sources;
@@ -59,8 +59,8 @@ impl Program {
         }
         let wanted = signature::<A, R>();
         if function.signature != wanted {
-            let declared = described(&function.signature);
-            let wanted = described(&wanted);
+            let declared = described(&self.0.bytecode, &function.signature);
+            let wanted = described(&self.0.bytecode, &wanted);
             let message = format!("`{full_name}` is declared as `{declared}`, not `{wanted}`");
             return Err(FindError::new(FindErrorKind::OtherTypes, message));
         }
@@ -137,9 +137,9 @@ impl Debug for Program {
 }
 
 /// The types of a function, such as `int (int, int)`.
-pub(super) fn described(signature: &Signature) -> String {
-    let parameters = type_names(&signature.parameters);
-    format!("{} ({parameters})", result_names(signature))
+pub(super) fn described(bytecode: &Bytecode, signature: &Signature) -> String {
+    let parameters = bytecode.type_names(&signature.parameters);
+    format!("{} ({parameters})", bytecode.result_names(signature))
 }
 
 /// Bytecode as text for people, made by [`Program::listing`]. Displaying it

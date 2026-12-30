@@ -295,6 +295,11 @@ impl<'text> Resolved<'text> {
 }
 
 impl Index {
+    /// The names of all classes, in the order of their numbers.
+    pub(crate) fn class_names(&self) -> impl Iterator<Item = &Arc<str>> {
+        self.classes.iter().map(|it| &it.name)
+    }
+
     /// The name of a class as its declaration spells it.
     pub(crate) fn class_name(&self, class: ClassId) -> Arc<str> {
         let class = self.classes.get(class.index());
@@ -358,14 +363,12 @@ impl Index {
             // UZDoom 5.0.4.
             return Some(Type::Int);
         }
-        let text = quoted(name.text);
-        let message = if id.and_then(|it| self.class(it)).is_some() {
-            format!("the class {text} is not supported as a type yet")
-        } else {
-            format!("unknown type {text}")
-        };
-        errors.report(name.span, message);
-        None
+        let class = id.and_then(|it| self.class(it));
+        if class.is_none() {
+            let message = format!("unknown type {}", quoted(name.text));
+            errors.report(name.span, message);
+        }
+        class.map(Type::Object)
     }
 
     fn signature(

@@ -488,6 +488,37 @@ impl Bytecode {
     pub(crate) fn function(&self, id: FunctionId) -> Option<&Function> {
         self.functions.get(id.index())
     }
+
+    /// The type as scripts write it, fit for a message.
+    fn type_name(&self, it: Type) -> String {
+        if let Type::Object(class) = it {
+            let class = self.classes.get(class.index());
+            class.map_or_else(|| "a missing class".to_owned(), |it| shortened(&it.name))
+        } else {
+            it.word().unwrap_or_default().to_owned()
+        }
+    }
+
+    /// The types with commas between them. A long row is cut, as a script can
+    /// repeat it in many messages.
+    pub(crate) fn type_names(&self, types: &[Type]) -> String {
+        const MAX_SHOWN: usize = 16;
+        let names = types.iter().take(MAX_SHOWN).map(|it| self.type_name(*it));
+        let mut names: Vec<_> = names.collect();
+        if types.len() > MAX_SHOWN {
+            names.push("...".to_owned());
+        }
+        names.join(", ")
+    }
+
+    /// What a function gives, as scripts write it.
+    pub(crate) fn result_names(&self, signature: &Signature) -> String {
+        if signature.results.is_empty() {
+            "void".to_owned()
+        } else {
+            self.type_names(&signature.results)
+        }
+    }
 }
 
 impl Function {
@@ -500,40 +531,6 @@ impl Function {
 /// How many registers a call uses, for its arguments or its results.
 fn call_width(signature: &Signature) -> usize {
     signature.parameters.len().max(signature.results.len())
-}
-
-/// The type as scripts write it.
-pub(crate) const fn type_name(it: Type) -> &'static str {
-    match it {
-        Type::Bool => "bool",
-        Type::Int => "int",
-        Type::Uint => "uint",
-        Type::Double => "double",
-    }
-}
-
-/// The types with commas between them. A long row is cut, as a script can
-/// repeat it in many messages.
-pub(crate) fn type_names(types: &[Type]) -> String {
-    const MAX_SHOWN: usize = 16;
-    let mut names: Vec<_> = types
-        .iter()
-        .take(MAX_SHOWN)
-        .map(|it| type_name(*it))
-        .collect();
-    if types.len() > MAX_SHOWN {
-        names.push("...");
-    }
-    names.join(", ")
-}
-
-/// What a function gives, as scripts write it.
-pub(crate) fn result_names(signature: &Signature) -> String {
-    if signature.results.is_empty() {
-        "void".to_owned()
-    } else {
-        type_names(&signature.results)
-    }
 }
 
 #[cfg(test)]

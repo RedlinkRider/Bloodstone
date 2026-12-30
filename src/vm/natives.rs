@@ -112,13 +112,13 @@ impl<H> Natives<H> {
                 return None;
             }
             let name = function.full_name();
-            let declared = described(&function.signature);
+            let declared = described(&program.bytecode, &function.signature);
             let problem = match offer {
                 Some(offer) if offer.signature == function.signature => {
                     return Some(offer.run.clone());
                 }
                 Some(offer) => {
-                    let offered = described(&offer.signature);
+                    let offered = described(&program.bytecode, &offer.signature);
                     format!("`{name}` is declared as `{declared}`, but the host offers `{offered}`")
                 }
                 None => format!("the host does not offer the `native` function `{name}`"),

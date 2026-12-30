@@ -10,12 +10,29 @@ pub enum Type {
     /// Has no sign.
     Uint,
     Double,
+    /// An object of the class or of one below it, or `null`.
+    Object(ClassId),
 }
 
 impl Type {
     /// Whether it is an `int` or `uint`, which have the same bits.
     pub(crate) const fn is_whole(self) -> bool {
         matches!(self, Self::Int | Self::Uint)
+    }
+
+    pub(crate) const fn is_object(self) -> bool {
+        matches!(self, Self::Object(_))
+    }
+
+    /// The type as scripts write it. It is missing for the objects of a class.
+    pub(crate) const fn word(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Bool => "bool",
+            Self::Int => "int",
+            Self::Uint => "uint",
+            Self::Double => "double",
+            Self::Object(_) => return None,
+        })
     }
 }
 
@@ -27,9 +44,10 @@ pub(crate) struct Signature {
     pub(crate) results: Vec<Type>,
 }
 
-/// The place of a class among all classes of the program.
+/// The place of a class among all classes of the program. It is as hidden from
+/// hosts as [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct ClassId(u32);
+pub struct ClassId(u32);
 
 impl ClassId {
     /// There are fewer classes than `u32::MAX`, for the same reason as for

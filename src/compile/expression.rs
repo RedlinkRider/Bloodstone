@@ -383,7 +383,9 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<Register> {
         let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
-            (Type::Int | Type::Uint, Type::Bool) => |to, from| Instruction::IsNotZero { to, from },
+            (Type::Int | Type::Uint | Type::Object(_), Type::Bool) => {
+                |to, from| Instruction::IsNotZero { to, from }
+            }
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },
             (Type::Double, Type::Int) => |to, from| Instruction::DoubleToInt { to, from },
             (Type::Double, Type::Uint) => |to, from| Instruction::DoubleToUint { to, from },

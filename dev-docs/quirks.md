@@ -283,6 +283,14 @@ int a, b;
 [a, b] = double(Two());               // error: this is no call of a function
 ```
 
+### Both values need the same class
+
+The two values of `?:` have to be objects of the same class, or one of them `null`. A class and its parent are an error, although an object of the class fits everywhere else where one of its parent is needed.
+
+```c
+Monster a = is_strong ? new("Imp") : new("Monster");   // error
+```
+
 ### Float is double
 
 For variables, parameters, results and conversions, `float` is another name for `double`, with all of its precision. Fields are not supported yet, so nothing is known about them here.

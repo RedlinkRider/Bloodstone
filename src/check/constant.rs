@@ -59,6 +59,8 @@ impl Constant {
             (Type::Int | Type::Uint, Self::Uint(value)) => ExpressionKind::Unsigned(value),
             (Type::Int | Type::Uint, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
+            // No constant can be an object, which has been reported.
+            (Type::Object(_), _) => ExpressionKind::Integer(0),
         }
     }
 }

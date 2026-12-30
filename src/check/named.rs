@@ -99,7 +99,11 @@ pub(super) fn defaults(
         let needed = parameters.iter().skip(first);
         let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
             let mut checker = Checker::new(program, constants, body, errors);
-            let (constant, _) = checker.known(*value)?;
+            let (constant, found) = checker.known(*value)?;
+            if let Some(found) = found.filter(|it| !checker.fits(*it, *needed)) {
+                checker.mismatch(checker.span(value.id), found, *needed);
+                return None;
+            }
             // QUIRK(a-default-value-is-known-while-loading): an `int` can have a
             // fraction there. Seen in UZDoom 5.0.4.
             if *needed == Type::Uint && matches!(constant, Constant::Double(_)) {

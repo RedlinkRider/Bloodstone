@@ -2,7 +2,7 @@
 
 use std::fmt::{self, Write};
 
-use super::{Bytecode, Code, Function, Instruction, result_names, type_name};
+use super::{Bytecode, Code, Function, Instruction};
 use crate::error::shown_place;
 use crate::source::Sources;
 use crate::types::FunctionId;
@@ -21,7 +21,7 @@ impl Bytecode {
         } else {
             ""
         };
-        let result = result_names(&function.signature);
+        let result = self.result_names(&function.signature);
         write!(
             out,
             "{native}{result} {}.{}(",
@@ -29,7 +29,7 @@ impl Bytecode {
         )?;
         for (index, parameter) in function.signature.parameters.iter().enumerate() {
             let separator = if index == 0 { "" } else { ", " };
-            write!(out, "{separator}{} r{index}", type_name(*parameter))?;
+            write!(out, "{separator}{} r{index}", self.type_name(*parameter))?;
         }
         writeln!(out, ")")?;
         let Some(code) = &function.code else {

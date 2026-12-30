@@ -3,7 +3,9 @@
 mod expression;
 mod label;
 
-use crate::bytecode::{Bytecode, Cases, Code, Function, Instruction, MAX_REGISTERS, Register};
+use crate::bytecode::{
+    Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
+};
 use crate::check::tree::{Block, Body, Loop, Root, Statement, Switch, Target};
 use crate::error::Errors;
 use crate::resolve::{self, Resolved};
@@ -38,8 +40,12 @@ pub(crate) fn compile(
             code,
         }
     });
+    let classes = program.index.class_names().map(|name| Class {
+        name: name.clone(),
+        fields: 0,
+    });
     Bytecode {
-        classes: Vec::new(),
+        classes: classes.collect(),
         functions: functions.collect(),
     }
 }

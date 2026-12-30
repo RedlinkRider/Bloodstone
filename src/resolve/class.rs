@@ -197,6 +197,12 @@ impl Index {
         successors(get(class), move |it| get(it.parent?))
     }
 
+    /// Whether a class is another one or has it above it.
+    pub(crate) fn is_kind_of(&self, class: ClassId, other: ClassId) -> bool {
+        let parent = |it: &ClassId| self.classes.get(it.index())?.parent;
+        successors(Some(class), parent).any(|it| it == other)
+    }
+
     /// What a name means in a class. The nearest one that has it counts.
     pub(super) fn member(&self, class: ClassId, name: NameId) -> Option<Member> {
         let mut lineage = self.lineage(class);
