@@ -196,6 +196,122 @@ fn mistakes_in_a_check_command_are_explained() {
     }
 }
 
+/// Runs `run` with a script and more arguments, separated by spaces.
+fn run(script: &str, arguments: &str) -> Result<String, String> {
+    let arguments: Vec<_> = arguments.split_whitespace().collect();
+    shown(&[&["run", script], &arguments[..]].concat())
+}
+
+const ADD: &str = "samples/add.zs";
+
+#[test]
+fn a_function_is_run_with_numbers() {
+    assert_eq!(run(ADD, "Numbers.Add 2 3"), Ok("5\n".to_owned()));
+    assert_eq!(run(ADD, "numbers.ADD -2 -3"), Ok("-5\n".to_owned()));
+
+    let script = temporary("sizes.zs");
+    let functions = (0..=8).map(|count| {
+        let names: Vec<_> = (0..count).map(|index| format!("a{index}")).collect();
+        let parameters = names.iter().map(|name| format!("int {name}"));
+        let parameters = parameters.collect::<Vec<_>>().join(", ");
+        // Each one counts differently, so that their order matters.
+        let weighted = names
+            .iter()
+            .zip(1..)
+            .map(|(name, weight)| format!(" + {name}").repeat(weight));
+        let sum = format!("0{}", weighted.collect::<String>());
+        format!(
+            "static int F{count}({parameters}) {{ return {sum}; }}
+             static void V{count}({parameters}) {{}}\n"
+        )
+    });
+    let functions = functions.collect::<String>();
+    fs::write(&script, format!("class A {{ {functions} }}")).unwrap();
+    let script = script.to_str().unwrap();
+    let mut sum = 0;
+    let mut numbers = String::new();
+    for count in 0..=8 {
+        let result = run(script, &format!("A.F{count}{numbers}"));
+        assert_eq!(result, Ok(format!("{sum}\n")));
+        let result = run(script, &format!("A.V{count}{numbers}"));
+        assert_eq!(result, Ok(String::new()));
+        sum += (count + 1) << count;
+        numbers += &format!(" {}", 1 << count);
+    }
+}
+
+#[test]
+fn each_limit_of_a_run_can_be_set() {
+    let script = temporary("endless.zs");
+    let text = "class A {\nstatic void F() { F(); }\nstatic void Run() { F(); }\nstatic void G(int a) { G(a); }\n}";
+    fs::write(&script, text).unwrap();
+    let script = script.to_str().unwrap();
+
+    let expected = format!(
+        "error: {script}:2: too many nested calls, in A.F\n{}  and 189 more\n",
+        format!("  called by A.F, {script}:2\n").repeat(10)
+    );
+    assert_eq!(run(script, "A.Run --nested-calls 200"), Err(expected));
+    let expected = format!(
+        "error: {script}:2: the call takes too long, in A.F\n  \
+         called by A.F, {script}:2\n  called by A.Run, {script}:3\n"
+    );
+    assert_eq!(run(script, "--instructions 2 A.Run"), Err(expected));
+    let error = run(script, "A.G 1 --memory 3000").unwrap_err();
+    assert!(error.contains("too much memory"), "{error}");
+}
+
+#[test]
+fn mistakes_in_a_run_command_are_explained() {
+    let (rules, limit) = ("samples/rules.zs", "` needs a number from 0 to 4294967295");
+    for (script, arguments, expected) in [
+        (ADD, "", "`run` needs a script and a function"),
+        (ADD, "Add", "write a function as `Class.Function`"),
+        (
+            ADD,
+            "Numbers.Missing",
+            "error: the class `Numbers` has no function `Missing`",
+        ),
+        (
+            ADD,
+            "Numbers.Add 1 x",
+            "`x` is no number that fits an `int`",
+        ),
+        (ADD, "Numbers.Add 1 2147483648", "`2147483648` is no number"),
+        (
+            ADD,
+            "Numbers.Add 1",
+            "wrong arguments: `Numbers.Add` is declared as `int (int, int)`",
+        ),
+        (ADD, "Numbers.Add 1 2 3 4 5 6 7 8 9", "at most 8 numbers"),
+        (ADD, "Numbers.Add 1 2 --fast", "unknown option: --fast"),
+        (
+            ADD,
+            "Numbers.Add 1 2 --instructions",
+            &format!("--instructions{limit}"),
+        ),
+        (
+            ADD,
+            "Numbers.Add 1 2 --memory -1",
+            &format!("--memory{limit}"),
+        ),
+        (
+            rules,
+            "Rules.Hurt 1",
+            "is `native`, so it is no script function",
+        ),
+        (
+            rules,
+            "Rules.Attack 40 15",
+            "4 |     native static void Hurt",
+        ),
+        ("missing.zs", "A.F", "cannot read missing.zs: "),
+    ] {
+        let error = run(script, arguments).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
 /// As with `bloodstone bytecode large.zs | head`.
 #[test]
 fn a_reader_that_stops_early_is_no_failure() {

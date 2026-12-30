@@ -4,15 +4,14 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions.
 
-- [ ] **A command that runs a function**, with an option for each limit of a session: instructions, nested calls of both kinds and memory.
+- [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
 
 ## Then
 
 Each step widens the path and brings the syntax it needs to the parser.
 
-- [ ] **Plain functions.** Local variables, all operators, conversions, control flow, several results.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **Structs and classes.** Fields, inheritance, virtual functions, object lifetime, and the garbage collector. See [Objects and cleanup](architecture.md#objects-and-cleanup).
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
@@ -36,6 +35,8 @@ None recorded.
 
 Ideas outside the current work. An entry here is not a promise.
 
+- [ ] Calls whose types are known only while running, for a game's console and for the `run` command. That command now tries the possible types itself, which works only as long as there is just `int`.
+- [ ] Stand-ins for `native` functions in the `run` command, which show each call. Scripts that declare any do not run there now.
 - [ ] Running each package under the rules of its own ZScript version. Bloodstone would read the `version` line, or let the host choose, and then behave as UZDoom does for that version. Until then all scripts follow the newest rules. The known differences are listed under "Scopes and versions" above.
 - [ ] Warnings beside the errors, with an option in the command-line tool to show them all: code that never runs, or what UZDoom only warns about.
 - [ ] A lenient mode, chosen by the host, that accepts harmless code which UZDoom refuses, such as `return 1; F();`. It stays off unless asked for, because a script written with it would not load in UZDoom.

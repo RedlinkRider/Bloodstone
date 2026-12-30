@@ -47,6 +47,12 @@ This checks scripts, and shows each error with a mark under the faulty part:
 cargo run -- check samples/rules.zs
 ```
 
+This calls a function and shows its result, here 5:
+
+```sh
+cargo run -- run samples/add.zs Numbers.Add 2 3
+```
+
 A program uses the library like this:
 
 ```rust

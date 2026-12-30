@@ -119,7 +119,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 * It reads files from disk, which the library never does.
 * It has no dependencies of its own, because everyone who uses the library would have to download them too.
 * A command appears only when the library can do its work.
-* One command [shows the bytecode](#showing-it), and one checks scripts and draws their errors. The next one runs a function.
+* One command [shows the bytecode](#showing-it), and one checks scripts and draws their errors. Another calls a function with whole numbers, within limits that can be set. It has no `native` functions to offer, so scripts that declare any do not run there.
 
 ## The core
 

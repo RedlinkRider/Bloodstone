@@ -8,4 +8,5 @@
 - `Natives`, the functions that a game offers to scripts, with access to its own data. Missing ones and ones with other types are reported when a session starts. They can call scripts again with `Call::call`.
 - Errors with file, line and exact place for mistakes in scripts, and for everything not supported yet. `Excerpt` draws one for a terminal: the line of the script with a mark under the faulty part, as the command `bloodstone check` does.
 - The bytecode of a script as text: `Program::listing`, `Program::function_listing` and the command `bloodstone bytecode`.
+- The command `bloodstone run`, which calls a function of a script with whole numbers, within limits that can be set. Scripts with `native` functions need a game.
 - `Limits` for each call: instructions, nested calls of scripts and of the game's functions, and memory.

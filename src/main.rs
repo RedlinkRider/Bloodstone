@@ -6,7 +6,10 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::{env, fs};
 
-use bloodstone::{Excerpt, LoadError, Package, Program};
+use bloodstone::{
+    Arguments, CallError, Excerpt, FindErrorKind, Limits, Natives, Package, Program, ScriptError,
+    Session,
+};
 
 const HELP: &str = "\
 ZScript for Rust.
@@ -14,12 +17,20 @@ ZScript for Rust.
 Usage: bloodstone [OPTION]
        bloodstone check FILE...
        bloodstone bytecode FILE [CLASS.FUNCTION] [-o OUTPUT]
+       bloodstone run FILE CLASS.FUNCTION [NUMBER...] [LIMIT...]
 
 Commands:
   check          Show the errors in scripts, which are loaded together in the
                  given order
   bytecode       Show the instructions that a script, or one of its functions,
                  is compiled into
+  run            Call a function with these numbers and show its result. It
+                 cannot use `native` functions, which only a game has
+
+Limits, each with a default:
+  --instructions COUNT   How many instructions may run
+  --nested-calls COUNT   How many functions may be running at the same time
+  --memory BYTES         How much memory their values may take
 
 Options:
   -o, --output   Write the bytecode to a file, which is replaced if it exists
@@ -38,6 +49,7 @@ fn main() -> ExitCode {
         ["-V" | "--version"] => print(format_args!("bloodstone {}\n", env!("CARGO_PKG_VERSION"))),
         ["check", ..] => check(arguments.get(1..).unwrap_or_default()),
         ["bytecode", ..] => bytecode(arguments.into_iter().skip(1)),
+        ["run", ..] => run(arguments.into_iter().skip(1)),
         _ => Err(format!("unknown arguments: {}\n\n{HELP}", words.join(" "))),
     };
     match result {
@@ -59,7 +71,7 @@ fn check(files: &[OsString]) -> Result<(), String> {
     if files.is_empty() {
         return Err(format!("`check` needs a script\n\n{HELP}"));
     }
-    load(files)?;
+    load(&read(files)?)?;
     print(format_args!("no errors found\n"))
 }
 
@@ -83,12 +95,11 @@ fn bytecode(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String>
         _ => return Err(format!("`bytecode` needs one script\n\n{HELP}")),
     };
 
-    let program = load(std::slice::from_ref(file))?;
+    let program = load(&read(std::slice::from_ref(file))?)?;
     let listing = match function {
         None => program.listing(),
         Some(function) => {
-            let parts = function.split_once('.');
-            let (class, function) = parts.ok_or("write a function as `Class.Function`")?;
+            let (class, function) = class_and_function(&function)?;
             let listing = program.function_listing(class, function);
             listing.map_err(|error| error.to_string())?
         }
@@ -99,12 +110,123 @@ fn bytecode(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String>
     }
 }
 
+fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
+    let (mut places, mut limits) = (Vec::new(), Limits::default());
+    while let Some(argument) = arguments.next() {
+        let word = argument.to_string_lossy();
+        let mut limit = || {
+            let count = arguments.next();
+            let count = count.and_then(|it| it.to_str()?.parse::<u32>().ok());
+            count.ok_or_else(|| format!("`{word}` needs a number from 0 to {}", u32::MAX))
+        };
+        match &*word {
+            "--instructions" => limits = limits.with_instructions(limit()?.into()),
+            "--nested-calls" => limits = limits.with_nested_calls(limit()? as usize),
+            "--memory" => limits = limits.with_memory(limit()? as usize),
+            // A negative number is no option.
+            option if option.starts_with('-') && option.parse::<f64>().is_err() => {
+                return Err(unknown_option(option));
+            }
+            _ => places.push(argument),
+        }
+    }
+    let [file, function, numbers @ ..] = places.as_slice() else {
+        return Err(format!("`run` needs a script and a function\n\n{HELP}"));
+    };
+    let function = function.to_string_lossy();
+    let (class, name) = class_and_function(&function)?;
+    let numbers = numbers.iter().map(|it| {
+        let number = it.to_string_lossy();
+        let parsed = number.parse::<i32>();
+        parsed.map_err(|_| format!("`{number}` is no number that fits an `int`"))
+    });
+    let numbers = numbers.collect::<Result<Vec<_>, _>>()?;
+
+    let scripts = read(std::slice::from_ref(file))?;
+    let task = Task {
+        program: load(&scripts)?,
+        scripts,
+        class,
+        name,
+        limits,
+    };
+    let result = match numbers[..] {
+        [] => task.call(()),
+        [a] => task.call((a,)),
+        [a, b] => task.call((a, b)),
+        [a, b, c] => task.call((a, b, c)),
+        [a, b, c, d] => task.call((a, b, c, d)),
+        [a, b, c, d, e] => task.call((a, b, c, d, e)),
+        [a, b, c, d, e, f] => task.call((a, b, c, d, e, f)),
+        [a, b, c, d, e, f, g] => task.call((a, b, c, d, e, f, g)),
+        [a, b, c, d, e, f, g, h] => task.call((a, b, c, d, e, f, g, h)),
+        _ => Err("a function can be called with at most 8 numbers".to_owned()),
+    }?;
+    result.map_or(Ok(()), |number| print(format_args!("{number}\n")))
+}
+
+/// What `run` has to do, apart from the arguments of the function.
+struct Task<'a> {
+    program: Program,
+    scripts: Vec<Script>,
+    class: &'a str,
+    name: &'a str,
+    limits: Limits,
+}
+
+impl Task<'_> {
+    /// Gives the result, or nothing if the function is `void`.
+    fn call<A: Arguments>(&self, arguments: A) -> Result<Option<i32>, String> {
+        let (program, class, name) = (&self.program, self.class, self.name);
+        let start = || {
+            let session = Session::start(program, &Natives::new(), self.limits);
+            session.map_err(|error| show(error.errors(), error.left_out(), &self.scripts))
+        };
+        match program.function::<A, i32>(class, name) {
+            Ok(function) => {
+                let result = start()?.call(&function, arguments, &mut ());
+                result.map(Some).map_err(|error| with_callers(&error))
+            }
+            Err(error) if error.kind() == FindErrorKind::OtherTypes => {
+                let function = program.function::<A, ()>(class, name);
+                let function = function.map_err(|_| format!("wrong arguments: {error}"))?;
+                let result = start()?.call(&function, arguments, &mut ());
+                result.map(|()| None).map_err(|error| with_callers(&error))
+            }
+            Err(error) => Err(error.to_string()),
+        }
+    }
+}
+
+/// The error of a call, with the functions that led to it.
+fn with_callers(error: &CallError) -> String {
+    const SHOWN: usize = 10;
+    let mut text = error.to_string();
+    let callers = error.trace().get(1..).unwrap_or_default();
+    for place in callers.iter().take(SHOWN) {
+        let (function, file, line) = (place.function(), place.file(), place.line());
+        text.push_str(&format!("\n  called by {function}, {file}:{line}"));
+    }
+    let more = callers.len().saturating_sub(SHOWN) + error.left_out();
+    if more > 0 {
+        text.push_str(&format!("\n  and {more} more"));
+    }
+    text
+}
+
+fn class_and_function(text: &str) -> Result<(&str, &str), String> {
+    let parts = text.split_once('.');
+    parts.ok_or_else(|| "write a function as `Class.Function`".to_owned())
+}
+
 fn unknown_option(option: &str) -> String {
     format!("unknown option: {option}\n\n{HELP}")
 }
 
-/// Loads scripts together. If they have errors, shows each and gives a summary.
-fn load(files: &[OsString]) -> Result<Program, String> {
+/// The name and the text of a file.
+type Script = (String, String);
+
+fn read(files: &[OsString]) -> Result<Vec<Script>, String> {
     let read = |file: &OsString| {
         let name = Path::new(file).display().to_string();
         match fs::read_to_string(file) {
@@ -112,18 +234,21 @@ fn load(files: &[OsString]) -> Result<Program, String> {
             Err(error) => Err(format!("cannot read {name}: {error}")),
         }
     };
-    let scripts = files.iter().map(read).collect::<Result<Vec<_>, _>>()?;
+    files.iter().map(read).collect()
+}
+
+/// Loads scripts together. If they have errors, shows each and gives a summary.
+fn load(scripts: &[Script]) -> Result<Program, String> {
     let packages = scripts.iter().map(|(name, text)| Package::new(name, text));
     let packages: Vec<_> = packages.collect();
-    Program::load(&packages).map_err(|error| show(&error, &scripts))
+    Program::load(&packages).map_err(|error| show(error.errors(), error.left_out(), scripts))
 }
 
 /// Shows each error in its script and gives a summary.
-fn show(error: &LoadError, scripts: &[(String, String)]) -> String {
+fn show(errors: &[ScriptError], left_out: usize, scripts: &[Script]) -> String {
     let no_colors = env::var_os("NO_COLOR").is_some_and(|it| !it.is_empty());
     let colors = io::stderr().is_terminal() && !no_colors;
-    let shown = error.errors();
-    for error in shown {
+    for error in errors {
         let script = scripts.iter().find(|(name, _)| name == error.file());
         let text = script.map_or("", |(_, text)| text);
         let excerpt = Excerpt::new(error.file(), text, error.range(), error.message());
@@ -134,7 +259,7 @@ fn show(error: &LoadError, scripts: &[(String, String)]) -> String {
         };
         print_error(format_args!("{excerpt}\n\n"));
     }
-    match (shown.len(), error.left_out()) {
+    match (errors.len(), left_out) {
         (1, 0) => "found 1 error".to_owned(),
         (count, 0) => format!("found {count} errors"),
         (count, more) => format!("found {} errors, {count} of them shown", count + more),
