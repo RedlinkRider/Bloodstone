@@ -535,6 +535,39 @@ fn vectors_calculate_in_place() {
     assert_eq!(words, expected);
 }
 
+#[test]
+fn quaternions_multiply_in_place() {
+    let text = listing(
+        "class T { static void F(Quat a, Vector3 b) {
+            a = a * a; b = a * b; b = (a * a) * (b + b); a *= 2; a *= a; a = a.Conjugate(); a = (a * a).Inverse(); } }",
+    );
+    let text = text.unwrap();
+    let words = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().skip(2));
+    let words: Vec<_> = words.map(|it| it.collect::<Vec<_>>().join(" ")).collect();
+    let expected = [
+        "quat r0 = r0 * r0",
+        "turn r4 = r0 * r4",
+        "quat r7 = r0 * r0",
+        "add.3 r11 = r4 + r4",
+        "turn r4 = r7 * r11",
+        "load.dbl r7 = 2.0",
+        "scale.4 r0 = r0 * r7",
+        "quat r0 = r0 * r0",
+        "neg.3 r7 = -r0",
+        "move r10 = r3",
+        "move.4 r0 = r7",
+        "quat r7 = r0 * r0",
+        "dot.4 r11 = r7 dot r7",
+        "neg.3 r7 = -r7",
+        "div.4 r0 = r7 / r11",
+        "return",
+    ];
+    assert_eq!(words, expected);
+}
+
 /// The result often takes the registers of the vector, so the order matters.
 #[test]
 fn methods_of_vectors_read_before_they_set() {

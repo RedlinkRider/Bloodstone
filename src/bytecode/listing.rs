@@ -265,6 +265,10 @@ impl Bytecode {
             Instruction::TurnVector { to, quat, vector } => {
                 writeln!(out, "turn      r{} = r{} * r{}", to.0, quat.0, vector.0)
             }
+            Instruction::Quat { to, from, function } => {
+                let name = function.name();
+                writeln!(out, "quat      r{} = {name} r{}", to.0, from.0)
+            }
             Instruction::Maths { to, from, function } => {
                 writeln!(out, "maths     r{} = {} r{}", to.0, function.name(), from.0)
             }

@@ -765,6 +765,7 @@ fn run_function(
             | Instruction::Cross { .. }
             | Instruction::MulQuat { .. }
             | Instruction::TurnVector { .. }
+            | Instruction::Quat { .. }
             | Instruction::EqualVector { .. }
             | Instruction::LikeVector { .. } => use_vector(*instruction, registers)?,
             Instruction::Jump { target } => *next = target as usize,

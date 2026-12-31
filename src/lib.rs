@@ -34,6 +34,7 @@ mod load;
 mod maths;
 mod names;
 mod parse;
+mod quaternion;
 mod resolve;
 mod source;
 mod types;

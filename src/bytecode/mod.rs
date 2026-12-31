@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::error::shortened;
 use crate::maths::{Extreme, Maths};
+use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -92,6 +93,13 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing is compiled to functions of quaternions yet"
+    )
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -366,6 +374,12 @@ pub(crate) enum Instruction {
         to: Register,
         quat: Register,
         vector: Register,
+    },
+    /// Sets `to` to a quaternion. The numbers of the arguments start at `from`.
+    Quat {
+        to: Register,
+        from: Register,
+        function: QuatFunction,
     },
     // These set `to` to 1 if it is so for all numbers, otherwise to 0.
     EqualVector {
@@ -689,6 +703,7 @@ impl Instruction {
             | Self::Cross { to, .. }
             | Self::MulQuat { to, .. }
             | Self::TurnVector { to, .. }
+            | Self::Quat { to, .. }
             | Self::EqualVector { to, .. }
             | Self::LikeVector { to, .. }
             | Self::Maths { to, .. }
@@ -724,7 +739,7 @@ impl Instruction {
     pub(crate) fn result_width(&self) -> usize {
         match self {
             Self::Cross { .. } | Self::TurnVector { .. } => 3,
-            Self::MulQuat { .. } => 4,
+            Self::MulQuat { .. } | Self::Quat { .. } => 4,
             Self::MoveRow { width, .. }
             | Self::AddVector { width, .. }
             | Self::SubVector { width, .. }

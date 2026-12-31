@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::maths::{Extreme, Maths};
+use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -1002,6 +1003,22 @@ fn vectors_past_the_registers_are_refused() {
 }
 
 #[test]
+fn quaternions_past_the_registers_are_refused() {
+    let quat = |to, from, function| Instruction::Quat { to, from, function };
+    let valid = |to, from, function| {
+        let end = Instruction::ReturnValue { from: R0 };
+        let code = [quat(to, from, function), end];
+        program(10, &code).verify().is_ok()
+    };
+    assert!(valid(Register(6), R1, QuatFunction::SLerp));
+    assert!(!valid(Register(7), R1, QuatFunction::SLerp));
+    assert!(!valid(R0, R2, QuatFunction::SLerp));
+    assert!(valid(R0, Register(6), QuatFunction::AxisAngle));
+    assert!(!valid(R0, Register(7), QuatFunction::AxisAngle));
+    assert_eq!(quat(R0, R1, QuatFunction::FromAngles).result_width(), 4);
+}
+
+#[test]
 fn an_instruction_tells_how_many_registers_it_sets() {
     let widths = with_vectors(R0, R1, R2, 4).map(|it| it.result_width());
     assert_eq!(widths, [4, 4, 4, 4, 4, 1, 3, 1, 1, 4, 3]);
@@ -1009,7 +1026,13 @@ fn an_instruction_tells_how_many_registers_it_sets() {
 
 #[test]
 fn the_listing_shows_vectors() {
-    let bytecode = program(5, &with_vectors(R0, R1, R2, 2));
+    let mut code = with_vectors(R0, R1, R2, 2).to_vec();
+    code.push(Instruction::Quat {
+        to: R0,
+        from: R1,
+        function: QuatFunction::SLerp,
+    });
+    let bytecode = program(5, &code);
     let mut sources = Sources::default();
     sources.add("a.zs", "class T {}").unwrap();
     let mut text = String::new();
@@ -1028,6 +1051,7 @@ fn the_listing_shows_vectors() {
         "like.2    r0 = r1 ~== r2",
         "quat      r0 = r1 * r2",
         "turn      r0 = r1 * r2",
+        "quat      r0 = SLerp r1",
     ];
     assert_eq!(lines, expected);
 }

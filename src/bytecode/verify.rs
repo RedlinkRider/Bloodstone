@@ -117,6 +117,10 @@ impl Bytecode {
                 Instruction::TurnVector { to, quat, vector } => {
                     row(to, 3) && row(quat, 4) && row(vector, 3)
                 }
+                Instruction::Quat { to, from, function } => {
+                    let end = usize::from(from.0) + function.width();
+                    row(to, 4) && end <= code.registers
+                }
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
                 | Instruction::Maths { to, from, .. }
