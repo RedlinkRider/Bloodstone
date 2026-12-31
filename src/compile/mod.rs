@@ -86,6 +86,8 @@ struct Compiler<'all> {
     /// neither have those that are not declared yet.
     locals: Vec<Option<Register>>,
     parameters: &'all [Parameter],
+    /// The first register behind the parameters, where the structs start.
+    first_struct: usize,
     /// The variables that are structs and passed to a function that gives a struct.
     /// It can be the same one, so there may be another name for it.
     renamed: BTreeSet<usize>,
@@ -102,8 +104,8 @@ struct Compiler<'all> {
     /// that does it.
     changed: BTreeMap<u8, ExpressionId>,
     /// Variables that are arguments of a call, and the registers in line that
-    /// they are copied to before it.
-    waiting: Vec<(Register, Register, Span)>,
+    /// they are copied to before it. Also how many each takes.
+    waiting: Vec<(Register, Register, usize, Span)>,
     labels: Labels,
     /// Where `continue` and `break` lead in each open loop and `switch`, the
     /// innermost last.
@@ -120,9 +122,13 @@ impl<'all> Compiler<'all> {
         parameters: &'all [Parameter],
     ) -> Self {
         // The structs come right behind the parameters.
-        let mut fixed = parameters.len();
-        let locals = (0..=u8::MAX).map(|it| Some(Register(it)));
-        let mut locals: Vec<_> = locals.take(parameters.len()).collect();
+        let mut fixed = 0;
+        let mut locals = Vec::new();
+        for parameter in parameters {
+            locals.push(register(fixed).ok());
+            fixed += parameter.width();
+        }
+        let first_struct = fixed;
         for &(local, size) in &body.structs {
             locals.resize(local + 1, None);
             if let Some(place) = locals.last_mut() {
@@ -139,6 +145,7 @@ impl<'all> Compiler<'all> {
             body,
             locals,
             parameters,
+            first_struct,
             renamed: renamed(functions, body),
             fixed,
             uses: vec![Use::Value; body.expressions.len()],
@@ -160,7 +167,7 @@ impl<'all> Compiler<'all> {
         let block = &self.body.block;
         // QUIRK(a-struct-in-a-loop-keeps-its-values): so this is the only time
         // that it starts from 0. Seen in UZDoom 5.0.4.
-        for index in self.parameters.len()..self.fixed {
+        for index in self.first_struct..self.fixed {
             let to = register(index)?;
             self.add(Instruction::LoadInt { to, value: 0 }, block.start);
         }
@@ -194,7 +201,9 @@ impl<'all> Compiler<'all> {
     fn statement(&mut self, statement: &Statement) -> Compiled<()> {
         match *statement {
             Statement::Block(ref block) => self.block(block)?,
-            Statement::Local(span, index, value) => self.local(span, index, value)?,
+            Statement::Local(span, index, result, value) => {
+                self.local(span, index, result.width(), value)?;
+            }
             Statement::If {
                 ref arms,
                 ref otherwise,
@@ -230,16 +239,20 @@ impl<'all> Compiler<'all> {
             [] => Instruction::Return,
             [value] => {
                 let from = self.result(value, span)?;
-                Instruction::ReturnValue { from }
+                match row_width(self.width(value.id)) {
+                    Some(count) => Instruction::ReturnValues { first: from, count },
+                    None => Instruction::ReturnValue { from },
+                }
             }
             _ => {
                 let first = register(self.free)?;
                 for value in values {
                     // Also a variable, as a later value can change it.
                     let from = self.result(*value, span)?;
-                    self.on_top(from, span)?;
+                    self.on_top(from, self.width(value.id), span)?;
                 }
-                let count = u8::try_from(values.len()).map_err(|_| TooManyRegisters)?;
+                let count = values.iter().map(|it| self.width(it.id)).sum::<usize>();
+                let count = u8::try_from(count).map_err(|_| TooManyRegisters)?;
                 Instruction::ReturnValues { first, count }
             }
         };
@@ -266,18 +279,21 @@ impl<'all> Compiler<'all> {
         is_new: bool,
     ) -> Compiled<()> {
         let first = self.root(call, Use::Value)?;
-        let end = usize::from(first.0) + targets.len();
-        for (index, target) in (usize::from(first.0)..).zip(targets) {
-            let from = register(index)?;
+        let width = |target: &Target| target.from.width();
+        let mut next = usize::from(first.0);
+        let end = next + targets.iter().map(width).sum::<usize>();
+        for target in targets {
+            let (from, width) = (register(next)?, width(target));
+            next += width;
             // New variables come to stand where the results are already, unless
             // a `switch` has given them another place.
             if let Place::Local(local) = target.place
                 && is_new
                 && self.place_of(local).is_none()
             {
-                let to = self.place_local(local)?;
+                let to = self.place_local(local, width)?;
                 if from != to {
-                    self.add(Instruction::Move { to, from }, span);
+                    self.move_row(to, from, width, span);
                 }
                 continue;
             }
@@ -285,8 +301,8 @@ impl<'all> Compiler<'all> {
             match target.place {
                 Place::Local(local) => {
                     let to = self.variable(local);
-                    if !self.redirect(from, to) {
-                        self.add(Instruction::Move { to, from }, span);
+                    if !self.redirect(from, to, width) {
+                        self.move_row(to, from, width, span);
                     }
                 }
                 Place::Part { local, field, .. } => {
@@ -305,28 +321,42 @@ impl<'all> Compiler<'all> {
         Ok(())
     }
 
-    /// Compiles a new variable. Its value is usually made in its register.
-    fn local(&mut self, span: Span, index: usize, value: Option<Root>) -> Compiled<()> {
+    /// Compiles a new variable. Its value is usually made in its registers.
+    fn local(
+        &mut self,
+        span: Span,
+        index: usize,
+        width: usize,
+        value: Option<Root>,
+    ) -> Compiled<()> {
         let placed = self.place_of(index);
         let to = placed.map_or_else(|| register(self.fixed), Ok)?;
         let from = value
             .map(|value| self.root(value, Use::Value))
             .transpose()?;
         if placed.is_none() {
-            self.place_local(index)?;
+            self.place_local(index, width)?;
         }
         match from {
-            None => self.add(Instruction::LoadInt { to, value: 0 }, span),
-            Some(from) if from == to || placed.is_some() && self.redirect(from, to) => {}
-            Some(from) => self.add(Instruction::Move { to, from }, span),
+            None => self.set_to_0(to, width, span)?,
+            Some(from) if from == to || placed.is_some() && self.redirect(from, to, width) => {}
+            Some(from) => self.move_row(to, from, width, span),
         }
         Ok(())
     }
 
-    /// Gives a variable the first register behind those of the others.
-    fn place_local(&mut self, index: usize) -> Compiled<Register> {
+    fn set_to_0(&mut self, first: Register, width: usize, span: Span) -> Compiled<()> {
+        for index in usize::from(first.0)..usize::from(first.0) + width {
+            let to = register(index)?;
+            self.add(Instruction::LoadInt { to, value: 0 }, span);
+        }
+        Ok(())
+    }
+
+    /// Gives a variable the first registers behind those of the others.
+    fn place_local(&mut self, index: usize, width: usize) -> Compiled<Register> {
         self.free = self.fixed;
-        let to = self.take()?;
+        let to = self.take_row(width)?;
         self.fixed = self.free;
         if self.locals.len() <= index {
             self.locals.resize(index + 1, None);
@@ -342,7 +372,7 @@ impl<'all> Compiler<'all> {
         // of them start as 0 before.
         for statement in &it.body.statements {
             let (span, declared) = match *statement {
-                Statement::Local(span, index, _) => (span, vec![index]),
+                Statement::Local(span, index, result, _) => (span, vec![(index, result.width())]),
                 Statement::SetAll {
                     span,
                     ref targets,
@@ -350,16 +380,16 @@ impl<'all> Compiler<'all> {
                     ..
                 } => {
                     let locals = targets.iter().filter_map(|it| match it.place {
-                        Place::Local(local) => Some(local),
+                        Place::Local(local) => Some((local, it.to.width())),
                         Place::Field { .. } | Place::Part { .. } => None,
                     });
                     (span, locals.collect())
                 }
                 _ => continue,
             };
-            for index in declared {
-                let to = self.place_local(index)?;
-                self.add(Instruction::LoadInt { to, value: 0 }, span);
+            for (index, width) in declared {
+                let to = self.place_local(index, width)?;
+                self.set_to_0(to, width, span)?;
             }
         }
         let value = self.root(it.value, Use::Value)?;
@@ -450,8 +480,16 @@ impl<'all> Compiler<'all> {
 
     /// Takes the first free register.
     fn take(&mut self) -> Compiled<Register> {
+        self.take_row(1)
+    }
+
+    /// Takes the first free registers for a value and gives the first of them.
+    fn take_row(&mut self, width: usize) -> Compiled<Register> {
         let taken = register(self.free)?;
-        self.free += 1;
+        self.free += width;
+        if self.free > MAX_REGISTERS {
+            return Err(TooManyRegisters);
+        }
         self.code.registers = self.code.registers.max(self.free);
         Ok(taken)
     }
@@ -465,6 +503,15 @@ impl<'all> Compiler<'all> {
 
     fn is_local(&self, register: Register) -> bool {
         usize::from(register.0) < self.fixed
+    }
+
+    /// Copies a value of one or more registers.
+    fn move_row(&mut self, to: Register, from: Register, width: usize, span: Span) {
+        let instruction = match row_width(width) {
+            Some(width) => Instruction::MoveRow { to, from, width },
+            None => Instruction::Move { to, from },
+        };
+        self.add(instruction, span);
     }
 
     fn add(&mut self, instruction: Instruction, span: Span) {
@@ -508,6 +555,11 @@ fn renamed(functions: &[resolve::Function<'_>], body: &Body) -> BTreeSet<usize> 
         }
     }
     renamed
+}
+
+/// The width of a value for an instruction. Those of one register have others.
+fn row_width(width: usize) -> Option<u8> {
+    u8::try_from(width).ok().filter(|it| *it > 1)
 }
 
 fn register(index: usize) -> Compiled<Register> {

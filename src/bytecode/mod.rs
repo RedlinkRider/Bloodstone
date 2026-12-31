@@ -102,10 +102,6 @@ pub(crate) enum Instruction {
         from: Register,
     },
     /// Moves a value of 2 to 4 registers in a row. These two rows can overlap.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     MoveRow {
         to: Register,
         from: Register,
@@ -416,20 +412,12 @@ pub(crate) enum Instruction {
         from: Register,
     },
     // The same for a value of 2 to 4 fields in a row.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     LoadFields {
         to: Register,
         object: Register,
         field: u16,
         width: u8,
     },
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     StoreFields {
         object: Register,
         field: u16,
@@ -472,20 +460,12 @@ pub(crate) enum Instruction {
         from: Register,
     },
     // The same for a value of 2 to 4 registers or fields in a row.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     LoadPlaces {
         to: Register,
         place: Register,
         field: u16,
         width: u8,
     },
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     StorePlaces {
         place: Register,
         field: u16,
@@ -659,7 +639,6 @@ impl Instruction {
     }
 
     /// How many registers from [`Self::result_mut`] on it sets.
-    #[expect(dead_code, reason = "nothing is compiled to rows yet")]
     pub(crate) fn result_width(&self) -> usize {
         match self {
             Self::MoveRow { width, .. }

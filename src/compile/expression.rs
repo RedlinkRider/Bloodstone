@@ -1,8 +1,9 @@
 //! Expressions, whose code depends on what their value is used for.
 
+use super::field::load_place;
 use super::label::Label;
 use super::maths::Compared;
-use super::{Compiled, Compiler, TooManyRegisters};
+use super::{Compiled, Compiler, TooManyRegisters, row_width};
 use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
 use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
@@ -81,9 +82,7 @@ impl Compiler<'_> {
                 }
                 Place::Part { local, field, .. } => {
                     let start = self.body.start(id);
-                    let last = self.changed.entry(self.part_place(local, field).0);
-                    let last = last.or_insert(start);
-                    last.0 = last.0.max(start.0);
+                    self.mark_changed(self.part_place(local, field), self.width(id), start);
                 }
                 Place::Field { named, .. } => self.set_use(named, Use::Old),
             },
@@ -192,7 +191,7 @@ impl Compiler<'_> {
                 to
             }
             (ExpressionKind::Conditional(_, _, otherwise), _, Some((_, end))) => {
-                let to = self.on_top(self.place(*otherwise), span)?;
+                let to = self.on_top(self.place(*otherwise), self.width(*otherwise), span)?;
                 self.bind(end);
                 to
             }
@@ -233,12 +232,13 @@ impl Compiler<'_> {
             // all arguments are evaluated.
             Use::Argument if self.is_local(place) => {
                 let from = place;
-                place = self.take()?;
-                self.waiting.push((place, from, span));
+                let width = self.width(id);
+                place = self.take_row(width)?;
+                self.waiting.push((place, from, width, span));
             }
             Use::Compared(it) => place = self.compared(id, place, it, span)?,
             Use::Chosen { otherwise, end } => {
-                place = self.on_top(place, span)?;
+                place = self.on_top(place, self.width(id), span)?;
                 self.jump(end, span);
                 self.bind(otherwise);
                 // The other value goes to the same register.
@@ -350,14 +350,20 @@ impl Compiler<'_> {
                     self.release(from);
                     from
                 };
-                let to = self.take()?;
+                let width = self.width(id);
+                let to = self.take_row(width)?;
                 let (object, place, field) = (from, from, field.index);
                 let has_object = expression.result.is_some_and(Type::is_object);
-                let instruction = match (self.is_struct(holder), has_object) {
-                    (false, false) => Instruction::LoadField { to, object, field },
-                    (false, true) => Instruction::LoadObject { to, object, field },
-                    (true, false) => Instruction::LoadPlace { to, place, field },
-                    (true, true) => Instruction::LoadPlaceObject { to, place, field },
+                let instruction = match (self.is_struct(holder), row_width(width)) {
+                    (true, _) => load_place(to, place, field, has_object, width),
+                    (false, Some(width)) => Instruction::LoadFields {
+                        to,
+                        object,
+                        field,
+                        width,
+                    },
+                    (false, None) if has_object => Instruction::LoadObject { to, object, field },
+                    (false, None) => Instruction::LoadField { to, object, field },
                 };
                 (to, instruction)
             }
@@ -446,7 +452,7 @@ impl Compiler<'_> {
                 let old = self.place(named);
                 let is_old_needed = !step.is_before && !matches!(self.use_of(id), Use::Nothing);
                 let kept = if is_old_needed {
-                    self.on_top(old, span)?
+                    self.on_top(old, 1, span)?
                 } else {
                     self.release(old);
                     old
@@ -604,8 +610,9 @@ impl Compiler<'_> {
         from: Register,
         span: Span,
     ) -> Compiled<Register> {
-        if !matches!(self.use_of(id), Use::Nothing) || !self.redirect(from, to) {
-            self.add(Instruction::Move { to, from }, span);
+        let width = self.width(id);
+        if !matches!(self.use_of(id), Use::Nothing) || !self.redirect(from, to, width) {
+            self.move_row(to, from, width, span);
         }
         Ok(from)
     }
@@ -693,6 +700,16 @@ impl Compiler<'_> {
         matches!(self.type_of(id), Some(Type::Struct(_)))
     }
 
+    /// How many registers the value of an expression takes. The type of a place is
+    /// that of what lies there.
+    pub(super) fn width(&self, id: ExpressionId) -> usize {
+        let expression = self.body.expressions.get(id.0);
+        expression.map_or(1, |it| match it.kind {
+            ExpressionKind::PlaceOf(..) | ExpressionKind::PlaceOfField(..) => 1,
+            _ => it.result.map_or(1, Type::width),
+        })
+    }
+
     pub(super) fn type_of(&self, id: ExpressionId) -> Option<Type> {
         self.body.expressions.get(id.0)?.result
     }
@@ -713,12 +730,13 @@ impl Compiler<'_> {
         if let Some(first) = arguments.first() {
             self.release(self.place(*first));
         }
-        let first = self.take()?;
-        while let Some((to, from, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
-            self.add(Instruction::Move { to, from }, span);
-        }
         let called = self.functions.get(function.index());
-        let results = called.map_or(0, |it| it.signature.results.len());
+        let result = called.and_then(|it| it.signature.results.first());
+        let first = self.take_row(result.map_or(1, |it| it.width()))?;
+        while let Some((to, from, width, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
+            self.move_row(to, from, width, span);
+        }
+        let results = called.map_or(0, |it| it.signature.results_width());
         let end = usize::from(first.0) + results;
         if end > MAX_REGISTERS {
             return Err(TooManyRegisters);
@@ -758,24 +776,31 @@ impl Compiler<'_> {
         (left, right)
     }
 
-    /// Brings the last value to the first register behind those still in use.
-    pub(super) fn on_top(&mut self, from: Register, span: Span) -> Compiled<Register> {
+    /// Brings the last value to the first registers behind those still in use.
+    pub(super) fn on_top(
+        &mut self,
+        from: Register,
+        width: usize,
+        span: Span,
+    ) -> Compiled<Register> {
         self.release(from);
-        let to = self.take()?;
+        let to = self.take_row(width)?;
         if from != to {
-            self.add(Instruction::Move { to, from }, span);
+            self.move_row(to, from, width, span);
         }
         Ok(to)
     }
 
     /// Lets the last instruction set `to` instead of `from`, if it sets that
     /// and `from` is only a value in between.
-    pub(super) fn redirect(&mut self, from: Register, to: Register) -> bool {
+    pub(super) fn redirect(&mut self, from: Register, to: Register, width: usize) -> bool {
         // Behind a `?:`, the last instruction sets only one of two values.
         if self.is_local(from) || self.labels.leads_to(self.code.instructions.len()) {
             return false;
         }
         let last = self.code.instructions.last_mut();
+        // It can set a part of the value only.
+        let last = last.filter(|it| it.result_width() == width);
         match last.and_then(Instruction::result_mut) {
             Some(result) if *result == from => {
                 *result = to;

@@ -251,7 +251,7 @@ impl Index {
                 .get(inner.index())
                 .map_or((0, Vec::new()), |it| (it.fields, it.references.clone())),
             Some(it) if it.is_object() => (1, vec![0]),
-            _ => (1, Vec::new()),
+            other => (other.map_or(1, Type::width), Vec::new()),
         };
         let count = inner.len();
         let member = Member::Field(Field {

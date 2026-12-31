@@ -4,7 +4,7 @@
 //! the value until the field is set.
 
 use super::expression::Use;
-use super::{Compiled, Compiler};
+use super::{Compiled, Compiler, row_width};
 use crate::bytecode::{Instruction, Register};
 use crate::check::tree::ExpressionId;
 use crate::source::Span;
@@ -52,15 +52,22 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<()> {
         let from = self.stored(field, from, span)?;
+        let width = field.result.map_or(1, Type::width);
         let (place, field) = (self.place(object), field.index);
-        let instruction = if self.is_struct(object) {
-            Instruction::StorePlace { place, field, from }
-        } else {
-            Instruction::StoreField {
-                object: place,
+        let object_place = place;
+        let instruction = match (self.is_struct(object), row_width(width)) {
+            (true, _) => store_place(place, field, from, width),
+            (false, None) => Instruction::StoreField {
+                object: object_place,
                 field,
                 from,
-            }
+            },
+            (false, Some(width)) => Instruction::StoreFields {
+                object: object_place,
+                field,
+                from,
+                width,
+            },
         };
         self.add(instruction, span);
         Ok(())
@@ -87,23 +94,13 @@ impl Compiler<'_> {
         field: Field,
         span: Span,
     ) -> Compiled<Register> {
+        let width = self.width(id);
         if self.is_place(local) {
-            let (to, place, index) = (self.take()?, self.variable(local), field.index);
+            let (to, place) = (self.take_row(width)?, self.variable(local));
             // QUIRK(an-out-parameter-forgets-a-destroyed-object): seen in UZDoom
             // 5.0.4.
-            let instruction = if field.result.is_some_and(Type::is_object) {
-                Instruction::LoadPlaceObject {
-                    to,
-                    place,
-                    field: index,
-                }
-            } else {
-                Instruction::LoadPlace {
-                    to,
-                    place,
-                    field: index,
-                }
-            };
+            let has_object = field.result.is_some_and(Type::is_object);
+            let instruction = load_place(to, place, field.index, has_object, width);
             self.add(instruction, span);
             return Ok(to);
         }
@@ -111,12 +108,12 @@ impl Compiler<'_> {
         // An expression that `id` is a part of starts no later than it.
         // What a call has renamed can change without a sign of it.
         if !self.renamed.contains(&local)
-            && self.changed.get(&from.0).is_none_or(|last| last.0 <= id.0)
+            && row(from, width).all(|it| self.changed.get(&it).is_none_or(|last| last.0 <= id.0))
         {
             return Ok(from);
         }
-        let to = self.take()?;
-        self.add(Instruction::Move { to, from }, span);
+        let to = self.take_row(width)?;
+        self.move_row(to, from, width, span);
         Ok(to)
     }
 
@@ -145,35 +142,39 @@ impl Compiler<'_> {
         from: Register,
         span: Span,
     ) -> Compiled<()> {
+        let width = field.result.map_or(1, Type::width);
         if !self.is_place(local) {
             let to = self.part_place(local, field);
-            let instruction = if field.is_float {
-                Instruction::DoubleToFloat { to, from }
+            if field.is_float {
+                self.add(Instruction::DoubleToFloat { to, from }, span);
             } else {
-                Instruction::Move { to, from }
-            };
-            self.add(instruction, span);
+                self.move_row(to, from, width, span);
+            }
             return Ok(());
         }
         let (from, place) = (self.stored(field, from, span)?, self.variable(local));
-        let field = field.index;
-        self.add(Instruction::StorePlace { place, field, from }, span);
+        self.add(store_place(place, field.index, from, width), span);
         Ok(())
     }
 
     /// Notes that the call which an expression is an argument of can set what lies
     /// at a place: a variable, a field, or every field of a struct.
     pub(super) fn can_change(&mut self, id: ExpressionId, local: usize, field: Field) {
-        let first = self.part_place(local, field).0;
-        let mut last = first;
+        let first = self.part_place(local, field);
+        let mut width = field.result.map_or(1, Type::width);
         if matches!(field.result, Some(Type::Struct(_))) {
             // Those behind an inner struct do no harm.
             let whole = self.body.structs.iter().find(|it| it.0 == local);
             let size = whole.map_or(0, |it| it.1);
             let end = usize::from(self.variable(local).0) + size;
-            last = u8::try_from(end).unwrap_or(u8::MAX);
+            width = end.saturating_sub(first.0.into());
         }
-        for register in first..=last {
+        self.mark_changed(first, width, id);
+    }
+
+    /// Notes that expression `id` can set registers in a row.
+    pub(super) fn mark_changed(&mut self, first: Register, width: usize, id: ExpressionId) {
+        for register in row(first, width) {
             let last = self.changed.entry(register).or_insert(id);
             last.0 = last.0.max(id.0);
         }
@@ -231,6 +232,43 @@ impl Compiler<'_> {
         if matches!(purpose, Use::Nothing) || self.is_local(value) {
             return Ok(value);
         }
-        self.on_top(value, span)
+        self.on_top(value, self.width(id), span)
+    }
+}
+
+/// The numbers of registers in a row.
+fn row(first: Register, width: usize) -> impl Iterator<Item = u8> {
+    (first.0..=u8::MAX).take(width)
+}
+
+/// Reads what lies `field` values behind a place.
+pub(super) fn load_place(
+    to: Register,
+    place: Register,
+    field: u16,
+    has_object: bool,
+    width: usize,
+) -> Instruction {
+    match row_width(width) {
+        Some(width) => Instruction::LoadPlaces {
+            to,
+            place,
+            field,
+            width,
+        },
+        None if has_object => Instruction::LoadPlaceObject { to, place, field },
+        None => Instruction::LoadPlace { to, place, field },
+    }
+}
+
+fn store_place(place: Register, field: u16, from: Register, width: usize) -> Instruction {
+    match row_width(width) {
+        Some(width) => Instruction::StorePlaces {
+            place,
+            field,
+            from,
+            width,
+        },
+        None => Instruction::StorePlace { place, field, from },
     }
 }

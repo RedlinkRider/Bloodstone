@@ -261,7 +261,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             None => None,
             Some(value) => Some(self.converted(value?, declared)),
         };
-        Some(Statement::Local(span, index, value))
+        Some(Statement::Local(span, index, declared, value))
     }
 
     /// Checks a statement. What is missing has been reported.

@@ -86,8 +86,8 @@ pub(crate) enum Statement {
     Break(Span),
     /// Goes on with the next round of the innermost loop.
     Continue(Span),
-    /// A new variable with its number. Without a value it starts as 0.
-    Local(Span, usize, Option<Root>),
+    /// A new variable with its number and type. Without a value it starts as 0.
+    Local(Span, usize, Type, Option<Root>),
     /// Sets variables or fields to the first results of a call.
     SetAll {
         span: Span,
