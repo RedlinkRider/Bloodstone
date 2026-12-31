@@ -259,6 +259,12 @@ impl Bytecode {
             Instruction::Cross { to, left, right } => {
                 writeln!(out, "cross     r{} = r{} cross r{}", to.0, left.0, right.0)
             }
+            Instruction::MulQuat { to, left, right } => {
+                writeln!(out, "quat      r{} = r{} * r{}", to.0, left.0, right.0)
+            }
+            Instruction::TurnVector { to, quat, vector } => {
+                writeln!(out, "turn      r{} = r{} * r{}", to.0, quat.0, vector.0)
+            }
             Instruction::Maths { to, from, function } => {
                 writeln!(out, "maths     r{} = {} r{}", to.0, function.name(), from.0)
             }

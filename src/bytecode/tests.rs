@@ -913,7 +913,7 @@ fn with_rows(to: Register, from: Register, other: Register, width: u8) -> [Instr
 }
 
 /// The instructions that calculate with vectors.
-fn with_vectors(to: Register, left: Register, right: Register, width: u8) -> [Instruction; 9] {
+fn with_vectors(to: Register, left: Register, right: Register, width: u8) -> [Instruction; 11] {
     let (from, by) = (left, right);
     [
         Instruction::AddVector {
@@ -960,6 +960,12 @@ fn with_vectors(to: Register, left: Register, right: Register, width: u8) -> [In
             right,
             width,
         },
+        Instruction::MulQuat { to, left, right },
+        Instruction::TurnVector {
+            to,
+            quat: left,
+            vector: right,
+        },
     ]
 }
 
@@ -973,24 +979,32 @@ fn vectors_past_the_registers_are_refused() {
             u8::from(program(5, &[instruction, end]).verify().is_ok())
         })
     };
-    // In this order: add, sub, scale, div, neg, dot, cross, equal, like
-    assert_eq!(valid(R2, R2, R2, 3), [1; 9]);
-    assert_eq!(valid(r3, R0, R0, 2), [1, 1, 1, 1, 1, 1, 0, 1, 1]);
-    assert_eq!(valid(r4, R0, R0, 2), [0, 0, 0, 0, 0, 1, 0, 1, 1]);
-    assert_eq!(valid(R0, r4, R0, 2), [0; 9]);
-    assert_eq!(valid(R0, R0, r4, 2), [0, 0, 1, 1, 1, 0, 0, 0, 0]);
-    assert_eq!(valid(R0, R0, Register(5), 2), [0, 0, 0, 0, 1, 0, 0, 0, 0]);
-    assert_eq!(valid(Register(5), R0, R0, 2), [0; 9]);
-    assert_eq!(valid(R0, R0, R0, 1), [0, 0, 0, 0, 0, 0, 1, 0, 0]);
-    assert_eq!(valid(R0, R0, R0, 5), [0, 0, 0, 0, 0, 0, 1, 0, 0]);
+    // In this order: add, sub, scale, div, neg, dot, cross, equal, like, quat, turn
+    assert_eq!(valid(R2, R2, R2, 3), [1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+    assert_eq!(valid(r3, R0, R0, 2), [1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0]);
+    assert_eq!(valid(r4, R0, R0, 2), [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0]);
+    assert_eq!(valid(R0, r4, R0, 2), [0; 11]);
+    assert_eq!(valid(R0, R0, r4, 2), [0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0]);
+    let past = Register(5);
+    assert_eq!(valid(R0, R0, past, 2), [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(valid(past, R0, R0, 2), [0; 11]);
+    assert_eq!(valid(R0, R0, R0, 1), [0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1]);
+    assert_eq!(valid(R0, R0, R0, 5), [0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1]);
     assert_eq!(valid(R0, r3, R0, 2)[6], 0);
     assert_eq!(valid(R0, R0, r3, 2)[6], 0);
+    // The quaternion is wider than the vector that it turns.
+    assert_eq!(valid(R1, R1, R1, 2)[9..], [1, 1]);
+    assert_eq!(valid(R2, R1, R2, 2)[9..], [0, 1]);
+    assert_eq!(valid(R1, R2, R1, 2)[9..], [0, 0]);
+    assert_eq!(valid(R1, R1, R2, 2)[9..], [0, 1]);
+    assert_eq!(valid(r3, R1, R1, 2)[9..], [0, 0]);
+    assert_eq!(valid(R1, R1, r3, 2)[9..], [0, 0]);
 }
 
 #[test]
 fn an_instruction_tells_how_many_registers_it_sets() {
     let widths = with_vectors(R0, R1, R2, 4).map(|it| it.result_width());
-    assert_eq!(widths, [4, 4, 4, 4, 4, 1, 3, 1, 1]);
+    assert_eq!(widths, [4, 4, 4, 4, 4, 1, 3, 1, 1, 4, 3]);
 }
 
 #[test]
@@ -1012,6 +1026,8 @@ fn the_listing_shows_vectors() {
         "cross     r0 = r1 cross r2",
         "equal.2   r0 = r1 == r2",
         "like.2    r0 = r1 ~== r2",
+        "quat      r0 = r1 * r2",
+        "turn      r0 = r1 * r2",
     ];
     assert_eq!(lines, expected);
 }

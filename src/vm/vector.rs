@@ -70,6 +70,16 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
             let product = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
             fill(registers, to, 3, &product);
         }
+        Instruction::MulQuat { to, left, right } => {
+            let product = product(numbers(registers, left), numbers(registers, right));
+            fill(registers, to, 4, &product);
+        }
+        Instruction::TurnVector { to, quat, vector } => {
+            let [x, y, z, w] = numbers(registers, quat);
+            let [a, b, c, _] = numbers(registers, vector);
+            let turned = product([x, y, z, w], product([a, b, c, 0.0], [-x, -y, -z, w]));
+            fill(registers, to, 3, &turned);
+        }
         Instruction::EqualVector {
             to,
             left,
@@ -98,6 +108,16 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
     Ok(())
 }
 
+/// The product of two quaternions, whose last number is the one without a direction.
+fn product([ax, ay, az, aw]: [f64; 4], [bx, by, bz, bw]: [f64; 4]) -> [f64; 4] {
+    [
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    ]
+}
+
 /// The numbers from a register on, of which the first ones are meant.
 fn numbers(registers: &Window, from: Register) -> [f64; MAX_WIDTH] {
     array::from_fn(|index| number(registers, usize::from(from.0) + index))
@@ -118,3 +138,6 @@ fn fill(registers: &mut Window, to: Register, width: u8, values: &[f64]) {
         .zip(values)
         .for_each(|(to, from)| *to = from.to_bits());
 }
+
+#[cfg(test)]
+mod tests;

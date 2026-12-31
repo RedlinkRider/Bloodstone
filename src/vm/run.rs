@@ -763,6 +763,8 @@ fn run_function(
             | Instruction::NegVector { .. }
             | Instruction::Dot { .. }
             | Instruction::Cross { .. }
+            | Instruction::MulQuat { .. }
+            | Instruction::TurnVector { .. }
             | Instruction::EqualVector { .. }
             | Instruction::LikeVector { .. } => use_vector(*instruction, registers)?,
             Instruction::Jump { target } => *next = target as usize,

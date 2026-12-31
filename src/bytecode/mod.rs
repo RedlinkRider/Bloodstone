@@ -92,6 +92,13 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing is compiled to products of quaternions yet"
+    )
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -353,6 +360,19 @@ pub(crate) enum Instruction {
         to: Register,
         left: Register,
         right: Register,
+    },
+    /// Sets `to` to the product of two quaternions, which turns by `right` and then
+    /// by `left`.
+    MulQuat {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    /// Sets `to` to a vector of 3 numbers that a quaternion has turned.
+    TurnVector {
+        to: Register,
+        quat: Register,
+        vector: Register,
     },
     // These set `to` to 1 if it is so for all numbers, otherwise to 0.
     EqualVector {
@@ -674,6 +694,8 @@ impl Instruction {
             | Self::NegVector { to, .. }
             | Self::Dot { to, .. }
             | Self::Cross { to, .. }
+            | Self::MulQuat { to, .. }
+            | Self::TurnVector { to, .. }
             | Self::EqualVector { to, .. }
             | Self::LikeVector { to, .. }
             | Self::Maths { to, .. }
@@ -708,7 +730,8 @@ impl Instruction {
     /// How many registers from [`Self::result_mut`] on it sets.
     pub(crate) fn result_width(&self) -> usize {
         match self {
-            Self::Cross { .. } => 3,
+            Self::Cross { .. } | Self::TurnVector { .. } => 3,
+            Self::MulQuat { .. } => 4,
             Self::MoveRow { width, .. }
             | Self::AddVector { width, .. }
             | Self::SubVector { width, .. }

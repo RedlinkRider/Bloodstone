@@ -111,6 +111,12 @@ impl Bytecode {
                 Instruction::Cross { to, left, right } => {
                     row(to, 3) && row(left, 3) && row(right, 3)
                 }
+                Instruction::MulQuat { to, left, right } => {
+                    row(to, 4) && row(left, 4) && row(right, 4)
+                }
+                Instruction::TurnVector { to, quat, vector } => {
+                    row(to, 3) && row(quat, 4) && row(vector, 3)
+                }
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
                 | Instruction::Maths { to, from, .. }
