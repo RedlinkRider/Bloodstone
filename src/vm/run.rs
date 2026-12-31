@@ -10,6 +10,7 @@ use super::session::{CallError, CallErrorKind};
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
 use crate::integer;
+use crate::maths::direction;
 use crate::types::{ClassId, FunctionId, Type};
 
 /// Why a call ended early.
@@ -614,6 +615,40 @@ fn run_function(
             }
             Instruction::Maths { to, from, function } => {
                 set_double(registers, to, function.of(double(registers, from)));
+            }
+            Instruction::ExtremeInt {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let value = which.of(int(registers, left), int(registers, right));
+                set_int(registers, to, value);
+            }
+            Instruction::ExtremeUint {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let value = which.of(uint(registers, left), uint(registers, right));
+                set(registers, to, value.into());
+            }
+            Instruction::ExtremeDouble {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let value = which.of(double(registers, left), double(registers, right));
+                set_double(registers, to, value);
+            }
+            Instruction::AbsInt { to, from } => {
+                set_int(registers, to, int(registers, from).wrapping_abs());
+            }
+            Instruction::Direction { to, y, x } => {
+                let value = direction(double(registers, y), double(registers, x));
+                set_double(registers, to, value);
             }
             Instruction::IntToDouble { to, from } => {
                 set_double(registers, to, int(registers, from).into());

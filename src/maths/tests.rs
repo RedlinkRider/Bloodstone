@@ -5,7 +5,7 @@
     reason = "these are the digits that it shows"
 )]
 
-use super::Maths;
+use super::{BuiltIn, Extreme, Maths, direction};
 
 const VALUES: [f64; 25] = [
     0.0,
@@ -122,5 +122,59 @@ fn every_function_has_its_name() {
     for (name, _) in RESULTS {
         assert_eq!(find(&name.to_uppercase()).name(), name);
     }
-    assert_eq!(Maths::find("sine"), None);
+    for name in ["min", "max", "clamp", "abs", "atan2", "vectorangle", "sinh"] {
+        assert_eq!(BuiltIn::find(&name.to_uppercase()).unwrap().name(), name);
+    }
+    assert_eq!(BuiltIn::find("sine"), None);
+}
+
+#[test]
+fn sines_at_the_steps_of_the_table_are_those_of_the_table() {
+    let sin = find("sin");
+    for step in 0..=8192_i32 {
+        let sine = sin.of(f64::from(step) * 360.0 / 8192.0);
+        #[expect(clippy::cast_possible_truncation, reason = "the table has `f32`")]
+        let rounded = sine as f32;
+        assert!(is_same(f64::from(rounded), sine), "step {step}: {sine}");
+    }
+}
+
+#[test]
+fn the_second_number_counts_if_neither_is_better() {
+    let (min, max) = (Extreme::Min, Extreme::Max);
+    assert_eq!(
+        [min.of(1, 2), min.of(2, 1), max.of(1, 2), max.of(2, 1)],
+        [1, 1, 2, 2]
+    );
+    for which in [min, max] {
+        assert!(is_same(which.of(0.0, -0.0), -0.0) && is_same(which.of(-0.0, 0.0), 0.0));
+        assert!(which.of(1.0, f64::NAN).is_nan() && is_same(which.of(f64::NAN, 1.0), 1.0));
+    }
+}
+
+#[test]
+fn directions_are_those_of_uzdoom() {
+    let endless = f64::INFINITY;
+    let cases = [
+        (0.0, -0.0, 180.0),
+        (-0.0, -0.0, -180.0),
+        (-0.0, 0.0, -0.0),
+        (0.0, 5.0, 0.0),
+        (5.0, -0.0, 90.0),
+        (-5.0, -0.0, -90.0),
+        (endless, -endless, 135.0),
+        (-endless, endless, -45.0),
+        (1.0, endless, 0.0),
+        (1.0, -endless, 180.0),
+        (-1.0, -endless, -180.0),
+        (1.0, 1.0, 45.0),
+        (2.0, 1.0, 63.43494882292201),
+    ];
+    for (y, x, expected) in cases {
+        let found = direction(y, x);
+        assert!(
+            is_same(found, expected) || found != 0.0 && (found - expected).abs() < 1e-13,
+            "{y}, {x}: {found}"
+        );
+    }
 }

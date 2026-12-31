@@ -62,6 +62,7 @@ impl Bytecode {
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
                 | Instruction::Maths { to, from, .. }
+                | Instruction::AbsInt { to, from }
                 | Instruction::IntToDouble { to, from }
                 | Instruction::DoubleToInt { to, from }
                 | Instruction::UintToDouble { to, from }
@@ -82,6 +83,20 @@ impl Bytecode {
                 | Instruction::DivDouble { to, left, right }
                 | Instruction::RemDouble { to, left, right }
                 | Instruction::PowDouble { to, left, right }
+                | Instruction::ExtremeInt {
+                    to, left, right, ..
+                }
+                | Instruction::ExtremeUint {
+                    to, left, right, ..
+                }
+                | Instruction::ExtremeDouble {
+                    to, left, right, ..
+                }
+                | Instruction::Direction {
+                    to,
+                    y: left,
+                    x: right,
+                }
                 | Instruction::EqualDouble { to, left, right }
                 | Instruction::LikeDouble { to, left, right }
                 | Instruction::LessDouble { to, left, right }

@@ -7,7 +7,7 @@ use std::iter::successors;
 use std::sync::Arc;
 
 use crate::error::shortened;
-use crate::maths::Maths;
+use crate::maths::{Extreme, Maths};
 use crate::source::Span;
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -309,6 +309,57 @@ pub(crate) enum Instruction {
         from: Register,
         function: Maths,
     },
+    // These set `to` to the smaller or larger number.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    ExtremeInt {
+        to: Register,
+        left: Register,
+        right: Register,
+        which: Extreme,
+    },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    ExtremeUint {
+        to: Register,
+        left: Register,
+        right: Register,
+        which: Extreme,
+    },
+    /// Sets it to `right` if one of them is not a number.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    ExtremeDouble {
+        to: Register,
+        left: Register,
+        right: Register,
+        which: Extreme,
+    },
+    /// Drops the sign.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    AbsInt {
+        to: Register,
+        from: Register,
+    },
+    /// The angle of a point in degrees.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    Direction {
+        to: Register,
+        y: Register,
+        x: Register,
+    },
     IntToDouble {
         to: Register,
         from: Register,
@@ -546,6 +597,11 @@ impl Instruction {
             | Self::OrderDouble { to, .. }
             | Self::NegDouble { to, .. }
             | Self::Maths { to, .. }
+            | Self::ExtremeInt { to, .. }
+            | Self::ExtremeUint { to, .. }
+            | Self::ExtremeDouble { to, .. }
+            | Self::AbsInt { to, .. }
+            | Self::Direction { to, .. }
             | Self::IntToDouble { to, .. }
             | Self::DoubleToInt { to, .. }
             | Self::UintToDouble { to, .. }

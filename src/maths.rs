@@ -6,6 +6,72 @@ use std::sync::LazyLock;
 
 use crate::double;
 
+/// A function that no script declares.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BuiltIn {
+    Extreme(Extreme),
+    /// `clamp(value, low, high)`
+    Clamp,
+    Abs,
+    /// `atan2(y, x)`
+    ATan2,
+    /// The same with `x` first.
+    VectorAngle,
+    Maths(Maths),
+}
+
+/// Those that are more than a function of a `double`, with their names.
+const BUILT_IN: [(&str, BuiltIn); 6] = [
+    ("min", BuiltIn::Extreme(Extreme::Min)),
+    ("max", BuiltIn::Extreme(Extreme::Max)),
+    ("clamp", BuiltIn::Clamp),
+    ("abs", BuiltIn::Abs),
+    ("atan2", BuiltIn::ATan2),
+    ("vectorangle", BuiltIn::VectorAngle),
+];
+
+impl BuiltIn {
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot call them yet"))]
+    pub(crate) fn find(name: &str) -> Option<Self> {
+        let found = BUILT_IN.iter().find(|it| it.0.eq_ignore_ascii_case(name));
+        let found = found.map(|it| it.1);
+        found.or_else(|| Maths::find(name).map(Self::Maths))
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        if let Self::Maths(function) = self {
+            return function.name();
+        }
+        let found = BUILT_IN.iter().find(|it| it.1 == self);
+        found.map_or("", |it| it.0)
+    }
+}
+
+/// Which of several numbers is meant.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Extreme {
+    Min,
+    Max,
+}
+
+impl Extreme {
+    /// The one that is meant. It is `right` if both are equal.
+    // QUIRK(the-smaller-of-a-number-and-none): it is also `right` if one of them is
+    // not a number. Seen in UZDoom 5.0.4.
+    pub(crate) fn of<T: PartialOrd>(self, left: T, right: T) -> T {
+        let is_left = match self {
+            Self::Min => left < right,
+            Self::Max => left > right,
+        };
+        if is_left { left } else { right }
+    }
+}
+
+/// The angle of a point seen from 0, from -180 to 180 degrees.
+pub(crate) fn direction(y: f64, x: f64) -> f64 {
+    libm::atan2(y, x).to_degrees()
+}
+
 /// A function that makes one `double` of another. It fits in an instruction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Maths {
@@ -16,6 +82,8 @@ pub(crate) enum Maths {
     Ceil,
     Floor,
     Round,
+    /// The same number without a sign. Scripts use [`BuiltIn::Abs`].
+    Abs,
     Sin,
     Cos,
     Tan,
@@ -28,7 +96,7 @@ pub(crate) enum Maths {
 }
 
 /// All of them with their names.
-const ALL: [(&str, Maths); 16] = [
+const ALL: [(&str, Maths); 17] = [
     ("exp", Maths::Exp),
     ("log", Maths::Log),
     ("log10", Maths::Log10),
@@ -36,6 +104,7 @@ const ALL: [(&str, Maths); 16] = [
     ("ceil", Maths::Ceil),
     ("floor", Maths::Floor),
     ("round", Maths::Round),
+    ("abs", Maths::Abs),
     ("sin", Maths::Sin),
     ("cos", Maths::Cos),
     ("tan", Maths::Tan),
@@ -67,6 +136,7 @@ impl Maths {
             Self::Ceil => value.ceil(),
             Self::Floor => value.floor(),
             Self::Round => value.round(),
+            Self::Abs => value.abs(),
             Self::Sin => sine(angle(value)),
             Self::Cos => sine(angle(value).wrapping_add(QUARTER)),
             Self::Tan => tangent(value.to_radians()),
@@ -145,17 +215,13 @@ fn sine(angle: u32) -> f64 {
     // of the turn is the same with a minus.
     let within = angle % HALF;
     let mirrored = within.min(HALF - within);
-    let at = |step: u32| SINES.get(step as usize).copied().unwrap_or(0.0).into();
+    let at = |step: u32| -> f64 { SINES.get(step as usize).copied().unwrap_or(0.0).into() };
     let (step, rest) = (mirrored / STEP, mirrored % STEP);
-    let value: f64 = if rest == 0 {
-        at(step)
-    } else {
-        // Between two steps, both count by how near they are. The distance is one
-        // less than it should be, as in UZDoom.
-        let distance = STEP - 1;
-        let sum = at(step) * f64::from(distance - rest) + at(step + 1) * f64::from(rest);
-        sum * (1.0 / f64::from(distance))
-    };
+    // Between two steps, both count by how near they are. The distance is one less
+    // than it should be, as in UZDoom.
+    let distance = STEP - 1;
+    let sum = at(step) * f64::from(distance - rest) + at(step + 1) * f64::from(rest);
+    let value = sum * (1.0 / f64::from(distance));
     if angle < HALF { value } else { -value }
 }
 

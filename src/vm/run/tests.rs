@@ -6,7 +6,7 @@ use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Regis
 use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
-use crate::maths::Maths;
+use crate::maths::{Extreme, Maths};
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
@@ -366,6 +366,59 @@ fn numbers_are_calculated() {
 }
 
 #[test]
+fn extremes_heed_the_sign_if_there_is_one() {
+    let (to, left, right) = (Register(2), Register(0), Register(1));
+    let (min, max) = (Extreme::Min, Extreme::Max);
+    for (instruction, expected) in [
+        (
+            Instruction::ExtremeInt {
+                to,
+                left,
+                right,
+                which: min,
+            },
+            -7,
+        ),
+        (
+            Instruction::ExtremeInt {
+                to,
+                left,
+                right,
+                which: max,
+            },
+            2,
+        ),
+        (
+            Instruction::ExtremeUint {
+                to,
+                left,
+                right,
+                which: min,
+            },
+            2,
+        ),
+        (
+            Instruction::ExtremeUint {
+                to,
+                left,
+                right,
+                which: max,
+            },
+            -7,
+        ),
+        (Instruction::AbsInt { to, from: left }, 7),
+    ] {
+        let program = assembled(
+            2,
+            3,
+            vec![instruction, Instruction::ReturnValue { from: to }],
+        );
+        let found = run(&mut machine(), &program, &[int_to_bits(-7), int_to_bits(2)]).unwrap();
+        assert_eq!(int_from_bits(found), expected, "{instruction:?}");
+    }
+}
+
+#[test]
 fn fractions_are_calculated() {
     let (to, left, right, from) = (Register(2), Register(0), Register(1), Register(0));
     let calculated = |instruction, left: f64, right: f64| {
@@ -390,6 +443,32 @@ fn fractions_are_calculated() {
                 function: Maths::Floor,
             },
             -8.0,
+        ),
+        (
+            Instruction::ExtremeDouble {
+                to,
+                left,
+                right,
+                which: Extreme::Max,
+            },
+            2.0,
+        ),
+        (
+            Instruction::ExtremeDouble {
+                to,
+                left,
+                right,
+                which: Extreme::Min,
+            },
+            -7.5,
+        ),
+        (
+            Instruction::Direction {
+                to,
+                y: right,
+                x: right,
+            },
+            45.0,
         ),
     ] {
         let found = f64::from_bits(calculated(instruction, -7.5, 2.0));

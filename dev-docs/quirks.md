@@ -150,6 +150,16 @@ An angle beyond about 770 billion degrees counts as 0. `tan` is exact, but gives
 
 `sqrt` of a negative number is 0, and of an endless number it is not a number. `exp` never becomes endless, but stops at the largest `double`. `log` of a negative number is not a number, as one would expect.
 
+### The smaller of a number and none
+
+If one of two values is not a number, `min` and `max` give the second one. But a constant always counts as the first. `clamp` does the same, because it is a `max` followed by a `min`. So `clamp(x, 5, 1)` is 1.
+
+```c
+min(none, one)                        // 1
+min(one, none)                        // not a number
+min(none, 1)                          // not a number
+```
+
 ### Shifts use five bits of the distance
 
 Only the lowest five bits of the right side count, so shifting by 33 is shifting by 1, and by -1 is by 31. Java and C# do the same.

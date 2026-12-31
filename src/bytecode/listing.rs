@@ -4,6 +4,7 @@ use std::fmt::{self, Write};
 
 use super::{Bytecode, Code, Function, Instruction};
 use crate::error::shown_place;
+use crate::maths::BuiltIn;
 use crate::source::Sources;
 use crate::types::{FunctionId, Type};
 
@@ -178,6 +179,37 @@ impl Bytecode {
             }
             Instruction::Maths { to, from, function } => {
                 writeln!(out, "maths     r{} = {} r{}", to.0, function.name(), from.0)
+            }
+            Instruction::ExtremeInt {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let name = BuiltIn::Extreme(which).name();
+                writeln!(out, "{name}.int   r{} = r{}, r{}", to.0, left.0, right.0)
+            }
+            Instruction::ExtremeUint {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let name = BuiltIn::Extreme(which).name();
+                writeln!(out, "{name}.uint  r{} = r{}, r{}", to.0, left.0, right.0)
+            }
+            Instruction::ExtremeDouble {
+                to,
+                left,
+                right,
+                which,
+            } => {
+                let name = BuiltIn::Extreme(which).name();
+                writeln!(out, "{name}.dbl   r{} = r{}, r{}", to.0, left.0, right.0)
+            }
+            Instruction::AbsInt { to, from } => writeln!(out, "abs.int   r{} = r{}", to.0, from.0),
+            Instruction::Direction { to, y, x } => {
+                writeln!(out, "atan2     r{} = r{}, r{}", to.0, y.0, x.0)
             }
             Instruction::IntToDouble { to, from } => {
                 writeln!(out, "to.dbl    r{} = int r{}", to.0, from.0)

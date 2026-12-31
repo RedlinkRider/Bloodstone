@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
-use crate::maths::Maths;
+use crate::maths::{Extreme, Maths};
 use crate::source::{Sources, Span};
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -285,16 +285,59 @@ fn faulty_instructions_for_uint_are_refused() {
     let end = Instruction::ReturnValue { from: R0 };
     let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
     assert!(unsigned(R1, R0, R1, 1).iter().all(|it| is_valid(*it)));
+    assert!(extremes(R1, R0, R1).iter().all(|it| is_valid(*it)));
     let faulty = [
         &unsigned(R2, R0, R0, 1)[..5],
         &unsigned(R2, R0, R0, 1)[7..],
         &unsigned(R0, R2, R0, 1),
         &unsigned(R0, R0, R2, 1)[..7],
         &unsigned(R0, R0, R0, 2)[5..7],
+        &extremes(R2, R0, R0),
+        &extremes(R0, R2, R0),
+        &extremes(R0, R0, R2)[1..],
     ];
     for instruction in faulty.concat() {
         assert!(!is_valid(instruction), "{instruction:?}");
     }
+}
+
+/// `abs`, `min` and `max` of whole numbers, with these registers.
+fn extremes(to: Register, left: Register, right: Register) -> [Instruction; 3] {
+    let (min, max) = (Extreme::Min, Extreme::Max);
+    [
+        Instruction::AbsInt { to, from: left },
+        Instruction::ExtremeInt {
+            to,
+            left,
+            right,
+            which: min,
+        },
+        Instruction::ExtremeUint {
+            to,
+            left,
+            right,
+            which: max,
+        },
+    ]
+}
+
+#[test]
+fn the_listing_shows_extremes() {
+    let mut instructions = extremes(R2, R0, R1).to_vec();
+    instructions.push(Instruction::ReturnValue { from: R2 });
+    let bytecode = program(3, &instructions);
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  abs.int   r2 = r0
+   1  a.zs:1  min.int   r2 = r0, r1
+   2  a.zs:1  max.uint  r2 = r0, r1
+   3  a.zs:1  return    r2
+";
+    assert_eq!(text, expected);
 }
 
 /// The instructions for `double`, with these registers.
@@ -321,6 +364,17 @@ fn fractions(to: Register, left: Register, right: Register) -> Vec<Instruction> 
         Instruction::LessDouble { to, left, right },
         Instruction::LessEqualDouble { to, left, right },
         Instruction::OrderDouble { to, left, right },
+        Instruction::ExtremeDouble {
+            to,
+            left,
+            right,
+            which: Extreme::Max,
+        },
+        Instruction::Direction {
+            to,
+            y: left,
+            x: right,
+        },
     ]
 }
 
@@ -353,7 +407,9 @@ fn the_listing_shows_fractions() {
   14  a.zs:1  less.dbl  r2 = r0 < r1
   15  a.zs:1  less.dbl  r2 = r0 <= r1
   16  a.zs:1  order.dbl r2 = r0 <>= r1
-  17  a.zs:1  return    r2
+  17  a.zs:1  max.dbl   r2 = r0, r1
+  18  a.zs:1  atan2     r2 = r0, r1
+  19  a.zs:1  return    r2
 ";
     assert_eq!(text, expected);
 }
