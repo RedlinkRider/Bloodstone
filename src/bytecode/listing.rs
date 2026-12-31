@@ -287,6 +287,9 @@ impl Bytecode {
             Instruction::StorePlace { place, field, from } => {
                 writeln!(out, "store.at  @r{}[{field}] = r{}", place.0, from.0)
             }
+            Instruction::EqualPlace { to, left, right } => {
+                writeln!(out, "equal.at  r{} = r{} == r{}", to.0, left.0, right.0)
+            }
             Instruction::Switch { value, index } => {
                 write!(out, "switch    r{}: ", value.0)?;
                 let cases = code.switches.get(index as usize);

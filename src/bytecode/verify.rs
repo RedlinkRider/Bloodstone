@@ -97,6 +97,7 @@ impl Bytecode {
                 | Instruction::XorInt { to, left, right }
                 | Instruction::OrderInt { to, left, right }
                 | Instruction::EqualInt { to, left, right }
+                | Instruction::EqualPlace { to, left, right }
                 | Instruction::NotEqualInt { to, left, right }
                 | Instruction::LessInt { to, left, right }
                 | Instruction::DivUint { to, left, right }

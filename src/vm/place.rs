@@ -15,17 +15,18 @@ pub(super) enum Place {
     Field(u32, u16),
 }
 
-/// The bits that tell the two kinds apart. Without either, it is nowhere.
-const REGISTER: u64 = 1 << 63;
-const FIELD: u64 = 1 << 62;
+/// The lowest bits tell the two kinds apart. Without either, it is nowhere. So the
+/// lower half of the number, which is all that an `int` has, tells that too.
+const REGISTER: u64 = 1;
+const FIELD: u64 = 2;
 
 impl Place {
     pub(super) const fn from_bits(bits: u64) -> Self {
         #[expect(clippy::cast_possible_truncation, reason = "these are the parts")]
         if bits & REGISTER != 0 {
-            Self::Register((bits & !REGISTER) as usize)
+            Self::Register((bits >> 2) as usize)
         } else if bits & FIELD != 0 {
-            Self::Field((bits >> 16) as u32, bits as u16)
+            Self::Field((bits >> 18) as u32, (bits >> 2) as u16)
         } else {
             Self::Nowhere
         }
@@ -34,8 +35,8 @@ impl Place {
     pub(super) const fn to_bits(self) -> u64 {
         match self {
             Self::Nowhere => 0,
-            Self::Register(index) => index as u64 | REGISTER,
-            Self::Field(object, field) => FIELD | (object as u64) << 16 | field as u64,
+            Self::Register(index) => (index as u64) << 2 | REGISTER,
+            Self::Field(object, field) => (object as u64) << 18 | (field as u64) << 2 | FIELD,
         }
     }
 

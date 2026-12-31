@@ -773,6 +773,11 @@ fn with_places(to: Register, other: Register) -> Vec<Instruction> {
             field,
             from,
         },
+        Instruction::EqualPlace {
+            to,
+            left: place,
+            right: place,
+        },
     ]
 }
 
@@ -794,7 +799,8 @@ fn the_listing_shows_places() {
    3  a.zs:1  load.at   r1 = @r2[300]
    4  a.zs:1  obj.at    r1 = @r2[300]
    5  a.zs:1  store.at  @r1[300] = r2
-   6  a.zs:1  return    r0
+   6  a.zs:1  equal.at  r1 = r2 == r2
+   7  a.zs:1  return    r0
 ";
     assert_eq!(text, expected);
 }

@@ -403,6 +403,13 @@ pub(crate) enum Instruction {
         field: u16,
         from: Register,
     },
+    /// Sets `to` to 1 if both are the same place, otherwise to 0.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no struct can be passed yet"))]
+    EqualPlace {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
     /// Goes on at another instruction of the function.
     Jump {
         target: u32,
@@ -541,6 +548,7 @@ impl Instruction {
             | Self::PlaceOfRegister { to, .. }
             | Self::PlaceOfField { to, .. }
             | Self::MovePlace { to, .. }
+            | Self::EqualPlace { to, .. }
             | Self::LoadPlace { to, .. }
             | Self::LoadPlaceObject { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),

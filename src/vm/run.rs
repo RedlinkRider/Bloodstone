@@ -630,6 +630,7 @@ fn run_function(
                 set(registers, to, place.to_bits());
             }
             Instruction::MovePlace { .. }
+            | Instruction::EqualPlace { .. }
             | Instruction::LoadPlace { .. }
             | Instruction::LoadPlaceObject { .. }
             | Instruction::StorePlace { .. } => {
@@ -752,6 +753,10 @@ fn use_place(
         Instruction::MovePlace { to, place, field } => {
             let place = behind(registers, place, field)?;
             set(registers, to, place.to_bits());
+        }
+        Instruction::EqualPlace { to, left, right } => {
+            let is_so = get(registers, left) == get(registers, right);
+            set(registers, to, is_so.into());
         }
         Instruction::LoadPlace { to, place, field } => match behind(registers, place, field)? {
             Place::Field(object, field) => {

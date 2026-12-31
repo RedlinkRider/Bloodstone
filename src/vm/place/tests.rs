@@ -1,4 +1,5 @@
 use super::Place;
+use crate::vm::run::int_from_bits;
 
 #[test]
 fn a_place_survives_as_a_number() {
@@ -11,6 +12,7 @@ fn a_place_survives_as_a_number() {
         Place::Field(0x1234_5678, 0x9abc),
     ] {
         assert_eq!(Place::from_bits(place.to_bits()), place);
+        assert_eq!(int_from_bits(place.to_bits()) == 0, place == Place::Nowhere);
     }
     assert_eq!(Place::Nowhere.to_bits(), 0);
 }

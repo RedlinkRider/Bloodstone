@@ -811,3 +811,57 @@ fn a_place_lies_further_on_and_forgets_destroyed_objects() {
         assert_eq!(call(&mut machine(), &program(1, from), &[]), Ok(0));
     }
 }
+
+#[test]
+fn places_are_compared_as_a_whole() {
+    let [first, second, object, to] = [0, 1, 2, 3].map(Register);
+    let class = ClassId::new(1);
+    let of = |to, field| Instruction::PlaceOfField { to, object, field };
+    let of_register = |to, from| Instruction::PlaceOfRegister { to, from };
+    let equal = |places: [Instruction; 3]| {
+        let mut code = vec![Instruction::New { to: object, class }];
+        code.extend(places);
+        code.push(Instruction::EqualPlace {
+            to,
+            left: first,
+            right: second,
+        });
+        code.push(Instruction::ReturnValue { from: to });
+        let mut machine = machine();
+        call(&mut machine, &assembled(0, 4, code), &[]).unwrap()
+    };
+    let another = Instruction::New { to: object, class };
+    let same = Instruction::LoadInt { to, value: 0 };
+    assert_eq!(equal([of(first, 1), of(second, 1), same]), 1);
+    assert_eq!(equal([of(first, 1), of(second, 0), same]), 0);
+    assert_eq!(equal([of(first, 1), another, of(second, 1)]), 0);
+    assert_eq!(
+        equal([of_register(first, to), of_register(second, to), same]),
+        1
+    );
+    assert_eq!(
+        equal([of_register(first, to), of_register(second, object), same]),
+        0
+    );
+    assert_eq!(equal([of_register(first, to), of(second, 0), same]), 0);
+}
+
+#[test]
+fn places_that_differ_in_their_upper_half_are_not_the_same() {
+    let bits = [
+        super::Place::Field(1, 1).to_bits(),
+        super::Place::Field(1 + (1 << 14), 1).to_bits(),
+    ];
+    assert_eq!(int_from_bits(bits[0]), int_from_bits(bits[1]));
+    let [left, right, to] = [0, 1, 2].map(Register);
+    let code = vec![
+        Instruction::EqualPlace { to, left, right },
+        Instruction::ReturnValue { from: to },
+    ];
+    let program = assembled(2, 3, code);
+    assert_eq!(run(&mut machine(), &program, &bits).unwrap(), 0);
+    assert_eq!(
+        run(&mut machine(), &program, &[bits[0], bits[0]]).unwrap(),
+        1
+    );
+}
