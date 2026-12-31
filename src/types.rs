@@ -10,9 +10,10 @@ pub enum Type {
     /// Has no sign.
     Uint,
     Double,
-    /// Two `double` in a row, and three.
+    /// Two `double` in a row, three, and four.
     Vector2,
     Vector3,
+    Vector4,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
@@ -30,6 +31,7 @@ impl Type {
         match width {
             2 => Some(Self::Vector2),
             3 => Some(Self::Vector3),
+            4 => Some(Self::Vector4),
             _ => None,
         }
     }
@@ -40,12 +42,13 @@ impl Type {
         match self {
             Self::Vector2 => 2,
             Self::Vector3 => 3,
+            Self::Vector4 => 4,
             _ => 1,
         }
     }
 
     pub(crate) const fn is_vector(self) -> bool {
-        matches!(self, Self::Vector2 | Self::Vector3)
+        matches!(self, Self::Vector2 | Self::Vector3 | Self::Vector4)
     }
 
     /// Whether it is an `int` or `uint`, which have the same bits.
@@ -67,6 +70,7 @@ impl Type {
             Self::Double => "double",
             Self::Vector2 => "Vector2",
             Self::Vector3 => "Vector3",
+            Self::Vector4 => "Vector4",
             Self::Null => "null",
             Self::Object(_) | Self::Struct(_) => return None,
         })

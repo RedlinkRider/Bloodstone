@@ -11,7 +11,9 @@ const PARTS: &[(&str, u8, Type)] = &[
     ("x", 0, Type::Double),
     ("y", 1, Type::Double),
     ("z", 2, Type::Double),
+    ("w", 3, Type::Double),
     ("xy", 0, Type::Vector2),
+    ("xyz", 0, Type::Vector3),
 ];
 
 const METHODS: [(&str, VectorMethod); 7] = [
@@ -54,11 +56,7 @@ impl Checker<'_, '_> {
         let widths = values.iter().filter_map(|it| self.type_of(*it));
         let width = widths.map(Type::width).sum();
         let Some(result) = Type::vector(width) else {
-            let message = if width == 4 {
-                "a vector of 4 numbers is not supported yet".to_owned()
-            } else {
-                format!("a vector has at most 4 numbers, found {width}")
-            };
+            let message = format!("a vector has at most 4 numbers, found {width}");
             self.errors.report(span, message);
             return Found::Neither;
         };

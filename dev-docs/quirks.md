@@ -651,6 +651,10 @@ With `double x = 1`, `(x, 1) + ((x = 5), 2)` starts with 10 or 6, depending on t
 
 `a - b` of a `Vector3` and a `Vector2` keeps the `z` of `a` in UZDoom only if `a` is itself the result of a calculation. If `a` is a variable, `z` becomes 0 or an old value. Sums do not have this fault. Bloodstone always keeps `z`.
 
+### Vectors in vectors in vectors
+
+If `c` is a `Vector2`, `((c, 1), 2)` is only a `Vector3` in UZDoom, or crashes the game. `(c, 1, 2)` works, and so does `(((1, 2), 3), 4)`. Bloodstone makes a `Vector4` of all of them.
+
 ### A local vector as an out argument
 
 UZDoom stops while loading if a variable with a vector is passed to an `out` parameter. Only its numbers and vectors in fields work. Bloodstone allows all of them.

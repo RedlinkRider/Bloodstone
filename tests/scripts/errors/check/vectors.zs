@@ -7,7 +7,7 @@ class T
 	static void Kinds(T it, Vector2 a, Vector3 b)
 	{
 		a = (1, 2, 3); b = a; a = b; a = 5; a = null; int i = a; bool c = b; a = (null, 1); a = (it, 2); // ERROR: expected a `Vector2`, found a `Vector3` // ERROR: expected a `Vector3`, found a `Vector2` // ERROR: expected a `Vector2`, found a `Vector3` // ERROR: expected a `Vector2`, found an `int` // ERROR: expected a `Vector2`, found `null` // ERROR: expected an `int`, found a `Vector2` // ERROR: expected a `bool`, found a `Vector3` // ERROR: expected a `double`, found `null` // ERROR: expected a `double`, found an object of the class `T`
-		a = (Nothing(), 1); a = (Pair(), 1); b = (b, 1); b = (b, b); a = (new("T"), 1); // ERROR: a call of a `void` function has no value // ERROR: expected a `Vector2`, found a `Vector3` // ERROR: a vector of 4 numbers is not supported yet // ERROR: a vector has at most 4 numbers, found 6 // ERROR: expected a `double`, found an object of the class `T`
+		a = (Nothing(), 1); a = (Pair(), 1); b = (b, 1); b = (b, b); a = (new("T"), 1); // ERROR: a call of a `void` function has no value // ERROR: expected a `Vector2`, found a `Vector3` // ERROR: expected a `Vector3`, found a `Vector4` // ERROR: a vector has at most 4 numbers, found 6 // ERROR: expected a `double`, found an object of the class `T`
 	}
 	static void Parts(T it, Vector2 a, Vector3 b)
 	{

@@ -130,6 +130,7 @@ pub(crate) enum TypeName<'text> {
     Float,
     Vector2,
     Vector3,
+    Vector4,
     /// What a script declares
     Named(Name<'text>),
 }
@@ -143,6 +144,7 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
     ("float", TypeName::Float),
     ("vector2", TypeName::Vector2),
     ("vector3", TypeName::Vector3),
+    ("vector4", TypeName::Vector4),
 ];
 
 /// The other types that ZScript has by itself.
@@ -150,11 +152,16 @@ const UNSUPPORTED_TYPES: &[&str] = &[
     "array",
     "byte",
     "color",
+    "fquat",
+    "fvector2",
+    "fvector3",
+    "fvector4",
     "int16",
     "int8",
     "map",
     "mapiterator",
     "name",
+    "quat",
     "sbyte",
     "short",
     "sound",
@@ -166,7 +173,6 @@ const UNSUPPORTED_TYPES: &[&str] = &[
     "uint16",
     "uint8",
     "ushort",
-    "vector4",
 ];
 
 /// Whether ZScript has the type, but Bloodstone does not yet.
