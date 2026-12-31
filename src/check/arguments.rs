@@ -8,8 +8,9 @@ use super::constant::Constant;
 use super::tree::ExpressionId;
 use super::{Called, Checker, Found, wrong_count};
 use crate::error::quoted;
+use crate::maths::BuiltIn;
 use crate::parse::tree::{self as parsed, Argument};
-use crate::resolve::Function;
+use crate::resolve::{Function, Meaning};
 use crate::source::Span;
 use crate::types::FunctionId;
 
@@ -27,7 +28,7 @@ enum Waiting {
 
 impl<'all> Checker<'all, '_> {
     /// Checks an expression with all its parts, in the order in which they are
-    /// evaluated. It is that of the text, apart from arguments with a name.
+    /// evaluated. It is that of the text, apart from the calls of `rearranged`.
     /// Gives the place that the first of them has among the checked ones.
     // QUIRK(arguments-run-in-the-order-of-the-parameters): seen in UZDoom 5.0.4.
     pub(super) fn expressions(&mut self, root: parsed::Root) -> ExpressionId {
@@ -36,7 +37,7 @@ impl<'all> Checker<'all, '_> {
         self.found.clear();
         self.found.resize(root.parts().count(), Found::Neither);
         self.first = root.first;
-        let calls = self.calls_with_names(root);
+        let calls = self.rearranged(root);
         // A list and not the stack of the host holds what is left.
         let mut waiting = vec![Waiting::Row(root.first.0..root.id.0 + 1)];
         while let Some(next) = waiting.pop() {
@@ -69,27 +70,36 @@ impl<'all> Checker<'all, '_> {
         first
     }
 
-    /// The calls that name some of their arguments, each at the place of what it
-    /// calls, which comes right before its arguments.
-    fn calls_with_names(&self, root: parsed::Root) -> BTreeMap<usize, parsed::ExpressionId> {
+    /// The calls that name some of their arguments and those of `VectorAngle`, each
+    /// at the place of what it calls, which comes right before its arguments.
+    fn rearranged(&self, root: parsed::Root) -> BTreeMap<usize, parsed::ExpressionId> {
         let calls = root.parts().filter_map(|id| {
             let call = self.body.tree.expressions.get(id.0)?;
             let parsed::ExpressionKind::Call(called, arguments) = &call.kind else {
                 return None;
             };
             let has_names = arguments.iter().any(|it| it.name.is_some());
-            has_names.then_some((called.0, id))
+            (has_names || self.starts_with_the_last(*called)).then_some((called.0, id))
         });
         calls.collect()
+    }
+
+    // QUIRK(vectorangle-starts-with-its-second-argument): seen in UZDoom 5.0.4.
+    fn starts_with_the_last(&self, called: parsed::ExpressionId) -> bool {
+        let meaning = self.body.meanings.get(called.0);
+        matches!(meaning, Some(Meaning::BuiltIn(BuiltIn::VectorAngle)))
     }
 
     /// The arguments of a call in the order of the parameters, the last first.
     fn arranged(&self, id: parsed::ExpressionId, called: Found) -> Option<Vec<Waiting>> {
         let call = self.body.tree.expressions.get(id.0)?;
-        let (parsed::ExpressionKind::Call(_, arguments), Found::Function(Called { function, .. })) =
-            (&call.kind, called)
-        else {
+        let parsed::ExpressionKind::Call(name, arguments) = &call.kind else {
             return None;
+        };
+        let row = |it: &Argument<'_>| Waiting::Row(it.value.first.0..it.value.id.0 + 1);
+        let Found::Function(Called { function, .. }) = called else {
+            let is_reversed = self.starts_with_the_last(*name);
+            return is_reversed.then(|| arguments.iter().map(row).collect());
         };
         let assigned = self.program.functions.get(function.index())?;
         // A mistake is reported when the call itself is checked.
@@ -97,7 +107,7 @@ impl<'all> Checker<'all, '_> {
         assigned.truncate(given(&assigned));
         let parts = assigned.into_iter().enumerate();
         let parts = parts.map(|(index, argument)| match argument {
-            Some(it) => Waiting::Row(it.value.first.0..it.value.id.0 + 1),
+            Some(it) => row(it),
             None => Waiting::Default(function, index, call.span),
         });
         Some(parts.rev().collect())

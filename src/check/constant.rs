@@ -5,6 +5,7 @@ use super::Checker;
 use super::tree::{ExpressionId, ExpressionKind};
 use crate::double;
 use crate::integer;
+use crate::maths::{Extreme, direction};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
 use crate::types::Type;
 
@@ -95,6 +96,32 @@ impl Checker<'_, '_> {
                 }
                 Some((unary(operator, constant), value))
             }
+            ExpressionKind::Extreme(which, ref values) => {
+                let first = *values.first()?;
+                let mut values = values.iter().map(|it| self.constant(*it));
+                let start = values.next()??;
+                let found = values.try_fold(start, |best, it| Some(extreme(which, best, it?)));
+                Some((found?, first))
+            }
+            ExpressionKind::Clamp {
+                value, low, high, ..
+            } => {
+                let lowest = extreme(Extreme::Max, self.constant(value)?, self.constant(low)?);
+                Some((extreme(Extreme::Min, lowest, self.constant(high)?), value))
+            }
+            ExpressionKind::Abs(value) => {
+                let found = match self.constant(value)? {
+                    Constant::Uint(it) => {
+                        Constant::Uint(it.cast_signed().wrapping_abs().cast_unsigned())
+                    }
+                    it => Constant::Int(it.int().wrapping_abs()),
+                };
+                Some((found, value))
+            }
+            ExpressionKind::Direction { y, x } => {
+                let result = direction(self.constant(y)?.double(), self.constant(x)?.double());
+                Some((Constant::Double(result), y))
+            }
             ExpressionKind::Maths(function, value) => {
                 let result = function.of(self.constant(value)?.double());
                 Some((Constant::Double(result), value))
@@ -133,6 +160,19 @@ impl Checker<'_, '_> {
             }
             _ => None,
         }
+    }
+}
+
+/// The smaller or larger constant, written like `best`.
+// QUIRK(constants-calculate-with-a-sign): so 1 is smaller than `4000000000u` only
+// without the `u`. Seen in UZDoom 5.0.4.
+pub(super) fn extreme(which: Extreme, best: Constant, other: Constant) -> Constant {
+    match (best, other) {
+        (Constant::Double(_), _) | (_, Constant::Double(_)) => {
+            Constant::Double(which.of(other.double(), best.double()))
+        }
+        (Constant::Uint(_), _) => Constant::Uint(which.of(other.int(), best.int()).cast_unsigned()),
+        _ => Constant::Int(which.of(other.int(), best.int())),
     }
 }
 

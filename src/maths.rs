@@ -31,7 +31,6 @@ const BUILT_IN: [(&str, BuiltIn); 6] = [
 ];
 
 impl BuiltIn {
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot call them yet"))]
     pub(crate) fn find(name: &str) -> Option<Self> {
         let found = BUILT_IN.iter().find(|it| it.0.eq_ignore_ascii_case(name));
         let found = found.map(|it| it.1);
@@ -117,7 +116,7 @@ const ALL: [(&str, Maths); 17] = [
 ];
 
 impl Maths {
-    pub(crate) fn find(name: &str) -> Option<Self> {
+    fn find(name: &str) -> Option<Self> {
         let found = ALL.iter().find(|it| it.0.eq_ignore_ascii_case(name));
         found.map(|it| it.1)
     }

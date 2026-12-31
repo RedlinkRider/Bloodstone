@@ -1,6 +1,7 @@
 //! Expressions, whose code depends on what their value is used for.
 
 use super::label::Label;
+use super::maths::Compared;
 use super::{Compiled, Compiler, TooManyRegisters};
 use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
 use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root};
@@ -19,6 +20,8 @@ pub(super) enum Use {
     Old,
     /// A constant that becomes a part of the instruction, not a value.
     Constant(i32),
+    /// One of the numbers of `min`, `max` or `clamp`, but not the first.
+    Compared(Compared),
     /// It is only asked whether it is true. If that is `when`, the code goes on
     /// at the label, otherwise behind the expression.
     Jump {
@@ -96,6 +99,10 @@ impl Compiler<'_> {
                 for argument in arguments {
                     self.set_use(*argument, Use::Argument);
                 }
+                None
+            }
+            ExpressionKind::Extreme(..) | ExpressionKind::Clamp { .. } => {
+                self.compare_parts(id, kind);
                 None
             }
             ExpressionKind::Unary(UnaryOperator::LogicalNot, value) => {
@@ -229,6 +236,7 @@ impl Compiler<'_> {
                 place = self.take()?;
                 self.waiting.push((place, from, span));
             }
+            Use::Compared(it) => place = self.compared(id, place, it, span)?,
             Use::Chosen { otherwise, end } => {
                 place = self.on_top(place, span)?;
                 self.jump(end, span);
@@ -307,6 +315,22 @@ impl Compiler<'_> {
                 self.release(from);
                 let to = self.take()?;
                 (to, Instruction::Maths { to, from, function })
+            }
+            // Its last part has the result already.
+            ExpressionKind::Extreme(_, ref values) => {
+                return Ok(values.last().map_or(Register(0), |it| self.place(*it)));
+            }
+            ExpressionKind::Clamp { high, .. } => return Ok(self.place(high)),
+            ExpressionKind::Abs(value) => {
+                let from = self.place(value);
+                self.release(from);
+                let to = self.take()?;
+                (to, Instruction::AbsInt { to, from })
+            }
+            ExpressionKind::Direction { y, x } => {
+                let (y, x) = self.operands(y, x);
+                let to = self.take()?;
+                (to, Instruction::Direction { to, y, x })
             }
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
@@ -669,7 +693,7 @@ impl Compiler<'_> {
         matches!(self.type_of(id), Some(Type::Struct(_)))
     }
 
-    fn type_of(&self, id: ExpressionId) -> Option<Type> {
+    pub(super) fn type_of(&self, id: ExpressionId) -> Option<Type> {
         self.body.expressions.get(id.0)?.result
     }
 
@@ -769,7 +793,7 @@ impl Compiler<'_> {
         self.uses.get(id.0).copied().unwrap_or(Use::Value)
     }
 
-    fn set_use(&mut self, id: ExpressionId, purpose: Use) {
+    pub(super) fn set_use(&mut self, id: ExpressionId, purpose: Use) {
         if let Some(entry) = self.uses.get_mut(id.0) {
             *entry = purpose;
         }

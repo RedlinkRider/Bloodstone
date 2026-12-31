@@ -160,6 +160,16 @@ min(one, none)                        // not a number
 min(none, 1)                          // not a number
 ```
 
+### Min and max can make a uint
+
+`min`, `max` and `clamp` give a `uint` if each value is a `uint`, a `bool` or a constant greater than 0. A 0 is enough to make an `int` of it. If all values are constants, the first one decides.
+
+```c
+uint five = 5;
+min(five, 3) - 4 > 5                  // true, because it is a large uint
+min(five, 0) - 4 > 5                  // false
+```
+
 ### Shifts use five bits of the distance
 
 Only the lowest five bits of the right side count, so shifting by 33 is shifting by 1, and by -1 is by 31. Java and C# do the same.
@@ -244,6 +254,14 @@ int a = -8; int b = 2;
 uint c = a / b;                       // 2147483644
 c = a / b;                            // 4294967292, which is -4
 c = (a / b) + 0;                      // the same
+```
+
+`min`, `max` and `clamp` do the same, so -1 can be the smallest or the largest of all numbers:
+
+```c
+uint large = -1;                      // 4294967295
+uint a = min(large, 5);               // 5
+int b = min(large, 5);                // -1
 ```
 
 Bloodstone does not look into a `?:` here, not even into one with a constant condition, as in `uint c = true ? a / b : 1;`. UZDoom gives 2147483644 for that one.
@@ -536,6 +554,10 @@ static int Sub(int a, int b) { return a - b; }
 Sub(b: First(), a: Second())                     // calls Second, then First
 ```
 
+### VectorAngle starts with its second argument
+
+`VectorAngle(F(), G())` calls `G` first, while `atan2(F(), G())` goes from left to right.
+
 ### The last value for a parameter counts
 
 A call may give a parameter two values. The first one is not evaluated, and not even checked. UZDoom also ignores an unknown name in it, which Bloodstone reports. This happens easily, because an argument without a name goes on behind the one before it:
@@ -578,6 +600,10 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 ### Setting a variable within a function of mathematics
 
 `sqrt((x = 9))` leaves 3 in `x`, because UZDoom works out the root in the place of the variable. The same goes for `sin` and its relatives. In Bloodstone `x` is 9.
+
+### The smaller of a variable and itself
+
+In `min((x = 2), x)` UZDoom compares with memory it has given back. It then gives a wrong result, or hangs while loading. Bloodstone gives 2.
 
 ### Ordering fractions
 

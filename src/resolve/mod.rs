@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
-use crate::maths::Maths;
+use crate::maths::BuiltIn;
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
@@ -141,7 +141,7 @@ pub(crate) enum Meaning {
     /// The function that a call names. It is not a value.
     Function(FunctionId),
     /// A function of the language itself. It is not a value.
-    Maths(Maths),
+    BuiltIn(BuiltIn),
     /// The type before a value in brackets that is converted to it.
     Cast(Type),
     Constant(ConstantId),

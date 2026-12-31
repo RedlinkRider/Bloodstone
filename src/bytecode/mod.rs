@@ -310,20 +310,12 @@ pub(crate) enum Instruction {
         function: Maths,
     },
     // These set `to` to the smaller or larger number.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     ExtremeInt {
         to: Register,
         left: Register,
         right: Register,
         which: Extreme,
     },
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     ExtremeUint {
         to: Register,
         left: Register,
@@ -331,10 +323,6 @@ pub(crate) enum Instruction {
         which: Extreme,
     },
     /// Sets it to `right` if one of them is not a number.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     ExtremeDouble {
         to: Register,
         left: Register,
@@ -342,19 +330,11 @@ pub(crate) enum Instruction {
         which: Extreme,
     },
     /// Drops the sign.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     AbsInt {
         to: Register,
         from: Register,
     },
     /// The angle of a point in degrees.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing is compiled to them yet")
-    )]
     Direction {
         to: Register,
         y: Register,

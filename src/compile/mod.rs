@@ -3,6 +3,7 @@
 mod expression;
 mod field;
 mod label;
+mod maths;
 
 use std::collections::{BTreeMap, BTreeSet};
 

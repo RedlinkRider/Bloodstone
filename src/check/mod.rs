@@ -616,7 +616,10 @@ impl<'all, 'text> Checker<'all, 'text> {
             if result != Some(Type::Bool)
                 && matches!(
                     expression.kind,
-                    ExpressionKind::Binary(..) | ExpressionKind::Convert(_)
+                    ExpressionKind::Binary(..)
+                        | ExpressionKind::Convert(_)
+                        | ExpressionKind::Extreme(..)
+                        | ExpressionKind::Clamp { .. }
                 )
             {
                 expression.result = Some(needed);
@@ -695,7 +698,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
                     (_, Found::Function(called)) => self.call(called, arguments, span),
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
-                    (Some(&Meaning::Maths(it)), _) => self.maths(it, arguments, span),
+                    (Some(&Meaning::BuiltIn(it)), _) => self.built_in(it, arguments, span),
                     _ => Found::Neither,
                 }
             }
@@ -1198,10 +1201,10 @@ fn wrong_count(name: &str, expected: RangeInclusive<usize>, found: usize) -> Str
     let name = quoted(name);
     let (least, most) = expected.into_inner();
     let plural = if most == 1 { "" } else { "s" };
-    let number = if least == most {
-        most.to_string()
-    } else {
-        format!("{least} to {most}")
+    let number = match most {
+        usize::MAX => format!("at least {least}"),
+        _ if least == most => most.to_string(),
+        _ => format!("{least} to {most}"),
     };
     format!("{name} takes {number} argument{plural}, found {found}")
 }

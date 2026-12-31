@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::maths::Maths;
+use crate::maths::{Extreme, Maths};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Type};
@@ -31,6 +31,9 @@ impl Body {
                 | ExpressionKind::Step(Place::Part { named, .. }, _) => *named,
                 ExpressionKind::Convert(first)
                 | ExpressionKind::Maths(_, first)
+                | ExpressionKind::Clamp { value: first, .. }
+                | ExpressionKind::Abs(first)
+                | ExpressionKind::Direction { y: first, .. }
                 | ExpressionKind::Is(first, _)
                 | ExpressionKind::Cast(first, _)
                 | ExpressionKind::Field(first, _)
@@ -42,12 +45,12 @@ impl Body {
                 | ExpressionKind::Conditional(first, ..)
                 | ExpressionKind::Assign(_, first)
                 | ExpressionKind::Change(_, _, first) => *first,
-                ExpressionKind::Call(_, arguments) | ExpressionKind::CallVirtual(_, arguments) => {
-                    match arguments.first() {
-                        Some(first) => *first,
-                        None => break,
-                    }
-                }
+                ExpressionKind::Call(_, arguments)
+                | ExpressionKind::CallVirtual(_, arguments)
+                | ExpressionKind::Extreme(_, arguments) => match arguments.first() {
+                    Some(first) => *first,
+                    None => break,
+                },
                 _ => break,
             };
         }
@@ -244,6 +247,24 @@ pub(crate) enum ExpressionKind {
     CallVirtual(FunctionId, Vec<ExpressionId>),
     /// What a function of mathematics makes of a `double`.
     Maths(Maths, ExpressionId),
+    /// The smallest or largest of at least two numbers. All are a `double`, or none
+    /// is. The result tells whether they have a sign.
+    Extreme(Extreme, Vec<ExpressionId>),
+    Clamp {
+        value: ExpressionId,
+        low: ExpressionId,
+        high: ExpressionId,
+        /// The type in which `value` and `low` are compared. The result has the
+        /// one for `high`.
+        inner: Type,
+    },
+    /// An `int` or `uint` without its sign.
+    Abs(ExpressionId),
+    /// The angle of a point. `y` is evaluated first.
+    Direction {
+        y: ExpressionId,
+        x: ExpressionId,
+    },
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
