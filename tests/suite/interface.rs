@@ -49,6 +49,8 @@ fn nesting_has_a_limit() {
         let refused = load_nested(open, 257).unwrap_err();
         assert_eq!(refused, "deep.zs:1: this expression is nested too deeply");
     }
+    let refused = load_nested("(1, ", 257).unwrap_err();
+    assert_eq!(refused, "deep.zs:1: this expression is nested too deeply");
 }
 
 #[test]

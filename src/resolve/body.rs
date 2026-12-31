@@ -325,6 +325,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                 | ExpressionKind::Double(_)
                 | ExpressionKind::Truth(_)
                 | ExpressionKind::Null
+                | ExpressionKind::Vector(_)
                 | ExpressionKind::Unary(..)
                 | ExpressionKind::Binary(..)
                 | ExpressionKind::Logical(..)
@@ -388,7 +389,8 @@ impl<'all, 'text> Scope<'all, 'text> {
         if let Some(Member::Function(function)) = member {
             return Meaning::Function(function);
         }
-        if let Some(needed) = TypeName::find(text).and_then(TypeName::value) {
+        let needed = TypeName::find(text).and_then(TypeName::value);
+        if let Some(needed) = needed.filter(|it| !it.is_vector()) {
             return Meaning::Cast(needed);
         }
         if let Some(found) = BuiltIn::find(text) {

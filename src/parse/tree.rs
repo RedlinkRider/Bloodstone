@@ -332,6 +332,8 @@ pub(crate) enum ExpressionKind<'text> {
     /// The same between single quotes, which is a name.
     QuotedName(&'text str),
     Name(&'text str),
+    /// `(x, y)`, with up to 4 parts
+    Vector(Vec<ExpressionId>),
     /// `super`, which is the object seen as one of its parent class.
     Super,
     /// `object.name`

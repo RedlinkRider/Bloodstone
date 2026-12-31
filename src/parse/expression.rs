@@ -13,6 +13,9 @@ use crate::source::Span;
 /// written script comes near this one.
 const MAX_DEPTH: usize = 256;
 
+/// How many parts a vector has at most.
+const MAX_PARTS: usize = 4;
+
 /// The operators between two values, with how tightly they bind. Those that
 /// bind the same are read from the left.
 // QUIRK(bits-bind-more-tightly-than-comparisons): `&`, `^` and `|`, which bind
@@ -237,11 +240,17 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Sign(Sign::LeftRound)) => {
                 self.advance();
                 let inner = self.operators(body, depth + 1)?;
-                if self.is_at(Sign::Comma) {
-                    return self.fail("a vector is not supported yet");
+                let mut parts = vec![inner];
+                while parts.len() < MAX_PARTS && self.accept(Sign::Comma) {
+                    parts.push(self.operators(body, depth + 1)?);
                 }
                 self.expect(Sign::RightRound, "`)`")?;
-                return self.calls_and_members(body, depth, start, inner);
+                let value = if parts.len() == 1 {
+                    inner
+                } else {
+                    add(body, ExpressionKind::Vector(parts), self.span_from(start))
+                };
+                return self.calls_and_members(body, depth, start, value);
             }
             Some(TokenKind::Keyword(word)) if can_start_expression(word) => {
                 return self.unsupported();

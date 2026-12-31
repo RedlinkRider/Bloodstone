@@ -691,6 +691,13 @@ impl<'all, 'text> Checker<'all, 'text> {
                 let kind = object.map(|it| (ExpressionKind::Is(it, class), Type::Bool));
                 self.add_found(kind, span)
             }
+            (parsed::ExpressionKind::Vector(parts), _) => {
+                for part in parts {
+                    self.value(*part);
+                }
+                self.errors.report(span, "a vector is not supported yet");
+                Found::Neither
+            }
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }

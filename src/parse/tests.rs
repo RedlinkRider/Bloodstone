@@ -29,6 +29,10 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
         ExpressionKind::Text(text) => format!("\"{text}\""),
         ExpressionKind::QuotedName(name) => format!("'{name}'"),
         ExpressionKind::Super => "super".to_owned(),
+        ExpressionKind::Vector(parts) => {
+            let parts: Vec<_> = parts.iter().map(|it| shown(body, *it)).collect();
+            format!("({})", parts.join(", "))
+        }
         ExpressionKind::Is(object, class) => {
             format!("({} is {})", shown(body, *object), shown(body, *class))
         }
@@ -456,6 +460,7 @@ fn an_expression_comes_after_its_parts() {
             }
             ExpressionKind::Logical(_, left, right) => vec![*left, *right],
             ExpressionKind::Member(object, _) => vec![*object],
+            ExpressionKind::Vector(parts) => parts.clone(),
             ExpressionKind::Call(function, arguments) => {
                 let arguments = arguments.iter().map(|it| it.value.id);
                 [*function].into_iter().chain(arguments).collect()
