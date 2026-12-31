@@ -130,6 +130,10 @@ int ten = 10;
 int large = ten ** 10;                // -2147483648
 ```
 
+### Powers of 1 without a number
+
+`1 ** x` is 1 for every number `x`, but not if `x` is endless or not a number. The result is then not a number either. The same goes for -1. In Rust and C, `1 ** x` is always 1.
+
 ### Shifts use five bits of the distance
 
 Only the lowest five bits of the right side count, so shifting by 33 is shifting by 1, and by -1 is by 31. Java and C# do the same.
@@ -548,6 +552,10 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 ### Ordering fractions
 
 `<>=` and `<=>` between `double` variables give random numbers, while those between `int` or constants work. Bloodstone gives -1, 0 or 1 for both. They mean the same; newer versions of UZDoom warn about `<>=`.
+
+### The last digits of mathematics
+
+UZDoom brings its own library for powers, logarithms and the like. Bloodstone uses another one, and their results can differ in the last of about 16 digits. Both give the same results on every computer.
 
 ### Dividing the lowest int by -1
 

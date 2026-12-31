@@ -9,6 +9,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/RedlinkRider/Bloodstone"
 
 [workspace.dependencies]
+libm = { version = "0.2.16", default-features = false }
 rustc-hash = { version = "2.1.4", default-features = false }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.22", default-features = false, features = ["fmt", "std"] }
@@ -26,6 +27,7 @@ include = ["/src", "/README.md", "/CHANGELOG.md", "/LICENSE", "/dev-docs/third-p
 publish = false
 
 [dependencies]
+libm.workspace = true
 rustc-hash.workspace = true
 
 [lints]

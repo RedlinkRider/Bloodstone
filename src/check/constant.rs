@@ -165,7 +165,7 @@ fn binary(operator: BinaryOperator, left: Constant, right: Constant) -> Option<C
         // QUIRK(remainders-of-fractions-round-down): `-7.5 % 2` is -1.5 for
         // constants, but 0.5 if one of them is a variable. Seen in UZDoom 5.0.4.
         BinaryOperator::Remainder if right != 0.0 => left % right,
-        BinaryOperator::Power => left.powf(right),
+        BinaryOperator::Power => double::power(left, right),
         BinaryOperator::Order => return Some(Constant::Int(double::order(left, right))),
         _ => return compare(operator, left, right).map(|is_so| Constant::Int(is_so.into())),
     };

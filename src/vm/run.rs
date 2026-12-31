@@ -585,7 +585,7 @@ fn run_function(
             }
             Instruction::PowDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));
-                set_double(registers, to, left.powf(right));
+                set_double(registers, to, double::power(left, right));
             }
             Instruction::EqualDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));

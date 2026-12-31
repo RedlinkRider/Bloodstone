@@ -1,4 +1,4 @@
-use super::{divide, is_like, order, remainder, to_int, to_uint};
+use super::{divide, is_like, order, power, remainder, to_int, to_uint};
 
 // All expected values but the order come from UZDoom 5.0.4.
 
@@ -20,6 +20,42 @@ fn a_remainder_has_the_sign_of_the_divisor() {
 fn division_by_0_has_no_result() {
     assert_eq!(divide(7.0, 2.0), Some(3.5));
     assert_eq!((divide(1.0, 0.0), divide(1.0, -0.0)), (None, None));
+}
+
+#[test]
+fn powers_with_endless_numbers_are_those_of_uzdoom() {
+    const ENDLESS: f64 = f64::INFINITY;
+    for (left, right, expected) in [
+        (-2.0, 3.0, -8.0),
+        (9.0, 0.5, 3.0),
+        (10.0, 3.0, 1000.0),
+        (3.0, 20.0, 3_486_784_401.0),
+        (0.0, 0.0, 1.0),
+        (0.0, -1.0, ENDLESS),
+        (-1e300, 3.0, -ENDLESS),
+        (1e-300, 2.0, 0.0),
+        (f64::NAN, 0.0, 1.0),
+        (ENDLESS, 0.0, 1.0),
+        (ENDLESS, -1.0, 0.0),
+        (2.0, ENDLESS, ENDLESS),
+        (0.5, ENDLESS, 0.0),
+        (2.0, -ENDLESS, 0.0),
+    ] {
+        assert_eq!(power(left, right), expected, "{left} ** {right}");
+    }
+    for (left, right) in [
+        (-2.0, 0.5),
+        (f64::NAN, 1.0),
+        (1.0, f64::NAN),
+        (1.0, ENDLESS),
+        (-1.0, ENDLESS),
+        (1.0, -ENDLESS),
+    ] {
+        assert!(power(left, right).is_nan(), "{left} ** {right}");
+    }
+    // Only the last digits differ from the 13780.612339822381 of UZDoom.
+    let found = power(1.1, 100.0);
+    assert!((found - 13_780.612_339_822).abs() < 1e-9, "{found}");
 }
 
 #[test]

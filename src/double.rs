@@ -13,6 +13,15 @@ pub(crate) fn remainder(left: f64, right: f64) -> Option<f64> {
     (right != 0.0).then(|| left - (left / right).floor() * right)
 }
 
+/// The same on every computer, unlike `f64::powf`.
+// QUIRK(powers-of-1-without-a-number): seen in UZDoom 5.0.4.
+pub(crate) fn power(left: f64, right: f64) -> f64 {
+    if left.abs() == 1.0 && !right.is_finite() {
+        return f64::NAN;
+    }
+    libm::pow(left, right)
+}
+
 /// Whether two numbers are nearly the same, as `~==` tells.
 // QUIRK(nearly-equal-has-a-fixed-tolerance): it does not depend on their size.
 // Seen in UZDoom 5.0.4.
