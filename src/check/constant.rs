@@ -95,6 +95,10 @@ impl Checker<'_, '_> {
                 }
                 Some((unary(operator, constant), value))
             }
+            ExpressionKind::Maths(function, value) => {
+                let result = function.of(self.constant(value)?.double());
+                Some((Constant::Double(result), value))
+            }
             ExpressionKind::Binary(operator, left, right) => {
                 // QUIRK(constants-calculate-with-a-sign): but this one looks at
                 // the type. Seen in UZDoom 5.0.4.

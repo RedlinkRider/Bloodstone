@@ -302,6 +302,12 @@ impl Compiler<'_> {
                     (to, Instruction::PlaceOfField { to, object, field })
                 }
             }
+            ExpressionKind::Maths(function, value) => {
+                let from = self.place(value);
+                self.release(from);
+                let to = self.take()?;
+                (to, Instruction::Maths { to, from, function })
+            }
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
                 return match (from, expression.result) {
@@ -644,7 +650,7 @@ impl Compiler<'_> {
         self.add(instruction, span);
         // QUIRK(what-is-not-a-number-is-greater-than-everything): these are the
         // opposites of other comparisons, so all three hold for what is not a
-        // number, such as the square root of -1. Seen in UZDoom 5.0.4.
+        // number, such as the logarithm of -1. Seen in UZDoom 5.0.4.
         if matches!(
             operator,
             BinaryOperator::NotEqual | BinaryOperator::Greater | BinaryOperator::GreaterEqual

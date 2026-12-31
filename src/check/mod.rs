@@ -2,6 +2,7 @@
 
 mod arguments;
 mod constant;
+mod maths;
 mod named;
 mod object;
 pub(crate) mod tree;
@@ -694,6 +695,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
                     (_, Found::Function(called)) => self.call(called, arguments, span),
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
+                    (Some(&Meaning::Maths(it)), _) => self.maths(it, arguments, span),
                     _ => Found::Neither,
                 }
             }
@@ -814,20 +816,12 @@ impl<'all, 'text> Checker<'all, 'text> {
 
     /// Checks a type that is called like a function, such as `int(1.5)`.
     fn cast(&mut self, needed: Type, arguments: &[Argument<'_>], span: Span) -> Found {
-        if arguments.len() != 1 {
-            let name = match needed {
-                Type::Object(class) => self.program.index.class_name(class),
-                _ => needed.word().unwrap_or_default().into(),
-            };
-            let message = wrong_count(&name, 1..=1, arguments.len());
-            self.errors.report(span, message);
-        }
-        for name in arguments.iter().filter_map(|it| it.name) {
-            let message = "only an argument of a function can have a name";
-            self.errors.report(name.span, message);
-        }
-        let values: Vec<_> = arguments.iter().map(|it| self.value(it.value.id)).collect();
-        let [Some(value)] = &values[..] else {
+        let name = match needed {
+            Type::Object(class) => self.program.index.class_name(class),
+            _ => needed.word().unwrap_or_default().into(),
+        };
+        let values = self.plain_arguments(&name, 1..=1, arguments, span);
+        let Some([value]) = values.as_deref() else {
             return Found::Neither;
         };
         if let Type::Object(class) = needed {

@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::maths::Maths;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Type};
@@ -29,6 +30,7 @@ impl Body {
                 | ExpressionKind::Change(Place::Part { named, .. }, ..)
                 | ExpressionKind::Step(Place::Part { named, .. }, _) => *named,
                 ExpressionKind::Convert(first)
+                | ExpressionKind::Maths(_, first)
                 | ExpressionKind::Is(first, _)
                 | ExpressionKind::Cast(first, _)
                 | ExpressionKind::Field(first, _)
@@ -240,6 +242,8 @@ pub(crate) enum ExpressionKind {
     /// The same for a virtual function, with the object as the first argument.
     /// Its class can have another function in this place.
     CallVirtual(FunctionId, Vec<ExpressionId>),
+    /// What a function of mathematics makes of a `double`.
+    Maths(Maths, ExpressionId),
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),

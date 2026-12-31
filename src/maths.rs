@@ -48,7 +48,6 @@ const ALL: [(&str, Maths); 16] = [
 ];
 
 impl Maths {
-    #[cfg_attr(not(test), expect(dead_code, reason = "no script can call them yet"))]
     pub(crate) fn find(name: &str) -> Option<Self> {
         let found = ALL.iter().find(|it| it.0.eq_ignore_ascii_case(name));
         found.map(|it| it.1)

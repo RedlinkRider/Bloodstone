@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use super::class::Member;
 use super::{Body, ConstantId, Index, Meaning, Resolved, Unresolved, already_exists};
 use crate::error::{Errors, quoted};
+use crate::maths::Maths;
 use crate::names::{NameId, Names};
 use crate::parse::tree::{
     self, Argument, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
@@ -389,6 +390,9 @@ impl<'all, 'text> Scope<'all, 'text> {
         }
         if let Some(needed) = TypeName::find(text).and_then(TypeName::value) {
             return Meaning::Cast(needed);
+        }
+        if let Some(found) = Maths::find(text) {
+            return Meaning::Maths(found);
         }
         if let Some(class) = self.index.class(id) {
             return Meaning::Cast(Type::Object(class));
