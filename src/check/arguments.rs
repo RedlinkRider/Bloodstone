@@ -5,17 +5,18 @@ use std::iter::repeat_n;
 use std::ops::Range;
 
 use super::constant::Constant;
-use super::tree::ExpressionId;
+use super::named::DefaultValue;
+use super::tree::{ExpressionId, ExpressionKind};
 use super::{Called, Checker, Found, wrong_count};
 use crate::error::quoted;
 use crate::maths::BuiltIn;
 use crate::parse::tree::{self as parsed, Argument};
 use crate::resolve::{Function, Meaning};
 use crate::source::Span;
-use crate::types::FunctionId;
+use crate::types::{FunctionId, Type};
 
-/// How many default values the calls of a program can add. Each takes about 100
-/// bytes while loading, so without a limit a short script could fill the memory.
+/// How many numbers the default values that the calls of a program add can have.
+/// Each takes about 100 bytes while loading, so without a limit a short script could fill the memory.
 const MAX_ADDED: usize = 1_000_000;
 
 /// A step in checking an expression.
@@ -147,7 +148,9 @@ impl<'all> Checker<'all, '_> {
             })
             .collect();
         let mut values = values.into_iter().collect::<Option<Vec<_>>>()?;
-        let missing = assigned.iter().filter(|it| it.is_none()).count();
+        let missing = assigned.iter().zip(function.parameter_types());
+        let missing = missing.filter(|it| it.0.is_none());
+        let missing = missing.map(|it| it.1.needed.width()).sum();
         if !self.may_add(missing, span) {
             return None;
         }
@@ -161,13 +164,14 @@ impl<'all> Checker<'all, '_> {
         Some(values)
     }
 
-    /// Counts default values, and tells whether a call may add them.
+    /// Counts the numbers of default values, and tells whether a call may add them.
     fn may_add(&mut self, count: usize, span: Span) -> bool {
         let before = *self.added;
         *self.added += count;
         if before <= MAX_ADDED && *self.added > MAX_ADDED {
-            let message =
-                format!("calls leave out more than {MAX_ADDED} arguments in all scripts together");
+            let message = format!(
+                "calls add default values with more than {MAX_ADDED} numbers in all scripts together"
+            );
             self.errors.report(span, message);
         }
         count == 0 || *self.added <= MAX_ADDED
@@ -187,8 +191,20 @@ impl<'all> Checker<'all, '_> {
             *defaults.get(index)?
         });
         // Without a value there is an error in any case.
-        let value = value.unwrap_or(Constant::Int(0));
-        match self.add(value.converted(needed), Some(needed), span) {
+        let kind = match value.unwrap_or(DefaultValue::Single(Constant::Int(0))) {
+            DefaultValue::Single(value) => value.converted(needed),
+            DefaultValue::Vector(vector, numbers) => {
+                let numbers = numbers.into_iter().take(vector.width());
+                let numbers =
+                    numbers.map(|it| self.added(ExpressionKind::Double(it), Type::Double, span));
+                ExpressionKind::Vector(numbers.collect::<Option<_>>()?)
+            }
+        };
+        self.added(kind, needed, span)
+    }
+
+    fn added(&mut self, kind: ExpressionKind, result: Type, span: Span) -> Option<ExpressionId> {
+        match self.add(kind, Some(result), span) {
             Found::Value(value) => Some(value),
             _ => None,
         }

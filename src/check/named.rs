@@ -2,10 +2,19 @@
 
 use super::Checker;
 use super::constant::Constant;
+use super::tree::{ExpressionId, ExpressionKind};
 use crate::error::{Errors, quoted};
 use crate::parse::tree::Root;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
-use crate::types::Type;
+use crate::types::{MAX_WIDTH, Type};
+
+/// The default value of a parameter.
+#[derive(Clone, Copy)]
+pub(super) enum DefaultValue {
+    Single(Constant),
+    /// As many numbers as the vector of this type has, and then zeros.
+    Vector(Type, [f64; MAX_WIDTH]),
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Progress {
@@ -94,7 +103,7 @@ pub(super) fn defaults(
     constants: &[Option<Constant>],
     added: &mut usize,
     errors: &mut Errors,
-) -> Vec<Vec<Option<Constant>>> {
+) -> Vec<Vec<Option<DefaultValue>>> {
     let functions = program.functions.iter().map(|function| {
         let body = program.values.get(function.values);
         let Some(body) = body.filter(|_| function.defaults_from.is_none()) else {
@@ -108,14 +117,15 @@ pub(super) fn defaults(
                 class: Some(function.class),
                 ..Checker::new(program, constants, body, added, errors)
             };
-            let (constant, found) = checker.known(*value)?;
+            let (constant, found) = checker.default_value(*value)?;
             if let Some(found) = found.filter(|it| !checker.fits(*it, needed)) {
                 checker.mismatch(checker.span(value.id), found, needed);
                 return None;
             }
             // QUIRK(a-default-value-is-known-while-loading): an `int` can have a
             // fraction there. Seen in UZDoom 5.0.4.
-            if needed == Type::Uint && matches!(constant, Constant::Double(_)) {
+            let is_fraction = matches!(constant, DefaultValue::Single(Constant::Double(_)));
+            if needed == Type::Uint && is_fraction {
                 let message = "the default value of a `uint` has to be a whole number";
                 checker.errors.report(checker.span(value.id), message);
             }
@@ -138,12 +148,49 @@ impl Checker<'_, '_> {
     /// The value and type of an expression that has to be a constant.
     pub(super) fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
         let checked = self.root(root)?;
-        let value = self.constant(checked.id);
-        if value.is_none() {
-            let message = "this is not known while loading, so it cannot be a constant";
-            self.errors.report(self.span(root.id), message);
+        let Some(value) = self.constant(checked.id) else {
+            return self.not_known(root);
+        };
+        Some((value, self.type_of(checked.id)))
+    }
+
+    /// The value and type of an expression that is the default of a parameter.
+    // QUIRK(a-default-value-is-known-while-loading): `(1, 2)` can be one, but
+    // `(1, 2) * 2` or `-(1, 2)` cannot. Seen in UZDoom 5.0.4.
+    fn default_value(&mut self, root: Root) -> Option<(DefaultValue, Option<Type>)> {
+        let checked = self.root(root)?;
+        let result = self.type_of(checked.id);
+        let value = match result.filter(|it| it.is_vector()) {
+            Some(vector) => {
+                let numbers = self.known_numbers(checked.id);
+                numbers.map(|it| DefaultValue::Vector(vector, it))
+            }
+            None => self.constant(checked.id).map(DefaultValue::Single),
+        };
+        match value {
+            Some(value) => Some((value, result)),
+            None => self.not_known(root),
         }
-        Some((value?, self.type_of(checked.id)))
+    }
+
+    /// The numbers of a vector that is written out, also as a vector in a vector.
+    fn known_numbers(&self, vector: ExpressionId) -> Option<[f64; MAX_WIDTH]> {
+        let mut numbers = [0.0; MAX_WIDTH];
+        let mut places = numbers.iter_mut();
+        for part in self.checked.start(vector).0..=vector.0 {
+            match self.checked.expressions.get(part)?.kind {
+                ExpressionKind::Vector(_) => {}
+                ExpressionKind::Double(number) => *places.next()? = number,
+                _ => return None,
+            }
+        }
+        Some(numbers)
+    }
+
+    fn not_known<T>(&mut self, root: Root) -> Option<T> {
+        let message = "this is not known while loading, so it cannot be a constant";
+        self.errors.report(self.span(root.id), message);
+        None
     }
 
     fn named(mut self, constant: &resolve::Constant<'_>) -> Option<Constant> {

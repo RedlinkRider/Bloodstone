@@ -101,7 +101,8 @@ fn many_default_values() {
     };
 
     assert!(load_calls(3_999, "A.F()").is_ok());
-    let expected = "calls leave out more than 1000000 arguments in all scripts together";
+    let expected =
+        "calls add default values with more than 1000000 numbers in all scripts together";
     for (here, last, place) in [
         (3_999, "A.F() + A.F(p249: 2)", "c.zs:1"),
         (4_000, "A.F(p249: 2)", "c.zs:1"),
@@ -115,6 +116,17 @@ fn many_default_values() {
         let error = load_calls(here, last).unwrap_err();
         assert_eq!(error.to_string(), format!("{place}: {expected}"));
     }
+    // Each number of a vector counts.
+    let parameters = vec!["Vector3 v = (1, 2, 3)"; 80].join(", ");
+    let vectors = format!("class A {{ static void F(int a, {parameters}) {{}} }}");
+    let load_vectors = |count: usize| {
+        let calls = "A.F(1);\n".repeat(count);
+        let second = format!("class B {{ static void G() {{\n{calls}}} }}");
+        load(&[("a.zs", &vectors), ("b.zs", &second)])
+    };
+    assert!(load_vectors(4_166).is_ok());
+    let error = load_vectors(4_167).unwrap_err();
+    assert_eq!(error.to_string(), format!("b.zs:4168: {expected}"));
     // Which function it is depends on the type of the object.
     let method = first.replace("static int", "int");
     let load_methods = |count: usize| {

@@ -191,7 +191,8 @@ fn every_missing_or_other_function_is_reported_at_the_start() {
     natives
         .add("T", "Fits", |_: &mut Call<Game>| Ok(()))
         .add("T", "Takes", |_: &mut Call<Game>, _: i32, _: i32| Ok(()))
-        .add("T", "Gives", |_: &mut Call<Game>| Ok(()));
+        .add("T", "Gives", |_: &mut Call<Game>| Ok(()))
+        .add("T", "Aims", |_: &mut Call<Game>, _: f64| Ok(1.0));
 
     let errors = link_errors(
         "class T {\n\
@@ -199,6 +200,7 @@ fn every_missing_or_other_function_is_reported_at_the_start() {
          native static void Missing();\n\
          native static void Takes(int a);\n\
          native static int Gives();\n\
+         native static Vector2 Aims(out Vector3 way);\n\
          }",
         &natives,
     );
@@ -207,7 +209,8 @@ fn every_missing_or_other_function_is_reported_at_the_start() {
         errors,
         "test.zs:3: the host does not offer the `native` function `T.Missing`\n\
          test.zs:4: `T.Takes` is declared as `void (int)`, but the host offers `void (int, int)`\n\
-         test.zs:5: `T.Gives` is declared as `int ()`, but the host offers `void ()`"
+         test.zs:5: `T.Gives` is declared as `int ()`, but the host offers `void ()`\n\
+         test.zs:6: `T.Aims` is declared as `Vector2 (out Vector3)`, but the host offers `double (double)`"
     );
 }
 

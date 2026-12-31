@@ -17,7 +17,7 @@ use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
-use named::{constants, defaults};
+use named::{DefaultValue, constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
 use tree::{
     Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch,
@@ -81,7 +81,7 @@ struct Checker<'all, 'text> {
     constants: &'all [Option<Constant>],
     /// The default values of each function. One is missing after an error, and
     /// all are while they are worked out.
-    defaults: &'all [Vec<Option<Constant>>],
+    defaults: &'all [Vec<Option<DefaultValue>>],
     /// The types that `return` needs.
     results: &'all [Type],
     body: &'all resolve::Body<'text>,
@@ -102,7 +102,8 @@ struct Checker<'all, 'text> {
     /// The open loops and `switch` statements, the innermost last.
     open: Vec<Open>,
     checked: Body,
-    /// How many default values the calls of all scripts have added.
+    /// How many numbers the default values have that the calls of all scripts have
+    /// added.
     added: &'all mut usize,
     errors: &'all mut Errors,
 }

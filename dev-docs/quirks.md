@@ -600,11 +600,13 @@ The body is ignored. Known only from the source of UZDoom `b3a66d026a`.
 
 ### A default value is known while loading
 
-The default value of a parameter can be made only of constants. It cannot call a function or use another parameter. That of an `int` can be a fraction, which is dropped, but that of a `uint` cannot, not even 2.0.
+The default value of a parameter can be made only of constants. It cannot call a function or use another parameter. That of an `int` can be a fraction, which is dropped, but that of a `uint` cannot, not even 2.0. A vector has to be written out: `(1, 2)` is fine, also with constants or calculations within it, but nothing can be calculated with the vector itself.
 
 ```c
 static int A(int a, int b = 5) { return a + b; }     // fine
 static int B(int a, int b = a) { return a + b; }     // error
+static void C(Vector2 v = (N, 2 * 3)) {}              // fine
+static void D(Vector2 v = (1, 2) * 3) {}             // error
 ```
 
 ## Not copied
