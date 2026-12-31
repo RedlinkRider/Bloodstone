@@ -87,7 +87,7 @@ impl Checker<'_, '_> {
         Some((ExpressionKind::Binary(operator, left, right), Type::Bool))
     }
 
-    /// The type of a `?:` if at least one of its values is an object.
+    /// The type of a `?:` if at least one of its values is an object or struct.
     // QUIRK(both-values-need-the-same-class): seen in UZDoom 5.0.4.
     pub(super) fn common(
         &mut self,
@@ -97,8 +97,8 @@ impl Checker<'_, '_> {
     ) -> Option<Type> {
         let (first, second) = (self.type_of(then)?, self.type_of(otherwise)?);
         match (first, second) {
-            (_, Type::Null) if first.is_object() => Some(first),
-            (Type::Null, Type::Object(_)) => Some(second),
+            (_, Type::Null) if first.is_object() || matches!(first, Type::Struct(_)) => Some(first),
+            (Type::Null, Type::Object(_) | Type::Struct(_)) => Some(second),
             _ if first == second => Some(first),
             _ => {
                 let (first, second) = (self.described(first), self.described(second));
@@ -144,6 +144,7 @@ impl Checker<'_, '_> {
         }
     }
 
+    /// A field of an object, or of a struct that is a reference.
     pub(super) fn field(
         &mut self,
         object: Option<ExpressionId>,
@@ -157,7 +158,10 @@ impl Checker<'_, '_> {
 
     /// A field of the struct that an expression names. If the struct lies within
     /// an object or another struct, that is a field of those further on.
-    pub(super) fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
+    fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
+        if self.is_reference(holder) {
+            return self.field(Some(holder), inner, span);
+        }
         let expression = self.checked.expressions.get_mut(holder.0);
         let expression = expression.zip(inner.result);
         let Some((expression, result)) = expression else {
@@ -255,11 +259,8 @@ impl Checker<'_, '_> {
         if !function.is_some_and(|it| self.can_use(it, name.span)) {
             return Found::Neither;
         }
-        if let Some(expression) = self.checked.expressions.get_mut(object.0)
-            && matches!(found, Type::Struct(_))
-            && let Some((place, _)) = place_of(&expression.kind, expression.result)
-        {
-            expression.kind = place;
+        if matches!(found, Type::Struct(_)) {
+            self.refer(object);
         }
         let mut called = Called {
             function: id,
@@ -322,15 +323,28 @@ impl Checker<'_, '_> {
         Found::Neither
     }
 
-    /// The variable or field that an expression sets, and its type.
+    /// The variable or field that an expression changes, and its type.
     pub(super) fn target(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
-        let found = self.settable(id);
-        if matches!(found, Some((_, Type::Struct(_)))) {
+        let found = self.settable(id)?;
+        if matches!(found.1, Type::Struct(_)) {
             let message = "a struct cannot be set as a whole, only its fields";
             self.errors.report(self.span(id), message);
             return None;
         }
-        found
+        Some(found)
+    }
+
+    /// The same for what an expression sets to a value. That can be a variable for
+    /// the place of a struct, which then has the place of another one.
+    // QUIRK(a-passed-struct-can-become-another-one): seen in UZDoom 5.0.4.
+    pub(super) fn new_target(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
+        if let Some(&Meaning::Local(local)) = self.body.meanings.get(id.0)
+            && matches!(self.locals.get(local), Some(Some(Type::Struct(_))))
+            && self.refers(local)
+        {
+            return self.settable(id);
+        }
+        self.target(id)
     }
 
     /// Whether a variable is an `out` parameter, but not a struct. Those are
@@ -340,20 +354,40 @@ impl Checker<'_, '_> {
         parameter.is_some_and(|it| it.is_out && !matches!(it.needed, Type::Struct(_)))
     }
 
-    /// Whether an expression is a struct that a parameter stands for. Unlike other
-    /// structs, it can be `null` and be compared.
+    /// Whether a variable whose type is a struct has only the place of one: a
+    /// parameter, or one declared with `let`.
+    fn refers(&self, local: usize) -> bool {
+        let structs = &self.checked.structs;
+        structs.binary_search_by_key(&local, |it| it.0).is_err()
+    }
+
+    /// Whether an expression gives the place of a struct, as a parameter does or a
+    /// call. Unlike other structs, it can be `null`, compared and returned.
     // QUIRK(only-a-passed-struct-can-be-null): seen in UZDoom 5.0.4.
     pub(super) fn is_reference(&self, id: ExpressionId) -> bool {
         let expression = self.checked.expressions.get(id.0);
         expression.is_some_and(|it| {
             matches!(it.result, Some(Type::Struct(_)))
-                && matches!(it.kind, ExpressionKind::Local(local)
-                    if self.parameters.get(local).is_some_and(|it| it.is_place()))
+                && match it.kind {
+                    ExpressionKind::Local(local) => self.refers(local),
+                    ExpressionKind::Field(..) | ExpressionKind::Part(..) => false,
+                    _ => true,
+                }
         })
     }
 
+    /// Lets an expression that is a struct give the place of it.
+    fn refer(&mut self, id: ExpressionId) {
+        if !self.is_reference(id)
+            && let Some(expression) = self.checked.expressions.get_mut(id.0)
+            && let Some((place, _)) = place_of(&expression.kind, expression.result)
+        {
+            expression.kind = place;
+        }
+    }
+
     /// Two values that are compared. A struct can be, if at least one side is a
-    /// parameter.
+    /// reference.
     pub(super) fn both_compared(
         &mut self,
         left: parsed::ExpressionId,
@@ -362,16 +396,11 @@ impl Checker<'_, '_> {
         let (first, second) = (self.found(left), self.found(right));
         if let (Found::Value(first), Found::Value(second)) = (first, second)
             && (self.is_reference(first) || self.is_reference(second))
+            && self.type_of(first) == self.type_of(second)
         {
-            let are_same = self.type_of(first) == self.type_of(second);
-            for id in [first, second] {
-                if are_same && let Some(expression) = self.checked.expressions.get_mut(id.0) {
-                    expression.kind = place_of(&expression.kind, expression.result)?.0;
-                }
-            }
-            if are_same {
-                return Some((first, second));
-            }
+            self.refer(first);
+            self.refer(second);
+            return Some((first, second));
         }
         self.both(left, right)
     }
@@ -395,11 +424,15 @@ impl Checker<'_, '_> {
             // QUIRK(null-as-an-out-argument): seen in UZDoom 5.0.4.
             return Some(argument);
         }
-        if is_struct && found != needed {
-            self.mismatch(span, found, needed);
-            return None;
+        if is_struct {
+            if found != needed {
+                self.mismatch(span, found, needed);
+                return None;
+            }
+            self.refer(argument);
+            return Some(argument);
         }
-        if self.is_method && !is_struct && matches!(expression.kind, ExpressionKind::Local(0)) {
+        if self.is_method && matches!(expression.kind, ExpressionKind::Local(0)) {
             let message = "`self` is always the object that the function belongs to";
             self.errors.report(span, message);
             return None;

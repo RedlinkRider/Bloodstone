@@ -397,11 +397,26 @@ monster.Health                        // works
 
 ### Only a passed struct can be null
 
-A parameter that is a struct always means the struct of the caller, with or without `out`. A caller can also pass `null`, or a struct of an object that is `null`. So `if (blow)`, `blow == null` and comparing it with another struct work, and tell which struct it is, not what it holds. For a struct that is a variable or a field, all of these are errors, unless it is compared with such a parameter.
+A parameter that is a struct always means the struct of the caller, with or without `out`. A caller can also pass `null`, or a struct of an object that is `null`. So `if (blow)`, `blow == null` and comparing it with another struct work, and tell which struct it is, not what it holds. The same goes for a struct that a function gives. For a struct that is a variable or a field, all of these are errors, unless it is compared with such a parameter.
 
 ```c
 static bool IsLast(Monster it, Blow blow) { return blow == it.last; }   // fine
 bool same = monster.last == other.last;                                 // error
+```
+
+`let it = blow;`, `return blow;` and `b ? blow : other` need such a parameter too. None of them copies anything: `it` is another name for the same struct.
+
+### A passed struct can become another one
+
+Setting a parameter that is a struct copies nothing, and the struct of the caller stays as it is. From then on, the parameter means the other struct. UZDoom warns that this is "not implemented yet". The parameter is read late, like [every variable](#variables-are-read-late), even on the left of `=`.
+
+```c
+static void Swap(Blow a, Blow b)
+{
+    a = b;                  // a now means the struct of b
+    a.amount = 5;           // sets b.amount
+}
+blow.amount = F(blow = other);  // sets other.amount
 ```
 
 ### An out parameter forgets a destroyed object
@@ -537,6 +552,10 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 ### Dividing the lowest int by -1
 
 `/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.
+
+### Returning a struct of the function itself
+
+`return own;` is an error if `own` is a variable, but a function can get around that by calling one that returns its parameter: `return Same(own);`. The caller then reads memory that others use by now, so the values are random. In Bloodstone, the call ends with an error.
 
 ### Fields of an empty struct
 

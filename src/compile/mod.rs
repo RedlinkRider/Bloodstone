@@ -4,16 +4,18 @@ mod expression;
 mod field;
 mod label;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
 };
-use crate::check::tree::{Block, Body, ExpressionId, Loop, Place, Root, Statement, Switch, Target};
+use crate::check::tree::{
+    Block, Body, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch, Target,
+};
 use crate::error::Errors;
 use crate::resolve::{self, Resolved};
 use crate::source::Span;
-use crate::types::Parameter;
+use crate::types::{Parameter, Type};
 use expression::Use;
 use label::{Label, Labels};
 
@@ -83,6 +85,9 @@ struct Compiler<'all> {
     /// neither have those that are not declared yet.
     locals: Vec<Option<Register>>,
     parameters: &'all [Parameter],
+    /// The variables that are structs and passed to a function that gives a struct.
+    /// It can be the same one, so there may be another name for it.
+    renamed: BTreeSet<usize>,
     /// How many registers the variables of the open blocks take.
     fixed: usize,
     /// What to do with each expression.
@@ -133,6 +138,7 @@ impl<'all> Compiler<'all> {
             body,
             locals,
             parameters,
+            renamed: renamed(functions, body),
             fixed,
             uses: vec![Use::Value; body.expressions.len()],
             places: vec![Register(0); body.expressions.len()],
@@ -287,10 +293,10 @@ impl<'all> Compiler<'all> {
                     self.free = self.free.max(end);
                     self.store_part(local, field, from, span)?;
                 }
-                Place::Field { field, .. } => {
+                Place::Field { object, field, .. } => {
                     // The other results are still needed.
                     self.free = self.free.max(end);
-                    let object = self.root(target.root, Use::Value)?;
+                    self.root(target.root, Use::Value)?;
                     self.store(object, field, from, span)?;
                 }
             }
@@ -479,6 +485,28 @@ impl<'all> Compiler<'all> {
     fn bind(&mut self, label: Label) {
         self.labels.bind(label, self.code.instructions.len());
     }
+}
+
+fn renamed(functions: &[resolve::Function<'_>], body: &Body) -> BTreeSet<usize> {
+    let mut renamed = BTreeSet::new();
+    for expression in &body.expressions {
+        let (ExpressionKind::Call(function, arguments)
+        | ExpressionKind::CallVirtual(function, arguments)) = &expression.kind
+        else {
+            continue;
+        };
+        let results = functions.get(function.index());
+        let mut results = results.iter().flat_map(|it| &it.signature.results);
+        if results.any(|it| matches!(it, Type::Struct(_))) {
+            let arguments = arguments.iter();
+            let arguments = arguments.filter_map(|it| body.expressions.get(it.0));
+            renamed.extend(arguments.filter_map(|it| match it.kind {
+                ExpressionKind::PlaceOf(local, _) => Some(local),
+                _ => None,
+            }));
+        }
+    }
+    renamed
 }
 
 fn register(index: usize) -> Compiled<Register> {

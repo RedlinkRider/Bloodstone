@@ -12,7 +12,8 @@ use crate::types::{ClassId, Field, FunctionId, Type};
 pub(crate) struct Body {
     pub(crate) block: Block,
     pub(crate) expressions: Vec<Expression>,
-    /// The variables that are structs, and how many fields each has.
+    /// The variables that are structs, and how many fields each has. The other
+    /// ones of such a type have only the place of a struct.
     pub(crate) structs: Vec<(usize, usize)>,
 }
 
@@ -219,11 +220,12 @@ pub(crate) enum ExpressionKind {
     Cast(ExpressionId, ClassId),
     /// A variable, counted from 0, the parameters first.
     Local(usize),
-    /// A field of an object, which is read at once.
+    /// A field of an object, or of a struct whose place is known. It is read at
+    /// once.
     Field(ExpressionId, Field),
-    /// A field of the struct that is in the variable with that number, or what a
-    /// parameter stands for that is `out` or a struct. Like the field of an object, and unlike a variable, it
-    /// is read at once.
+    /// A field of the struct that is in the variable with that number, or what an
+    /// `out` parameter stands for. Like the field of an object, and unlike a
+    /// variable, it is read at once.
     Part(usize, Field),
     /// The place of a variable or of a field of the struct in it, for a parameter
     /// that is `out` or a struct. The type is that of what lies there.

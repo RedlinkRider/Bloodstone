@@ -45,16 +45,12 @@ class Actor
 		d = a.part == a.part; // ERROR: a struct is not a value, but its fields are // ERROR: a struct is not a value, but its fields are
 		d = actor.blow == null; // ERROR: a struct is not a value, but its fields are
 		d = a == b.part; // ERROR: a struct is not a value, but its fields are
-		a = b; // ERROR: a struct cannot be set as a whole, only its fields
-		a = null; // ERROR: a struct cannot be set as a whole, only its fields
 		Blow f = a; // ERROR: a struct cannot be set as a whole, only its fields
 		d = f == null; // ERROR: a struct is not a value, but its fields are
 		d = a is "Actor"; // ERROR: expected an object, found the struct `Blow`
 		actor = Actor(a); // ERROR: expected an object, found the struct `Blow`
 		e = int(a); // ERROR: expected an `int`, found the struct `Blow`
 		e = d ? a : 1; // ERROR: `?:` cannot give either the struct `Blow` or an `int`
-		(d ? a : b).amount = 1; // ERROR: `?:` cannot give a struct yet
-		Take(d ? a : b); // ERROR: `?:` cannot give a struct yet
 		switch (a) { case 0: break; } // ERROR: expected an `int`, found the struct `Blow`
 		actor.blow = a; // ERROR: a struct cannot be set as a whole, only its fields
 		a.missing = 1; // ERROR: the struct `Blow` has no member `missing`

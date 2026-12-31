@@ -221,6 +221,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let index = self.locals.len();
         let declared = index.checked_sub(self.parameters.len());
         let declared = declared.and_then(|it| *self.body.types.get(it)?);
+        let has_type = declared.is_some();
         let declared = match (declared, value) {
             (Some(declared), _) => Some(declared),
             // QUIRK(let-makes-an-int-of-a-bool): seen in UZDoom 5.0.4.
@@ -241,7 +242,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         };
         self.locals.push(declared);
         let declared = declared?;
-        if let Type::Struct(id) = declared {
+        if has_type && let Type::Struct(id) = declared {
             if local.value.is_some() {
                 let message = "a struct cannot be set as a whole, only its fields";
                 self.errors.report(span, message);
@@ -371,7 +372,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             // Only what variable or field it is matters, as the result replaces
             // what `++a` leaves there.
             let first = self.expressions(*root);
-            let (place, to) = self.target(root.id)?;
+            let (place, to) = self.new_target(root.id)?;
             let id = self.only_owner(place).unwrap_or(first);
             Some((place, Root { id, first }, to))
         });
@@ -670,10 +671,8 @@ impl<'all, 'text> Checker<'all, 'text> {
                     self.errors.report(span, refusal);
                     return Found::Neither;
                 }
-                match self.own_object(span) {
-                    Some(own) if self.is_reference(own) => self.inner_field(own, field, span),
-                    object => self.field(object, field, span),
-                }
+                let object = self.own_object(span);
+                self.field(object, field, span)
             }
             (_, Meaning::Constant(constant)) => self.named_constant(constant, span),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Member) => {
@@ -738,11 +737,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.ask(condition);
                 if self.is_object(then) || self.is_object(otherwise) {
                     let kind = ExpressionKind::Conditional(condition, then, otherwise);
-                    let mut result = self.common(then, otherwise, span);
-                    if matches!(result, Some(Type::Struct(_))) {
-                        self.errors.report(span, "`?:` cannot give a struct yet");
-                        result = None;
-                    }
+                    let result = self.common(then, otherwise, span);
                     return self.add_found(result.map(|it| (kind, it)), span);
                 }
                 let is_double = self.meet(then, otherwise);
@@ -1008,7 +1003,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         self.type_of(id) == Some(Type::Double)
     }
 
-    /// Whether it is an object, or a struct that a parameter stands for.
+    /// Whether it is an object or struct.
     fn is_object(&self, id: ExpressionId) -> bool {
         let found = self.type_of(id);
         found.is_some_and(|it| it.is_object() || matches!(it, Type::Struct(_)))
@@ -1024,7 +1019,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         value: parsed::ExpressionId,
     ) -> Option<(ExpressionKind, Type)> {
         let value = self.value(value);
-        let (place, result) = self.target(target)?;
+        let (place, result) = self.new_target(target)?;
         let value = value?;
         self.only_owner(place);
         // QUIRK(a-fraction-becomes-a-uint-in-two-ways): this is the other one.

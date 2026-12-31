@@ -559,8 +559,11 @@ impl Index {
             .filter_map(|it| self.type_named(*it, &self.names, Some(class), package, errors))
             .collect();
         let results: Vec<_> = results;
-        if results.iter().any(|it| matches!(it, Type::Struct(_))) {
-            errors.report(function.name.span, "a struct cannot be returned yet");
+        if function.modifiers.has(Modifier::Native)
+            && results.iter().any(|it| matches!(it, Type::Struct(_)))
+        {
+            let message = "a `native` function cannot give a struct yet";
+            errors.report(function.name.span, message);
         }
         Signature {
             parameters,

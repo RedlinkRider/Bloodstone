@@ -13,9 +13,11 @@ use crate::types::{Field, Type};
 impl Compiler<'_> {
     /// Finds the object of a field that will be set. A variable is copied if
     /// the same expression changes it, as in `o.x = F(o = other);`.
+    // QUIRK(a-passed-struct-can-become-another-one): there, the new struct is set.
+    // Seen in UZDoom 5.0.4.
     pub(super) fn owner(&mut self, object: ExpressionId, span: Span) -> Compiled<Register> {
         let from = self.place(object);
-        if !self.is_local(from) || !self.changed.contains_key(&from.0) {
+        if self.is_struct(object) || !self.is_local(from) || !self.changed.contains_key(&from.0) {
             return Ok(from);
         }
         let to = self.take()?;
@@ -37,28 +39,30 @@ impl Compiler<'_> {
         from: Register,
         span: Span,
     ) -> Compiled<Register> {
-        self.store(self.place(object), field, from, span)?;
+        self.store(object, field, from, span)?;
         self.over(id, object, from, span)
     }
 
     /// Sets a field, for which it needs a register if it is a `float`.
     pub(super) fn store(
         &mut self,
-        object: Register,
+        object: ExpressionId,
         field: Field,
         from: Register,
         span: Span,
     ) -> Compiled<()> {
         let from = self.stored(field, from, span)?;
-        let field = field.index;
-        self.add(
+        let (place, field) = (self.place(object), field.index);
+        let instruction = if self.is_struct(object) {
+            Instruction::StorePlace { place, field, from }
+        } else {
             Instruction::StoreField {
-                object,
+                object: place,
                 field,
                 from,
-            },
-            span,
-        );
+            }
+        };
+        self.add(instruction, span);
         Ok(())
     }
 
@@ -105,7 +109,10 @@ impl Compiler<'_> {
         }
         let from = self.part_place(local, field);
         // An expression that `id` is a part of starts no later than it.
-        if self.changed.get(&from.0).is_none_or(|last| last.0 <= id.0) {
+        // What a call has renamed can change without a sign of it.
+        if !self.renamed.contains(&local)
+            && self.changed.get(&from.0).is_none_or(|last| last.0 <= id.0)
+        {
             return Ok(from);
         }
         let to = self.take()?;

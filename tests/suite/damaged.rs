@@ -497,6 +497,42 @@ fn a_struct_of_nothing() {
     assert_eq!(result("return Read(none.t.own);"), stopped(7, "Run"));
 }
 
+#[test]
+fn a_function_cannot_return_its_own_struct() {
+    let functions = "static S Same(S s) { return s; }
+        static S Both(bool a, S s, S t) { return a ? s : t; }
+        static S Lost(S other, bool a) { S own; return Both(a, own, other); }
+        static S, int Two() { S own; let it = Same(own); return it, 1; }
+        static S Rename(S it) { S own; it = Same(own); own.a = 5; return it; }
+        static S Deep(int left, S it) { S own; return left > 0 ? Deep(left - 1, own) : it; }
+        static Inner Within() { S own; return Of(own.i); }
+        static Inner Of(Inner i) { return i; }\n";
+    let result = |text: &str| {
+        let run = format!("{functions} static int Run() {{ S s; s.a = 3; {text} }}");
+        run_with("struct S { int a; Inner i; } struct Inner { int x; }", &run)
+    };
+    let stopped = |line, name| {
+        let kind = "a function returns a struct that is one of its own variables";
+        Err(format!("a.zs:{line}: {kind}, in T.{name}"))
+    };
+    assert_eq!(result("return Lost(s, false).a;"), Ok(3));
+    assert_eq!(result("return Lost(null, false) == null;"), Ok(1));
+    assert_eq!(result("return Lost(s, true).a;"), stopped(4, "Lost"));
+    assert_eq!(result("Lost(s, true); return 1;"), stopped(4, "Lost"));
+    assert_eq!(result("Two(); return 1;"), stopped(5, "Two"));
+    assert_eq!(result("return Rename(s).a;"), stopped(6, "Rename"));
+    assert_eq!(result("return Deep(0, s).a;"), Ok(3));
+    // It is the struct of the caller, which is still there one call further out.
+    assert_eq!(result("return Deep(1, s).a;"), stopped(7, "Deep"));
+    assert_eq!(result("return Within().x;"), stopped(8, "Within"));
+    assert_eq!(result("return Same(null).a;"), stopped_by_null(10));
+}
+
+fn stopped_by_null(line: usize) -> Result<i32, String> {
+    let kind = "a script uses an object or argument that is `null`";
+    Err(format!("a.zs:{line}: {kind}, in T.Run"))
+}
+
 /// Only the upper half of the place tells such objects apart.
 #[test]
 fn comparing_the_structs_of_many_objects() {

@@ -292,11 +292,15 @@ impl Compiler<'_> {
             ExpressionKind::PlaceOf(local, field) => {
                 return self.place_of_part(local, field, span);
             }
-            ExpressionKind::PlaceOfField(object, field) => {
-                let object = self.place(object);
+            ExpressionKind::PlaceOfField(holder, field) => {
+                let object = self.place(holder);
                 self.release(object);
-                let (to, field) = (self.take()?, field.index);
-                (to, Instruction::PlaceOfField { to, object, field })
+                let (to, field, place) = (self.take()?, field.index, object);
+                if self.is_struct(holder) {
+                    (to, Instruction::MovePlace { to, place, field })
+                } else {
+                    (to, Instruction::PlaceOfField { to, object, field })
+                }
             }
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
@@ -308,20 +312,22 @@ impl Compiler<'_> {
                 };
             }
             ExpressionKind::Owner(object) => return self.owner(object, span),
-            ExpressionKind::Field(object, field) => {
+            ExpressionKind::Field(holder, field) => {
                 let from = if matches!(self.use_of(id), Use::Old) {
-                    self.owner(object, span)?
+                    self.owner(holder, span)?
                 } else {
-                    let from = self.place(object);
+                    let from = self.place(holder);
                     self.release(from);
                     from
                 };
                 let to = self.take()?;
-                let (object, field) = (from, field.index);
-                let instruction = if expression.result.is_some_and(Type::is_object) {
-                    Instruction::LoadObject { to, object, field }
-                } else {
-                    Instruction::LoadField { to, object, field }
+                let (object, place, field) = (from, from, field.index);
+                let has_object = expression.result.is_some_and(Type::is_object);
+                let instruction = match (self.is_struct(holder), has_object) {
+                    (false, false) => Instruction::LoadField { to, object, field },
+                    (false, true) => Instruction::LoadObject { to, object, field },
+                    (true, false) => Instruction::LoadPlace { to, place, field },
+                    (true, true) => Instruction::LoadPlaceObject { to, place, field },
                 };
                 (to, instruction)
             }
@@ -364,7 +370,7 @@ impl Compiler<'_> {
                 let is_old_needed = !step.is_before && !matches!(self.use_of(id), Use::Nothing);
                 let to = if is_old_needed { self.take()? } else { old };
                 self.add_step(to, old, step, expression.result, span)?;
-                self.store(self.place(object), field, to, span)?;
+                self.store(object, field, to, span)?;
                 return self.over(id, object, old, span);
             }
             ExpressionKind::Assign(Place::Local(index), value) => {
