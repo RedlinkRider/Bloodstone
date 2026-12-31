@@ -262,7 +262,7 @@ fn a_failed_ondestroy_is_reported_and_the_rest_goes_on() {
     let error = running.try_collect().unwrap_err();
     assert_eq!(
         error.to_string(),
-        "node.zs:19: a script uses an object that is `null`, in Faulty.OnDestroy"
+        "node.zs:19: a script uses an object or argument that is `null`, in Faulty.OnDestroy"
     );
     assert_eq!(error.trace().len(), 1);
     assert_eq!(running.game.died, [1, 2]);

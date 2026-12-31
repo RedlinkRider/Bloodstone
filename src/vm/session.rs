@@ -405,7 +405,7 @@ impl Display for CallError {
             CallErrorKind::TooManyNestedCalls => "too many nested calls",
             CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
-            CallErrorKind::NullObject => "a script uses an object that is `null`",
+            CallErrorKind::NullObject => "a script uses an object or argument that is `null`",
             CallErrorKind::OtherClass => "the host passes an object of a wrong class",
             CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::DivisionByZero => "a number is divided by 0",

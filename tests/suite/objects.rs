@@ -358,7 +358,7 @@ fn the_host_calls_methods_of_null() {
     let error = game.call::<_, i32>("Shape.Plain", (none,)).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "test.zs:6: a script uses an object that is `null`, in Shape.Plain"
+        "test.zs:6: a script uses an object or argument that is `null`, in Shape.Plain"
     );
 }
 
@@ -440,7 +440,7 @@ fn a_native_method_of_null_is_an_error() {
     let error = game.call::<_, i32>("Actor.Attack", (None::<Object>,));
     assert_eq!(
         error.unwrap_err().to_string(),
-        "test.zs:7: a script uses an object that is `null`, in Actor.Attack"
+        "test.zs:7: a script uses an object or argument that is `null`, in Actor.Attack"
     );
     assert!(game.seen.is_empty());
 
