@@ -402,6 +402,11 @@ pub(crate) enum Instruction {
         field: u16,
         from: Register,
     },
+    /// Ends the call with an error if the place is a register of this function. It
+    /// stands before the place is returned.
+    CheckPlace {
+        place: Register,
+    },
     /// Sets `to` to 1 if both are the same place, otherwise to 0.
     EqualPlace {
         to: Register,

@@ -123,6 +123,7 @@ impl Bytecode {
                 | Instruction::LoadPlace { to, place, .. }
                 | Instruction::LoadPlaceObject { to, place, .. } => exists(to) && exists(place),
                 Instruction::StorePlace { place, from, .. } => exists(place) && exists(from),
+                Instruction::CheckPlace { place } => exists(place),
                 Instruction::Jump { target } => leads(target),
                 Instruction::Switch { value, index } => {
                     let cases = code.switches.get(index as usize);

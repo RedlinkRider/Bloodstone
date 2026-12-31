@@ -281,6 +281,9 @@ pub enum CallErrorKind {
     TooMuchMemory,
     /// The script used a variable of `null` instead of an object.
     NullObject,
+    /// A script function returned a struct that is one of its own variables, which
+    /// end with it.
+    OwnStruct,
     /// The host passed an object of another class than the script expects.
     OtherClass,
     /// The host passed an object of another session.
@@ -331,6 +334,7 @@ impl CallError {
             Stop::HostDepth => Self::of(CallErrorKind::TooManyNestedHostCalls),
             Stop::Memory => Self::of(CallErrorKind::TooMuchMemory),
             Stop::NullObject => Self::of(CallErrorKind::NullObject),
+            Stop::OwnStruct => Self::of(CallErrorKind::OwnStruct),
             Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
             Stop::Host(error) => *error,
             Stop::Broken => Self::of(CallErrorKind::Internal),
@@ -406,6 +410,9 @@ impl Display for CallError {
             CallErrorKind::TooManyNestedHostCalls => "too many nested calls of `native` functions",
             CallErrorKind::TooMuchMemory => "the call needs too much memory",
             CallErrorKind::NullObject => "a script uses an object or argument that is `null`",
+            CallErrorKind::OwnStruct => {
+                "a function returns a struct that is one of its own variables"
+            }
             CallErrorKind::OtherClass => "the host passes an object of a wrong class",
             CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::DivisionByZero => "a number is divided by 0",

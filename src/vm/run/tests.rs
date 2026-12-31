@@ -865,3 +865,14 @@ fn places_that_differ_in_their_upper_half_are_not_the_same() {
         1
     );
 }
+
+#[test]
+fn a_function_cannot_give_the_place_of_its_own_register() {
+    let place = Register(1);
+    let check = [Instruction::CheckPlace { place }];
+    let result = |kind| call(&mut machine(), &at_place(kind, &check), &[4]);
+    assert_eq!(result(0), Err(Stop::OwnStruct));
+    // An object is still there afterwards, and nowhere is fine too until it is used.
+    assert_eq!(result(1), Ok(4));
+    assert_eq!(result(2), Err(Stop::NullObject));
+}

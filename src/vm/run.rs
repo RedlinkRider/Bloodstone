@@ -27,6 +27,8 @@ pub(super) enum Stop {
     DivisionByZero,
     /// A field of `null` was used.
     NullObject,
+    /// A function returned a struct in one of its own variables.
+    OwnStruct,
     /// A function of the host gave this error.
     Host(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
@@ -268,6 +270,11 @@ impl Machine {
                     let value = get(window, from);
                     *self.registers.get_mut(index).ok_or(Stop::Broken)? = value;
                 }
+                Step::CheckPlace(index) => {
+                    if index >= frame.base {
+                        return Err(Stop::OwnStruct);
+                    }
+                }
                 Step::Call(function, first) => {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
@@ -389,6 +396,8 @@ enum Step {
     LoadPlace(usize, Register, bool),
     /// Sets a register, counted among all.
     StorePlace(usize, Register),
+    /// Asks whether a register, counted among all, belongs to a caller.
+    CheckPlace(usize),
     Call(FunctionId, Register),
     CallVirtual(u16, Register),
     CallNative(FunctionId, Register),
@@ -633,6 +642,7 @@ fn run_function(
             | Instruction::EqualPlace { .. }
             | Instruction::LoadPlace { .. }
             | Instruction::LoadPlaceObject { .. }
+            | Instruction::CheckPlace { .. }
             | Instruction::StorePlace { .. } => {
                 if let Some(step) = use_place(*instruction, registers, shared)? {
                     return Ok(step);
@@ -753,6 +763,11 @@ fn use_place(
         Instruction::MovePlace { to, place, field } => {
             let place = behind(registers, place, field)?;
             set(registers, to, place.to_bits());
+        }
+        Instruction::CheckPlace { place } => {
+            if let Place::Register(index) = Place::from_bits(get(registers, place)) {
+                return Ok(Some(Step::CheckPlace(index)));
+            }
         }
         Instruction::EqualPlace { to, left, right } => {
             let is_so = get(registers, left) == get(registers, right);

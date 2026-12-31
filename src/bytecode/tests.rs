@@ -778,6 +778,7 @@ fn with_places(to: Register, other: Register) -> Vec<Instruction> {
             left: place,
             right: place,
         },
+        Instruction::CheckPlace { place },
     ]
 }
 
@@ -800,7 +801,8 @@ fn the_listing_shows_places() {
    4  a.zs:1  obj.at    r1 = @r2[300]
    5  a.zs:1  store.at  @r1[300] = r2
    6  a.zs:1  equal.at  r1 = r2 == r2
-   7  a.zs:1  return    r0
+   7  a.zs:1  check.at  r2
+   8  a.zs:1  return    r0
 ";
     assert_eq!(text, expected);
 }
@@ -808,7 +810,7 @@ fn the_listing_shows_places() {
 #[test]
 fn faulty_places_are_refused() {
     let end = Instruction::ReturnValue { from: R0 };
-    for instruction in [with_places(R0, R2), with_places(R2, R0)].concat() {
+    for instruction in [with_places(R0, R2), with_places(R2, R2)].concat() {
         let result = program(2, &[instruction, end]).verify();
         assert!(result.is_err(), "{instruction:?}");
     }

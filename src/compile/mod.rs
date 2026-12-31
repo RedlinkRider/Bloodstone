@@ -222,14 +222,14 @@ impl<'all> Compiler<'all> {
         let instruction = match *values {
             [] => Instruction::Return,
             [value] => {
-                let from = self.root(value, Use::Value)?;
+                let from = self.result(value, span)?;
                 Instruction::ReturnValue { from }
             }
             _ => {
                 let first = register(self.free)?;
                 for value in values {
                     // Also a variable, as a later value can change it.
-                    let from = self.root(*value, Use::Value)?;
+                    let from = self.result(*value, span)?;
                     self.on_top(from, span)?;
                 }
                 let count = u8::try_from(values.len()).map_err(|_| TooManyRegisters)?;
@@ -238,6 +238,16 @@ impl<'all> Compiler<'all> {
         };
         self.add(instruction, span);
         Ok(())
+    }
+
+    /// Compiles a value that the function gives. A struct must not be one of its own
+    /// variables, whose registers others use from then on.
+    fn result(&mut self, value: Root, span: Span) -> Compiled<Register> {
+        let place = self.root(value, Use::Value)?;
+        if self.is_struct(value.id) && !self.body.structs.is_empty() {
+            self.add(Instruction::CheckPlace { place }, span);
+        }
+        Ok(place)
     }
 
     /// Compiles a call whose results go to variables, from the first one on.

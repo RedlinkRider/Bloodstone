@@ -653,7 +653,7 @@ impl Compiler<'_> {
         expression.and_then(|it| it.converted.or(it.result)) == Some(Type::Double)
     }
 
-    fn is_struct(&self, id: ExpressionId) -> bool {
+    pub(super) fn is_struct(&self, id: ExpressionId) -> bool {
         matches!(self.type_of(id), Some(Type::Struct(_)))
     }
 
