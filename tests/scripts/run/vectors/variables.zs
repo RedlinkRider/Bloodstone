@@ -24,5 +24,7 @@ class Checks
 		Test.Equal(d.x * 1000 + d.y * 100 + d.z * 10 + d.w, 8912);
 		// Nor can it leave out a `Quat` before an argument with a name.
 		Quat q = Usual(r: Quat(1, 2, 3, 4)); Test.Equal(q.x * 1000 + q.y * 100 + q.z * 10 + q.w, 9842);
+		// Only a variable can stand before a function of `Quat` there. It does not matter.
+		q = Usual(Quat(Moved(a), 0, 0, 0)).FromAngles(180, 0, 0); Test.Equal(q.z, 1); Test.Equal(a.x, 4);
 	}
 }

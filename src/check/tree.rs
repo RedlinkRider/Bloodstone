@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use crate::maths::{Extreme, Maths};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
+use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Type};
 
@@ -48,6 +49,7 @@ impl Body {
                 | ExpressionKind::Change(_, _, first) => *first,
                 ExpressionKind::Call(_, arguments)
                 | ExpressionKind::CallVirtual(_, arguments)
+                | ExpressionKind::QuatFunction(_, arguments)
                 | ExpressionKind::Extreme(_, arguments)
                 | ExpressionKind::Vector(arguments) => match arguments.first() {
                     Some(first) => *first,
@@ -245,6 +247,8 @@ pub(crate) enum ExpressionKind {
     Owner(ExpressionId),
     /// A vector or `Quat` made of numbers and smaller vectors.
     Vector(Vec<ExpressionId>),
+    /// Has as many arguments as the function has parameters.
+    QuatFunction(QuatFunction, Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has
     /// an argument, a `double`.
     VectorMethod(VectorMethod, ExpressionId, Option<ExpressionId>),

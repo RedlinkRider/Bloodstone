@@ -10,6 +10,7 @@ use crate::names::{NameId, Names};
 use crate::parse::tree::{
     self, Argument, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
 };
+use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::types::{ClassId, Type};
 
@@ -283,6 +284,9 @@ impl<'all, 'text> Scope<'all, 'text> {
                 if let Some(class) = self.class_named(object) {
                     self.set_role(object, Role::Settled);
                     self.set_meaning(object, Meaning::Class(class));
+                } else if self.is_quat(object) {
+                    self.set_role(object, Role::Settled);
+                    self.set_meaning(object, Meaning::Cast(Type::Quat));
                 }
             }
             _ => {}
@@ -504,6 +508,11 @@ impl<'all, 'text> Scope<'all, 'text> {
                     _ => format!("this {what} has no constant {name}"),
                 }
             }
+            (Some(&Meaning::Cast(_)), _) => match (QuatFunction::find(name.text), role) {
+                (Some(function), Role::Called) => return Meaning::QuatFunction(function),
+                (Some(_), _) => format!("{} is a function, not a value", quoted(name.text)),
+                (None, _) => format!("`Quat` has no function {}", quoted(name.text)),
+            },
             // The object has its own error, as a name that is no value.
             (Some(Meaning::Unknown), _) => return Meaning::Unknown,
             // The objects in a constant are never known.
@@ -555,6 +564,18 @@ impl<'all, 'text> Scope<'all, 'text> {
         let member = member.filter(|it| !matches!(it, Member::Struct(_)));
         let is_hidden = self.locals.contains_key(&name) || member.is_some();
         self.visible_class(name).filter(|_| !is_hidden)
+    }
+
+    /// Whether an expression names the type `Quat`, which a variable or a member of
+    /// the class hides too.
+    fn is_quat(&mut self, id: ExpressionId) -> bool {
+        let kind = self.tree.expressions.get(id.0).map(|it| &it.kind);
+        let Some(&ExpressionKind::Name(text)) = kind else {
+            return false;
+        };
+        let name = self.names.add(text);
+        let member = self.class.and_then(|it| self.index.member(it, name));
+        text.eq_ignore_ascii_case("quat") && !self.locals.contains_key(&name) && member.is_none()
     }
 
     /// The struct or class with that name.

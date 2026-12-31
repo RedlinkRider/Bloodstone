@@ -11,6 +11,7 @@ use super::{Called, Checker, Found, wrong_count};
 use crate::error::quoted;
 use crate::maths::BuiltIn;
 use crate::parse::tree::{self as parsed, Argument};
+use crate::quaternion::QuatFunction;
 use crate::resolve::{Function, Meaning};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
@@ -98,13 +99,20 @@ impl<'all> Checker<'all, '_> {
             return None;
         };
         let row = |it: &Argument<'_>| Waiting::Row(it.value.first.0..it.value.id.0 + 1);
-        let Found::Function(Called { function, .. }) = called else {
-            let is_reversed = self.starts_with_the_last(*name);
-            return is_reversed.then(|| arguments.iter().map(row).collect());
+        // A mistake is reported when the call itself is checked.
+        let function = match called {
+            Found::Function(Called { function, .. }) => function,
+            Found::QuatFunction(function) => {
+                let assigned = assign_quat(function, arguments, call.span).ok()?;
+                return Some(assigned.into_iter().flatten().map(row).rev().collect());
+            }
+            _ => {
+                let is_reversed = self.starts_with_the_last(*name);
+                return is_reversed.then(|| arguments.iter().map(row).collect());
+            }
         };
         let assigned = self.program.functions.get(function.index())?;
-        // A mistake is reported when the call itself is checked.
-        let mut assigned = assign(assigned, arguments, call.span).ok()?;
+        let mut assigned = assign_to(assigned, arguments, call.span).ok()?;
         assigned.truncate(given(&assigned));
         let parts = assigned.into_iter().enumerate();
         let parts = parts.map(|(index, argument)| match argument {
@@ -123,17 +131,8 @@ impl<'all> Checker<'all, '_> {
         arguments: &[Argument<'_>],
         span: Span,
     ) -> Option<Vec<ExpressionId>> {
-        let assigned = match assign(function, arguments, span) {
-            Ok(assigned) => assigned,
-            Err((span, message)) => {
-                self.errors.report(span, message);
-                // Their own mistakes are reported too.
-                for argument in arguments {
-                    self.value(argument.value.id);
-                }
-                return None;
-            }
-        };
+        let assigned = assign_to(function, arguments, span);
+        let assigned = self.without_mistake(assigned, arguments)?;
         let (before, after) = assigned.split_at(given(&assigned));
         let left_out = before.iter().filter(|it| it.is_none()).count();
         let start = self.left_out.len().saturating_sub(left_out);
@@ -162,6 +161,46 @@ impl<'all> Checker<'all, '_> {
             values.push(self.default(id, index, span)?);
         }
         Some(values)
+    }
+
+    /// A call such as `Quat.SLerp(from, to, 0.5)`.
+    pub(super) fn quat_function(
+        &mut self,
+        function: QuatFunction,
+        arguments: &[Argument<'_>],
+        span: Span,
+    ) -> Found {
+        let assigned = assign_quat(function, arguments, span);
+        let Some(assigned) = self.without_mistake(assigned, arguments) else {
+            return Found::Neither;
+        };
+        let values = assigned.into_iter().flatten();
+        let values: Vec<_> = values.map(|it| self.value(it.value.id)).collect();
+        let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
+            return Found::Neither;
+        };
+        for (value, (_, needed)) in values.iter().zip(function.parameters()) {
+            self.convert(*value, *needed);
+        }
+        let kind = ExpressionKind::QuatFunction(function, values);
+        self.add(kind, Some(Type::Quat), span)
+    }
+
+    /// Reports a mistake in the arguments of a call.
+    fn without_mistake<T>(
+        &mut self,
+        assigned: Result<T, (Span, String)>,
+        arguments: &[Argument<'_>],
+    ) -> Option<T> {
+        assigned
+            .map_err(|(span, message)| {
+                self.errors.report(span, message);
+                // Their own mistakes are reported too.
+                for argument in arguments {
+                    self.value(argument.value.id);
+                }
+            })
+            .ok()
     }
 
     /// Counts the numbers of default values, and tells whether a call may add them.
@@ -217,16 +256,40 @@ fn given(assigned: &[Option<&Argument<'_>>]) -> usize {
     last.map_or(0, |last| last + 1)
 }
 
-/// Finds the argument for each parameter. One is missing if the parameter has a
-/// default value.
-fn assign<'call, 'text>(
+/// The argument for each parameter, or a mistake. One is missing if the parameter
+/// has a default value.
+type Assigned<'call, 'text> = Result<Vec<Option<&'call Argument<'text>>>, (Span, String)>;
+
+fn assign_to<'call, 'text>(
     function: &Function<'_>,
     arguments: &'call [Argument<'text>],
     span: Span,
-) -> Result<Vec<Option<&'call Argument<'text>>>, (Span, String)> {
-    let parameters = &function.parameters;
+) -> Assigned<'call, 'text> {
     let name = function.name.text;
-    let (least, count) = (function.required(), arguments.len());
+    let (parameters, least) = (&function.parameters, function.required());
+    assign(name, (parameters, |it| it.text), least, arguments, span)
+}
+
+fn assign_quat<'call, 'text>(
+    function: QuatFunction,
+    arguments: &'call [Argument<'text>],
+    span: Span,
+) -> Assigned<'call, 'text> {
+    let (name, parameters) = (function.name(), function.parameters());
+    let least = parameters.len();
+    assign(name, (parameters, |it| it.0), least, arguments, span)
+}
+
+/// Finds the argument for each parameter, of which the first ones need one. The
+/// function tells the name of a parameter.
+fn assign<'call, 'text, 'name, T>(
+    name: &str,
+    (parameters, name_of): (&'name [T], fn(&'name T) -> &'name str),
+    least: usize,
+    arguments: &'call [Argument<'text>],
+    span: Span,
+) -> Assigned<'call, 'text> {
+    let count = arguments.len();
     let has_names = arguments.iter().any(|it| it.name.is_some());
     // With names, what is missing can be told more exactly.
     let fewest = if has_names { 0 } else { least };
@@ -236,20 +299,20 @@ fn assign<'call, 'text>(
     let mut assigned: Vec<_> = repeat_n(None, parameters.len()).collect();
     let mut next = 0;
     for argument in arguments {
-        if let Some(name) = argument.name {
-            let is_meant = |it: &parsed::Name<'_>| it.text.eq_ignore_ascii_case(name.text);
+        if let Some(named) = argument.name {
+            let is_meant = |it: &'name T| name_of(it).eq_ignore_ascii_case(named.text);
             // Two parameters may have the same name.
             if !parameters.get(next).is_some_and(is_meant) {
                 next = parameters.iter().position(is_meant).ok_or_else(|| {
-                    let (function, name) = (quoted(function.name.text), quoted(name.text));
-                    let message = format!("{function} has no parameter {name}");
-                    (argument.name.map_or(span, |it| it.span), message)
+                    let (function, parameter) = (quoted(name), quoted(named.text));
+                    let message = format!("{function} has no parameter {parameter}");
+                    (named.span, message)
                 })?;
             }
         }
         // QUIRK(the-last-value-for-a-parameter-counts): seen in UZDoom 5.0.4.
         let Some(place) = assigned.get_mut(next) else {
-            let last = parameters.last().map_or("", |it| it.text);
+            let last = parameters.last().map_or("", name_of);
             let (function, last) = (quoted(name), quoted(last));
             let message = format!("{function} has no parameter after {last} for the next argument");
             return Err((span, message));
@@ -260,7 +323,7 @@ fn assign<'call, 'text>(
     let missing = assigned.iter().take(least).position(Option::is_none);
     match missing.and_then(|index| parameters.get(index)) {
         Some(parameter) => {
-            let (function, parameter) = (quoted(name), quoted(parameter.text));
+            let (function, parameter) = (quoted(name), quoted(name_of(parameter)));
             let message = format!("{function} needs a value for {parameter}");
             Err((span, message))
         }

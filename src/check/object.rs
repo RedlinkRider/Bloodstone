@@ -5,6 +5,7 @@ use super::vector::method_of;
 use super::{Called, Checker, Found, NO_NUMBER};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
+use crate::quaternion::QuatFunction;
 use crate::resolve::{Function, Meaning, Member};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Type};
@@ -249,6 +250,13 @@ impl Checker<'_, '_> {
         };
         if let Some(method) = method_of(found, name.text) {
             return Found::VectorMethod(method, object);
+        }
+        if let (Type::Quat, Some(function)) = (found, QuatFunction::find(name.text)) {
+            // QUIRK(an-object-before-a-constant-is-ignored): also a `Quat`. Seen in
+            // UZDoom 5.0.4.
+            let first = self.checked.start(object);
+            self.checked.expressions.truncate(first.0);
+            return Found::QuatFunction(function);
         }
         let member = match found {
             Type::Object(class) | Type::Struct(class) => {

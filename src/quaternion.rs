@@ -67,6 +67,11 @@ impl QuatFunction {
     /// The most numbers that the arguments of one have.
     pub(crate) const MAX_WIDTH: usize = 9;
 
+    pub(crate) fn find(name: &str) -> Option<Self> {
+        let found = ALL.iter().find(|it| it.0.eq_ignore_ascii_case(name));
+        found.map(|it| it.1)
+    }
+
     pub(crate) fn name(self) -> &'static str {
         let found = ALL.iter().find(|it| it.1 == self);
         found.map_or("", |it| it.0)

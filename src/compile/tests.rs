@@ -568,6 +568,36 @@ fn quaternions_multiply_in_place() {
     assert_eq!(words, expected);
 }
 
+#[test]
+fn functions_of_quaternions_find_their_arguments_in_a_row() {
+    let text = listing(
+        "class T { static void F(Quat a, Vector3 b, double x) {
+            a = Quat.SLerp(a, a * a, x); a = Quat.AxisAngle(b, x + x); a *= Quat.FromAngles(x, 1, x); } }",
+    );
+    let text = text.unwrap();
+    let words = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().skip(2));
+    let words: Vec<_> = words.map(|it| it.collect::<Vec<_>>().join(" ")).collect();
+    let expected = [
+        "quat r12 = r0 * r0",
+        "move r16 = r7",
+        "move.4 r8 = r0",
+        "quat r0 = SLerp r8",
+        "add.dbl r11 = r7 + r7",
+        "move.3 r8 = r4",
+        "quat r0 = AxisAngle r8",
+        "load.dbl r9 = 1.0",
+        "move r10 = r7",
+        "move r8 = r7",
+        "quat r8 = FromAngles r8",
+        "quat r0 = r0 * r8",
+        "return",
+    ];
+    assert_eq!(words, expected);
+}
+
 /// The result often takes the registers of the vector, so the order matters.
 #[test]
 fn methods_of_vectors_read_before_they_set() {

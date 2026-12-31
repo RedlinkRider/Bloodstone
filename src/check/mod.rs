@@ -13,6 +13,7 @@ use std::ops::RangeInclusive;
 
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
+use crate::quaternion::QuatFunction;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
@@ -55,6 +56,8 @@ enum Found {
     Function(Called),
     /// A method of vectors that a call names, and what stands before it.
     VectorMethod(VectorMethod, ExpressionId),
+    /// A function of the type `Quat` that a call names.
+    QuatFunction(QuatFunction),
     /// A name that is only part of a call, or something reported already.
     Neither,
 }
@@ -470,7 +473,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
         match self.found(root.id) {
             Found::Value(id) | Found::Nothing(id) => Some(Root { id, first }),
-            Found::Function(..) | Found::VectorMethod(..) | Found::Neither => None,
+            Found::Function(..)
+            | Found::VectorMethod(..)
+            | Found::QuatFunction(_)
+            | Found::Neither => None,
         }
     }
 
@@ -670,6 +676,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 _ => Found::Neither,
             },
             (kind, Meaning::Function(id)) => self.function(id, kind, span),
+            (_, Meaning::QuatFunction(function)) => Found::QuatFunction(function),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Method) => {
                 self.method(object, name)
             }
@@ -704,6 +711,9 @@ impl<'all, 'text> Checker<'all, 'text> {
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
                     (_, Found::Function(called)) => self.call(called, arguments, span),
+                    (_, Found::QuatFunction(function)) => {
+                        self.quat_function(function, arguments, span)
+                    }
                     (_, Found::VectorMethod(method, vector)) => {
                         self.vector_method(method, vector, arguments, span)
                     }
@@ -1195,7 +1205,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(self.span(id), message);
                 None
             }
-            Found::Function(..) | Found::VectorMethod(..) | Found::Neither => None,
+            Found::Function(..)
+            | Found::VectorMethod(..)
+            | Found::QuatFunction(_)
+            | Found::Neither => None,
         }
     }
 

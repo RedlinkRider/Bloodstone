@@ -96,7 +96,8 @@ impl Compiler<'_> {
         }
         match *kind {
             ExpressionKind::Call(_, ref arguments)
-            | ExpressionKind::CallVirtual(_, ref arguments) => {
+            | ExpressionKind::CallVirtual(_, ref arguments)
+            | ExpressionKind::QuatFunction(_, ref arguments) => {
                 for argument in arguments {
                     self.set_use(*argument, Use::Argument);
                 }
@@ -302,6 +303,15 @@ impl Compiler<'_> {
             }
             ExpressionKind::Local(index, offset) => return Ok(self.part_of(index, offset)),
             ExpressionKind::Vector(ref parts) => return self.vector(id, parts),
+            ExpressionKind::QuatFunction(function, ref arguments) => {
+                let from = arguments.first().map_or(Register(0), |it| self.place(*it));
+                self.release(from);
+                // The arguments come to stand here.
+                let to = self.take_row(self.width(id))?;
+                self.copy_waiting(to);
+                let from = to;
+                (to, Instruction::Quat { to, from, function })
+            }
             ExpressionKind::VectorMethod(method, vector, argument) => {
                 return self.vector_method(method, vector, argument, span);
             }
