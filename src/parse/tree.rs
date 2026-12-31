@@ -128,6 +128,8 @@ pub(crate) enum TypeName<'text> {
     Uint,
     Double,
     Float,
+    Vector2,
+    Vector3,
     /// What a script declares
     Named(Name<'text>),
 }
@@ -139,6 +141,8 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
     ("uint", TypeName::Uint),
     ("double", TypeName::Double),
     ("float", TypeName::Float),
+    ("vector2", TypeName::Vector2),
+    ("vector3", TypeName::Vector3),
 ];
 
 /// The other types that ZScript has by itself.
@@ -162,8 +166,6 @@ const UNSUPPORTED_TYPES: &[&str] = &[
     "uint16",
     "uint8",
     "ushort",
-    "vector2",
-    "vector3",
     "vector4",
 ];
 

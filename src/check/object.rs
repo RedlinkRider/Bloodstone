@@ -20,6 +20,7 @@ impl Checker<'_, '_> {
             }
             (Type::Struct(found), Type::Struct(needed)) => found == needed,
             (Type::Struct(_), _) | (_, Type::Struct(_)) => false,
+            _ if found.is_vector() || needed.is_vector() => found == needed,
             _ => !found.is_object() && !needed.is_object(),
         }
     }
@@ -138,7 +139,7 @@ impl Checker<'_, '_> {
     /// The object that the function belongs to.
     pub(super) fn own_object(&mut self, span: Span) -> Option<ExpressionId> {
         let result = self.locals.first().copied().flatten();
-        match self.add(ExpressionKind::Local(0), result, span) {
+        match self.add(ExpressionKind::Local(0, 0), result, span) {
             Found::Value(object) => Some(object),
             _ => None,
         }
@@ -175,7 +176,9 @@ impl Checker<'_, '_> {
                     ..inner
                 };
             }
-            ExpressionKind::Local(local) => expression.kind = ExpressionKind::Part(*local, inner),
+            ExpressionKind::Local(local, _) => {
+                expression.kind = ExpressionKind::Part(*local, inner);
+            }
             _ => {}
         }
         expression.result = Some(result);
@@ -291,11 +294,12 @@ impl Checker<'_, '_> {
         let Some(found) = self.type_of(object) else {
             return Found::Neither;
         };
+        if found.is_vector() {
+            return self.vector_part(object, found, name, span);
+        }
         let text = quoted(name.text);
         let (Type::Object(class) | Type::Struct(class)) = found else {
-            let message = format!("{} has no member {text}", self.described(found));
-            self.errors.report(name.span, message);
-            return Found::Neither;
+            return self.no_member(found, name);
         };
         let message = match self.program.index.member_named(class, name.text) {
             Some(Member::Field(field)) => {
@@ -320,6 +324,13 @@ impl Checker<'_, '_> {
             }
         };
         self.errors.report(name.span, message);
+        Found::Neither
+    }
+
+    pub(super) fn no_member(&mut self, found: Type, name: Name<'_>) -> Found {
+        let (found, text) = (self.described(found), quoted(name.text));
+        self.errors
+            .report(name.span, format!("{found} has no member {text}"));
         Found::Neither
     }
 
@@ -369,7 +380,7 @@ impl Checker<'_, '_> {
         expression.is_some_and(|it| {
             matches!(it.result, Some(Type::Struct(_)))
                 && match it.kind {
-                    ExpressionKind::Local(local) => self.refers(local),
+                    ExpressionKind::Local(local, _) => self.refers(local),
                     ExpressionKind::Field(..) | ExpressionKind::Part(..) => false,
                     _ => true,
                 }
@@ -432,7 +443,7 @@ impl Checker<'_, '_> {
             self.refer(argument);
             return Some(argument);
         }
-        if self.is_method && matches!(expression.kind, ExpressionKind::Local(0)) {
+        if self.is_method && matches!(expression.kind, ExpressionKind::Local(0, _)) {
             let message = "`self` is always the object that the function belongs to";
             self.errors.report(span, message);
             return None;
@@ -480,13 +491,17 @@ impl Checker<'_, '_> {
             }
             // It is missing if its declaration has an error.
             let result = self.locals.get(local).copied().flatten();
-            return result.map(|result| (Place::Local(local), result));
+            return result.map(|result| (Place::Local(local, 0), result));
         }
         if (is_out || matches!(meaning, Some(Meaning::Member | Meaning::Field(_))))
             && let Found::Value(named) = self.found(id)
             && let Some(expression) = self.checked.expressions.get(named.0)
         {
             let place = match expression.kind {
+                ExpressionKind::Local(local, offset)
+                | ExpressionKind::Step(Place::Local(local, offset), _) => {
+                    Some(Place::Local(local, offset))
+                }
                 ExpressionKind::Field(object, field)
                 | ExpressionKind::Step(Place::Field { object, field, .. }, _) => {
                     Some(Place::Field {
@@ -519,12 +534,12 @@ impl Checker<'_, '_> {
     /// its object is found. Gives the expression that does this.
     pub(super) fn only_owner(&mut self, place: Place) -> Option<ExpressionId> {
         let named = match place {
-            Place::Local(_) => return None,
+            Place::Local(..) => return None,
             Place::Field { named, .. } => named,
             Place::Part { local, named, .. } => {
                 let expression = self.checked.expressions.get_mut(named.0)?;
                 if matches!(expression.kind, ExpressionKind::Part(..)) {
-                    expression.kind = ExpressionKind::Local(local);
+                    expression.kind = ExpressionKind::Local(local, 0);
                 }
                 return None;
             }
@@ -549,7 +564,13 @@ impl Checker<'_, '_> {
 /// `float`. Nothing else has a place.
 fn place_of(kind: &ExpressionKind, result: Option<Type>) -> Option<(ExpressionKind, bool)> {
     Some(match *kind {
-        ExpressionKind::Local(it) => (ExpressionKind::PlaceOf(it, Field::whole(result?)), false),
+        ExpressionKind::Local(it, offset) => {
+            let field = Field {
+                index: offset.into(),
+                ..Field::whole(result?)
+            };
+            (ExpressionKind::PlaceOf(it, field), false)
+        }
         ExpressionKind::Part(it, field) => (ExpressionKind::PlaceOf(it, field), field.is_float),
         ExpressionKind::Field(object, field) => {
             (ExpressionKind::PlaceOfField(object, field), field.is_float)

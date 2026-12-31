@@ -4,6 +4,7 @@ mod expression;
 mod field;
 mod label;
 mod maths;
+mod vector;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -287,7 +288,7 @@ impl<'all> Compiler<'all> {
             next += width;
             // New variables come to stand where the results are already, unless
             // a `switch` has given them another place.
-            if let Place::Local(local) = target.place
+            if let Place::Local(local, _) = target.place
                 && is_new
                 && self.place_of(local).is_none()
             {
@@ -299,8 +300,8 @@ impl<'all> Compiler<'all> {
             }
             let from = self.convert(from, target.from, target.to, span)?;
             match target.place {
-                Place::Local(local) => {
-                    let to = self.variable(local);
+                Place::Local(local, offset) => {
+                    let to = self.part_of(local, offset);
                     if !self.redirect(from, to, width) {
                         self.move_row(to, from, width, span);
                     }
@@ -380,7 +381,7 @@ impl<'all> Compiler<'all> {
                     ..
                 } => {
                     let locals = targets.iter().filter_map(|it| match it.place {
-                        Place::Local(local) => Some((local, it.to.width())),
+                        Place::Local(local, _) => Some((local, it.to.width())),
                         Place::Field { .. } | Place::Part { .. } => None,
                     });
                     (span, locals.collect())
@@ -474,6 +475,11 @@ impl<'all> Compiler<'all> {
         self.place_of(index).unwrap_or(Register(0))
     }
 
+    /// A part of the vector in a variable, or the variable itself.
+    fn part_of(&self, local: usize, offset: u8) -> Register {
+        Register(self.variable(local).0.saturating_add(offset))
+    }
+
     fn place_of(&self, local: usize) -> Option<Register> {
         self.locals.get(local).copied().flatten()
     }
@@ -512,6 +518,13 @@ impl<'all> Compiler<'all> {
             None => Instruction::Move { to, from },
         };
         self.add(instruction, span);
+    }
+
+    /// Copies the variables that wait for a place in line from `first` on.
+    fn copy_waiting(&mut self, first: Register) {
+        while let Some((to, from, width, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
+            self.move_row(to, from, width, span);
+        }
     }
 
     fn add(&mut self, instruction: Instruction, span: Span) {

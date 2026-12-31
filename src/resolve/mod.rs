@@ -599,6 +599,8 @@ impl TypeName<'_> {
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
             Self::Uint => Some(Type::Uint),
+            Self::Vector2 => Some(Type::Vector2),
+            Self::Vector3 => Some(Type::Vector3),
             // QUIRK(float-is-double): seen in UZDoom 5.0.4.
             Self::Double | Self::Float => Some(Type::Double),
         }

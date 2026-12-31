@@ -412,3 +412,90 @@ fn out_parameters_hold_places() {
     ];
     assert_eq!(own.collect::<Vec<_>>(), expected);
 }
+
+#[test]
+fn vectors_are_made_in_place() {
+    let own = |body: &str| {
+        let text = format!(
+            "class T {{ Vector3 v; static Vector2 G(Vector2 a, Vector3 b) {{ return a; }} \
+             static void F(T it, double x) {{ {body} }} }}"
+        );
+        let listing = listing(&text).unwrap();
+        let (_, own) = listing.split_once("void T.F(T r0, double r1)\n").unwrap();
+        let words = own.lines().map(|line| line.split_whitespace().skip(2));
+        let words = words.map(|it| it.collect::<Vec<_>>().join(" "));
+        words.collect::<Vec<_>>()
+    };
+    let expected = [
+        "load.dbl r2 = 1.0",
+        "move r3 = r1",
+        "move r5 = r2",
+        "move r4 = r3",
+        "move.2 r2 = r4",
+        "return",
+    ];
+    assert_eq!(own("Vector2 a = (1, x); a = (a.y, a.x);"), expected);
+    let expected = [
+        "load.3 r2 = r0[0]",
+        "store.2 r0[0] = r2",
+        "store.3 r0[0] = r2",
+        "load.3 r2 = r0[0]",
+        "return",
+    ];
+    let body = "let a = it.v; it.v.xy = a.xy; it.v = a; a = it.v;";
+    assert_eq!(own(body), expected);
+    let expected = [
+        "load.dbl r3 = 2.0",
+        "move r2 = r1",
+        "load.3 r4 = r0[0]",
+        "call r2, r3 = T.G(r2, r3, r4, r5, r6)",
+        "load.dbl r8 = 3.0",
+        "move.2 r6 = r2",
+        "move.2 r4 = r2",
+        "call r4, r5 = T.G(r4, r5, r6, r7, r8)",
+        "return",
+    ];
+    assert_eq!(own("let a = G((x, 2), it.v); G(a, (a, 3));"), expected);
+}
+
+#[test]
+fn vectors_take_several_of_the_256_registers() {
+    let refused = "a.zs:1: the function needs more than 256 values at the same time";
+    let parameters = |count: usize, others: &str| {
+        let list: Vec<_> = (0..count).map(|it| format!("Vector3 p{it}")).collect();
+        let list = list.join(", ");
+        listing(&format!("class T {{ static void F({list}{others}) {{}} }}"))
+    };
+    assert!(parameters(85, ", int a").is_ok());
+    assert_eq!(parameters(85, ", Vector2 a").unwrap_err(), refused);
+    assert_eq!(parameters(256, "").unwrap_err(), refused);
+    let called = |count: usize| {
+        let types = vec!["Vector2"; count].join(", ");
+        listing(&format!(
+            "class T {{ native static {types} N(); static void F() {{ N(); }} }}"
+        ))
+    };
+    assert!(called(128).is_ok());
+    assert_eq!(called(129).unwrap_err(), refused);
+
+    // The last one starts at register 255.
+    let variables = |more: &str| {
+        let body: String = (0..127).map(|it| format!("Vector2 a{it}; ")).collect();
+        listing(&format!(
+            "class T {{ Vector2 field; void F() {{ {body} {more} }} }}"
+        ))
+    };
+    assert!(variables("int b;").is_ok());
+    assert_eq!(variables("Vector2 b;").unwrap_err(), refused);
+    assert_eq!(variables("field;").unwrap_err(), refused);
+}
+
+#[test]
+fn the_place_of_a_vector_takes_one_register() {
+    let text = listing(
+        "class T { static void Set(out Vector2 v) {} static void F(out Vector2 v) { Set(v); } }",
+    )
+    .unwrap();
+
+    assert!(!text.contains("move.2"), "{text}");
+}

@@ -6,6 +6,7 @@ mod maths;
 mod named;
 mod object;
 pub(crate) mod tree;
+mod vector;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -411,7 +412,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (call, results) = call?;
         let targets = (first..).zip(results).take(count);
         let targets = targets.map(|(local, &from)| Target {
-            place: Place::Local(local),
+            place: Place::Local(local, 0),
             root: call,
             from,
             to: from,
@@ -631,7 +632,7 @@ impl<'all, 'text> Checker<'all, 'text> {
 
     /// Lets an expression be asked whether it is true. An `int` can be as it is.
     fn ask(&mut self, id: ExpressionId) {
-        if self.is_double(id) {
+        if self.is_double(id) || self.is_vector(id) {
             self.convert(id, Type::Bool);
         }
     }
@@ -660,7 +661,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                     let whole = Field::whole(result);
                     self.add(ExpressionKind::Part(index, whole), Some(result), span)
                 }
-                Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
+                Some(&Some(result)) => {
+                    self.add(ExpressionKind::Local(index, 0), Some(result), span)
+                }
                 _ => Found::Neither,
             },
             (kind, Meaning::Function(id)) => self.function(id, kind, span),
@@ -691,13 +694,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 let kind = object.map(|it| (ExpressionKind::Is(it, class), Type::Bool));
                 self.add_found(kind, span)
             }
-            (parsed::ExpressionKind::Vector(parts), _) => {
-                for part in parts {
-                    self.value(*part);
-                }
-                self.errors.report(span, "a vector is not supported yet");
-                Found::Neither
-            }
+            (parsed::ExpressionKind::Vector(parts), _) => self.vector(parts, span),
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }
@@ -747,7 +744,8 @@ impl<'all, 'text> Checker<'all, 'text> {
                     return Found::Neither;
                 };
                 self.ask(condition);
-                if self.is_object(then) || self.is_object(otherwise) {
+                let has_type = |it| self.is_object(it) || self.is_vector(it);
+                if has_type(then) || has_type(otherwise) {
                     let kind = ExpressionKind::Conditional(condition, then, otherwise);
                     let result = self.common(then, otherwise, span);
                     return self.add_found(result.map(|it| (kind, it)), span);
@@ -872,6 +870,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.ask(value);
                 Type::Bool
             }
+            _ if self.is_vector(value) => {
+                self.errors.report(span, NO_VECTOR);
+                return None;
+            }
             _ if self.is_object(value) => {
                 self.errors.report(span, NO_NUMBER);
                 return None;
@@ -898,6 +900,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
+        if self.is_vector(left) || self.is_vector(right) {
+            self.errors.report(span, NO_VECTOR);
+            return None;
+        }
         if self.is_object(left) || self.is_object(right) {
             return self.compared(operator, left, right, span);
         }
@@ -1047,6 +1053,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         let value = self.value(value);
         let (place, result) = self.target(target)?;
         let value = value?;
+        if result.is_vector() || self.is_vector(value) {
+            self.errors.report(span, NO_VECTOR);
+            return None;
+        }
         if result.is_object() || result != Type::Bool && self.is_object(value) {
             self.errors.report(span, NO_NUMBER);
             return None;
@@ -1099,6 +1109,11 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (place, result) = self.target(target)?;
         if result == Type::Bool {
             let message = "`++` and `--` cannot change a `bool`";
+            self.errors.report(span, message);
+            return None;
+        }
+        if result.is_vector() {
+            let message = "`++` and `--` cannot change a vector";
             self.errors.report(span, message);
             return None;
         }
@@ -1186,6 +1201,8 @@ impl<'all, 'text> Checker<'all, 'text> {
         found.copied().unwrap_or(Found::Neither)
     }
 }
+
+const NO_VECTOR: &str = "calculating with a vector is not supported yet";
 
 const NO_NUMBER: &str = "this operator needs a number, not an object or struct";
 

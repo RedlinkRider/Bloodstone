@@ -25,6 +25,15 @@ pub enum Type {
 pub(crate) const MAX_WIDTH: usize = 4;
 
 impl Type {
+    /// The vector with that many numbers.
+    pub(crate) const fn vector(width: usize) -> Option<Self> {
+        match width {
+            2 => Some(Self::Vector2),
+            3 => Some(Self::Vector3),
+            _ => None,
+        }
+    }
+
     /// How many registers or fields in a row a value takes. For a struct, that is
     /// the one that holds its place.
     pub(crate) const fn width(self) -> usize {

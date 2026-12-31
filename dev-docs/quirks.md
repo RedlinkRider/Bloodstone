@@ -613,6 +613,14 @@ In `min((x = 2), x)` UZDoom compares with memory it has given back. It then give
 
 UZDoom brings its own library for powers, logarithms and the like. Bloodstone uses another one, and their results can differ in the last of about 16 digits. Both give the same results on every computer.
 
+### A vector that is read late
+
+With `double x = 1`, `(x, 1) + ((x = 5), 2)` starts with 10 or 6, depending on the registers that UZDoom gives to `x` and the 1. In Bloodstone, a vector gets its values as soon as all its parts are there, so it is always 6.
+
+### A local vector as an out argument
+
+UZDoom stops while loading if a variable with a vector is passed to an `out` parameter. Only its numbers and vectors in fields work. Bloodstone allows all of them.
+
 ### Dividing the lowest int by -1
 
 `/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.
@@ -665,6 +673,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 ### Many results
 
 A function with 9 results works, but one with 12 crashes UZDoom while loading. In Bloodstone, their number has no limit of its own.
+
+### Variables without a value in a loop
+
+In each round, `int x;` or `Vector2 v;` in the body of a loop starts from 0, or from the value of the round before if no other variable used the same register earlier. In Bloodstone it always starts from 0.
 
 ### Variables that a case skips
 

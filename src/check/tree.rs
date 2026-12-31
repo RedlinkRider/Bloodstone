@@ -47,7 +47,8 @@ impl Body {
                 | ExpressionKind::Change(_, _, first) => *first,
                 ExpressionKind::Call(_, arguments)
                 | ExpressionKind::CallVirtual(_, arguments)
-                | ExpressionKind::Extreme(_, arguments) => match arguments.first() {
+                | ExpressionKind::Extreme(_, arguments)
+                | ExpressionKind::Vector(arguments) => match arguments.first() {
                     Some(first) => *first,
                     None => break,
                 },
@@ -223,8 +224,9 @@ pub(crate) enum ExpressionKind {
     Is(ExpressionId, Option<ClassId>),
     /// The object, or `null` if it is not one of the class or of one below it.
     Cast(ExpressionId, ClassId),
-    /// A variable, counted from 0, the parameters first.
-    Local(usize),
+    /// A variable, counted from 0, the parameters first, or a part of the vector in
+    /// it, which starts that many registers further on.
+    Local(usize, u8),
     /// A field of an object, or of a struct whose place is known. It is read at
     /// once.
     Field(ExpressionId, Field),
@@ -240,6 +242,8 @@ pub(crate) enum ExpressionKind {
     /// The object of a field that the expression around it sets. It has no
     /// value itself.
     Owner(ExpressionId),
+    /// A vector made of numbers and smaller vectors.
+    Vector(Vec<ExpressionId>),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
     /// The same for a virtual function, with the object as the first argument.
@@ -287,8 +291,8 @@ pub(crate) enum ExpressionKind {
 /// What can be set to a value.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Place {
-    /// A variable with its number.
-    Local(usize),
+    /// A variable with its number, or a part of the vector in it.
+    Local(usize, u8),
     Field {
         object: ExpressionId,
         field: Field,

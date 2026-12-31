@@ -16,6 +16,8 @@ pub(super) enum Use {
     Value,
     /// An argument, which has to stand in line with the others.
     Argument,
+    /// A vector within another one, whose parts stand in line already.
+    Nested,
     Nothing,
     /// The old value of a field, behind whose object it has to stand.
     Old,
@@ -77,7 +79,7 @@ impl Compiler<'_> {
             ExpressionKind::Assign(place, _)
             | ExpressionKind::Change(place, ..)
             | ExpressionKind::Step(place, _) => match place {
-                Place::Local(index) => {
+                Place::Local(index, _) => {
                     self.changed.insert(self.variable(index).0, ExpressionId(0));
                 }
                 Place::Part { local, field, .. } => {
@@ -98,6 +100,10 @@ impl Compiler<'_> {
                 for argument in arguments {
                     self.set_use(*argument, Use::Argument);
                 }
+                None
+            }
+            ExpressionKind::Vector(ref parts) => {
+                self.line_up(parts);
                 None
             }
             ExpressionKind::Extreme(..) | ExpressionKind::Clamp { .. } => {
@@ -293,7 +299,8 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::Cast { to, object, class })
             }
-            ExpressionKind::Local(index) => return Ok(self.variable(index)),
+            ExpressionKind::Local(index, offset) => return Ok(self.part_of(index, offset)),
+            ExpressionKind::Vector(ref parts) => return self.vector(id, parts),
             ExpressionKind::Part(local, field) => {
                 return self.part(id, local, field, span);
             }
@@ -409,8 +416,8 @@ impl Compiler<'_> {
                 self.store(object, field, to, span)?;
                 return self.over(id, object, old, span);
             }
-            ExpressionKind::Assign(Place::Local(index), value) => {
-                return self.set(id, self.variable(index), self.place(value), span);
+            ExpressionKind::Assign(Place::Local(index, offset), value) => {
+                return self.set(id, self.part_of(index, offset), self.place(value), span);
             }
             ExpressionKind::Assign(Place::Part { local, field, .. }, value) => {
                 let value = self.place(value);
@@ -510,8 +517,8 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, calculate(operator, to, from, right, is_unsigned))
             }
-            ExpressionKind::Change(Place::Local(index), operator, value) => {
-                let variable = self.variable(index);
+            ExpressionKind::Change(Place::Local(index, offset), operator, value) => {
+                let variable = self.part_of(index, offset);
                 if expression.result == Some(Type::Double) {
                     let from = self.place(value);
                     self.release(from);
@@ -535,8 +542,8 @@ impl Compiler<'_> {
                 );
                 return self.set(id, variable, result, span);
             }
-            ExpressionKind::Step(Place::Local(index), step) => {
-                let variable = self.variable(index);
+            ExpressionKind::Step(Place::Local(index, offset), step) => {
+                let variable = self.part_of(index, offset);
                 // Before the variable, it gives the variable itself, which is
                 // read later: `++x + x++` is 5 if `x` was 1.
                 let place = if step.is_before || matches!(self.use_of(id), Use::Nothing) {
@@ -733,9 +740,7 @@ impl Compiler<'_> {
         let called = self.functions.get(function.index());
         let result = called.and_then(|it| it.signature.results.first());
         let first = self.take_row(result.map_or(1, |it| it.width()))?;
-        while let Some((to, from, width, span)) = self.waiting.pop_if(|it| it.0.0 >= first.0) {
-            self.move_row(to, from, width, span);
-        }
+        self.copy_waiting(first);
         let results = called.map_or(0, |it| it.signature.results_width());
         let end = usize::from(first.0) + results;
         if end > MAX_REGISTERS {
