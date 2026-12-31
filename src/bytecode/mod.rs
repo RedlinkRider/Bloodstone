@@ -90,10 +90,6 @@ pub(crate) struct Register(pub(crate) u8);
 
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "nothing is compiled to places yet")
-)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Instruction {
     LoadInt {

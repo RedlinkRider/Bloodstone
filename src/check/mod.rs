@@ -13,7 +13,7 @@ use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
+use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
@@ -651,6 +651,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.add(kind, Some(result), span)
             }
             (_, Meaning::Local(index)) => match self.locals.get(index) {
+                Some(&Some(result)) if self.is_out(index) => {
+                    let whole = Field::whole(result);
+                    self.add(ExpressionKind::Part(index, whole), Some(result), span)
+                }
                 Some(&Some(result)) => self.add(ExpressionKind::Local(index), Some(result), span),
                 _ => Found::Neither,
             },

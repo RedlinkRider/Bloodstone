@@ -13,6 +13,7 @@ use crate::check::tree::{Block, Body, ExpressionId, Loop, Place, Root, Statement
 use crate::error::Errors;
 use crate::resolve::{self, Resolved};
 use crate::source::Span;
+use crate::types::Parameter;
 use expression::Use;
 use label::{Label, Labels};
 
@@ -25,7 +26,7 @@ pub(crate) fn compile(
 ) -> Bytecode {
     let functions = program.functions.iter().zip(bodies);
     let functions = functions.map(|(function, body)| {
-        let parameters = function.signature.parameters.len();
+        let parameters = &function.signature.parameters;
         let code = body.as_ref().map(|body| {
             let code = Compiler::new(&program.functions, body, parameters).body();
             code.unwrap_or_else(|TooManyRegisters| {
@@ -81,7 +82,7 @@ struct Compiler<'all> {
     /// Where each variable is. Those in code that never runs have no place, and
     /// neither have those that are not declared yet.
     locals: Vec<Option<Register>>,
-    parameters: usize,
+    parameters: &'all [Parameter],
     /// How many registers the variables of the open blocks take.
     fixed: usize,
     /// What to do with each expression.
@@ -110,12 +111,12 @@ impl<'all> Compiler<'all> {
     fn new(
         functions: &'all [resolve::Function<'all>],
         body: &'all Body,
-        parameters: usize,
+        parameters: &'all [Parameter],
     ) -> Self {
         // The structs come right behind the parameters.
-        let mut fixed = parameters;
+        let mut fixed = parameters.len();
         let locals = (0..=u8::MAX).map(|it| Some(Register(it)));
-        let mut locals: Vec<_> = locals.take(parameters).collect();
+        let mut locals: Vec<_> = locals.take(parameters.len()).collect();
         for &(local, size) in &body.structs {
             locals.resize(local + 1, None);
             if let Some(place) = locals.last_mut() {
@@ -152,7 +153,7 @@ impl<'all> Compiler<'all> {
         let block = &self.body.block;
         // QUIRK(a-struct-in-a-loop-keeps-its-values): so this is the only time
         // that it starts from 0. Seen in UZDoom 5.0.4.
-        for index in self.parameters..self.fixed {
+        for index in self.parameters.len()..self.fixed {
             let to = register(index)?;
             self.add(Instruction::LoadInt { to, value: 0 }, block.start);
         }
@@ -272,12 +273,7 @@ impl<'all> Compiler<'all> {
                     }
                 }
                 Place::Part { local, field, .. } => {
-                    let to = self.part_place(local, field);
-                    if field.is_float {
-                        self.add(Instruction::DoubleToFloat { to, from }, span);
-                    } else {
-                        self.add(Instruction::Move { to, from }, span);
-                    }
+                    self.store_part(local, field, from, span)?;
                 }
                 Place::Field { field, .. } => {
                     // The other results are still needed.

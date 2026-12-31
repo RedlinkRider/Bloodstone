@@ -8,7 +8,7 @@ use super::{Compiled, Compiler};
 use crate::bytecode::{Instruction, Register};
 use crate::check::tree::ExpressionId;
 use crate::source::Span;
-use crate::types::Field;
+use crate::types::{Field, Type};
 
 impl Compiler<'_> {
     /// Finds the object of a field that will be set. A variable is copied if
@@ -73,9 +73,31 @@ impl Compiler<'_> {
     pub(super) fn part(
         &mut self,
         id: ExpressionId,
-        from: Register,
+        local: usize,
+        field: Field,
         span: Span,
     ) -> Compiled<Register> {
+        if self.is_place(local) {
+            let (to, place, index) = (self.take()?, self.variable(local), field.index);
+            // QUIRK(an-out-parameter-forgets-a-destroyed-object): seen in UZDoom
+            // 5.0.4.
+            let instruction = if field.result.is_some_and(Type::is_object) {
+                Instruction::LoadPlaceObject {
+                    to,
+                    place,
+                    field: index,
+                }
+            } else {
+                Instruction::LoadPlace {
+                    to,
+                    place,
+                    field: index,
+                }
+            };
+            self.add(instruction, span);
+            return Ok(to);
+        }
+        let from = self.part_place(local, field);
         // An expression that `id` is a part of starts no later than it.
         if self.changed.get(&from.0).is_none_or(|last| last.0 <= id.0) {
             return Ok(from);
@@ -85,22 +107,68 @@ impl Compiler<'_> {
         Ok(to)
     }
 
-    /// Sets the register of such a field, which is also the value of expression
-    /// `id`.
+    /// Sets such a field, which is also the value of expression `id`.
     // QUIRK(float-is-double): here too, the value keeps all of its bits.
     pub(super) fn set_part(
         &mut self,
         id: ExpressionId,
-        to: Register,
+        local: usize,
         field: Field,
         from: Register,
         span: Span,
     ) -> Compiled<Register> {
-        if !field.is_float {
-            return self.set(id, to, from, span);
+        if self.is_place(local) || field.is_float {
+            self.store_part(local, field, from, span)?;
+            return Ok(from);
         }
-        self.add(Instruction::DoubleToFloat { to, from }, span);
-        Ok(from)
+        self.set(id, self.part_place(local, field), from, span)
+    }
+
+    /// Sets such a field and nothing else.
+    pub(super) fn store_part(
+        &mut self,
+        local: usize,
+        field: Field,
+        from: Register,
+        span: Span,
+    ) -> Compiled<()> {
+        let instruction = if self.is_place(local) {
+            Instruction::StorePlace {
+                place: self.variable(local),
+                field: field.index,
+                from,
+            }
+        } else {
+            let to = self.part_place(local, field);
+            if field.is_float {
+                Instruction::DoubleToFloat { to, from }
+            } else {
+                Instruction::Move { to, from }
+            }
+        };
+        self.add(instruction, span);
+        Ok(())
+    }
+
+    /// Whether a variable holds the place of its value, which lies elsewhere.
+    pub(super) fn is_place(&self, local: usize) -> bool {
+        self.parameters.get(local).is_some_and(|it| it.is_out)
+    }
+
+    /// Finds the place of a variable or of a field in it. That of an `out`
+    /// parameter is there already.
+    pub(super) fn place_of_part(
+        &mut self,
+        local: usize,
+        field: Field,
+        span: Span,
+    ) -> Compiled<Register> {
+        if self.is_place(local) {
+            return Ok(self.variable(local));
+        }
+        let (to, from) = (self.take()?, self.part_place(local, field));
+        self.add(Instruction::PlaceOfRegister { to, from }, span);
+        Ok(to)
     }
 
     /// The register of a field of a struct in a variable.

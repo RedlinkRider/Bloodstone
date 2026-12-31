@@ -395,6 +395,23 @@ monster.Health                        // works
 (holder.Target = monster) == null     // false: this is the value, not the field
 ```
 
+### An out parameter forgets a destroyed object
+
+An `out` parameter behaves like a field here, even if it stands for a variable: once its object is destroyed, it reads as `null`. The variable itself still reaches the object.
+
+```c
+static void End(out Monster it) { it.Destroy(); /* it == null */ }
+End(monster);           // monster != null
+```
+
+### Null as an out argument
+
+`null` can be passed for any `out` parameter, also for an `int`. The same goes for a field of an object that is `null`. The call begins without an error, and ends with one only when the function reads or sets that parameter.
+
+### A float field cannot be out
+
+`F(it.weight)` is an error with `float weight`, whether the parameter is an `out float` or an `out double`: the field has 32 bits, and the parameter, like every variable, has 64. A variable that is a `float` works, since it is a `double`.
+
 ### Final does not prevent an override
 
 A `final` function can still be replaced with `override`. A `final` class cannot have children, though.
@@ -519,6 +536,10 @@ A class with a field whose struct has no fields does not load. In Bloodstone it 
 ### Structs that contain themselves
 
 UZDoom reports such a struct only once a class uses it. Bloodstone always does, since it can never work.
+
+### Unusual out arguments
+
+`F(++x)` and `F(true ? x : y)` pass the variable `x` to an `out` parameter in UZDoom. Bloodstone reports an error, as it does for any other expression that is not simply a variable or field.
 
 ### Constants that are not ready
 

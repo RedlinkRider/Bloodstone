@@ -323,6 +323,56 @@ impl Checker<'_, '_> {
         found
     }
 
+    /// Whether a variable is an `out` parameter.
+    pub(super) fn is_out(&self, local: usize) -> bool {
+        self.parameters.get(local).is_some_and(|it| it.is_out)
+    }
+
+    /// The argument for an `out` parameter: a variable or field whose place the
+    /// function gets, or `null`.
+    pub(super) fn reference(
+        &mut self,
+        id: parsed::ExpressionId,
+        needed: Type,
+    ) -> Option<ExpressionId> {
+        let argument = self.value(id)?;
+        let expression = self.checked.expressions.get_mut(argument.0)?;
+        let (found, span) = (expression.result?, expression.span);
+        let (kind, is_float) = match expression.kind {
+            // QUIRK(null-as-an-out-argument): seen in UZDoom 5.0.4.
+            ExpressionKind::Null => return Some(argument),
+            ExpressionKind::Local(0) if self.is_method => {
+                let message = "`self` is always the object that the function belongs to";
+                self.errors.report(span, message);
+                return None;
+            }
+            ExpressionKind::Local(it) => (ExpressionKind::PlaceOf(it, Field::whole(found)), false),
+            ExpressionKind::Part(it, field) => (ExpressionKind::PlaceOf(it, field), field.is_float),
+            ExpressionKind::Field(object, field) => {
+                (ExpressionKind::PlaceOfField(object, field), field.is_float)
+            }
+            _ => {
+                let message = "an `out` parameter needs a variable or field";
+                self.errors.report(span, message);
+                return None;
+            }
+        };
+        if found != needed {
+            let (needed, found) = (self.described(needed), self.described(found));
+            let message = format!("an `out` parameter needs exactly {needed}, found {found}");
+            self.errors.report(span, message);
+            return None;
+        }
+        if is_float {
+            // QUIRK(a-float-field-cannot-be-out): seen in UZDoom 5.0.4.
+            let message = "a `float` field cannot be an `out` argument, only a `double` can";
+            self.errors.report(span, message);
+            return None;
+        }
+        expression.kind = kind;
+        Some(argument)
+    }
+
     fn settable(&mut self, id: parsed::ExpressionId) -> Option<(Place, Type)> {
         let (mut variable, expressions) = (id, &self.body.tree.expressions);
         // QUIRK(a-step-before-a-variable-is-the-variable): so `++x = 5` sets it,
@@ -334,7 +384,10 @@ impl Checker<'_, '_> {
             variable = inner;
         }
         let meaning = self.body.meanings.get(variable.0);
-        if let Some(&Meaning::Local(local)) = meaning {
+        let is_out = matches!(meaning, Some(&Meaning::Local(local)) if self.is_out(local));
+        if let Some(&Meaning::Local(local)) = meaning
+            && !is_out
+        {
             if local == 0 && self.is_method {
                 let message = "`self` is always the object that the function belongs to";
                 self.errors.report(self.span(id), message);
@@ -344,7 +397,7 @@ impl Checker<'_, '_> {
             let result = self.locals.get(local).copied().flatten();
             return result.map(|result| (Place::Local(local), result));
         }
-        if matches!(meaning, Some(Meaning::Member | Meaning::Field(_)))
+        if (is_out || matches!(meaning, Some(Meaning::Member | Meaning::Field(_))))
             && let Found::Value(named) = self.found(id)
             && let Some(expression) = self.checked.expressions.get(named.0)
         {
@@ -380,8 +433,16 @@ impl Checker<'_, '_> {
     /// Leaves out reading a field whose old value does not matter, so that only
     /// its object is found. Gives the expression that does this.
     pub(super) fn only_owner(&mut self, place: Place) -> Option<ExpressionId> {
-        let Place::Field { named, .. } = place else {
-            return None;
+        let named = match place {
+            Place::Local(_) => return None,
+            Place::Field { named, .. } => named,
+            Place::Part { local, named, .. } => {
+                let expression = self.checked.expressions.get_mut(named.0)?;
+                if matches!(expression.kind, ExpressionKind::Part(..)) {
+                    expression.kind = ExpressionKind::Local(local);
+                }
+                return None;
+            }
         };
         let mut next = Some(named);
         while let Some(expression) = next.and_then(|it| self.checked.expressions.get_mut(it.0)) {

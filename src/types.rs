@@ -94,6 +94,17 @@ pub(crate) struct Field {
     pub(crate) is_float: bool,
 }
 
+impl Field {
+    /// A variable by itself, as if it was the only field of a struct.
+    pub(crate) const fn whole(result: Type) -> Self {
+        Self {
+            index: 0,
+            result: Some(result),
+            is_float: false,
+        }
+    }
+}
+
 /// The place of a class or struct among all of the program. It is as hidden from
 /// hosts as [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -377,3 +377,38 @@ fn too_many_results_are_refused() {
     ));
     assert_eq!(whole.unwrap_err(), refused);
 }
+
+#[test]
+fn out_parameters_hold_places() {
+    let text = "class T { int x; T next; \
+         static int F(out int a, out T b) { a += b.x; return a; } \
+         static void G(T it, int c) { F(c, it.next); } \
+         static void H(out int a) { a = F(a, null); } }";
+    let listing = listing(text).unwrap();
+    assert!(listing.contains("int T.F(out int r0, out T r1)\n"));
+    let words = listing.lines().map(|it| it.split_whitespace());
+    let lines = words.map(|it| it.skip_while(|it| *it != "a.zs:1").skip(1));
+    let lines = lines.map(|it| it.collect::<Vec<_>>().join(" "));
+    let own = lines.skip_while(|it| !it.starts_with("load.at"));
+    let expected = [
+        "load.at r2 = @r0[0]",
+        "obj.at r3 = @r1[0]",
+        "load r3 = r3[0]",
+        "add.int r2 = r2 + r3",
+        "store.at @r0[0] = r2",
+        "load.at r2 = @r0[0]",
+        "return r2",
+        "",
+        "place r2 = &r1",
+        "place r3 = &r0[1]",
+        "call r2 = T.F(r2, r3)",
+        "return",
+        "",
+        "load.int r2 = 0",
+        "move r1 = r0",
+        "call r1 = T.F(r1, r2)",
+        "store.at @r0[0] = r1",
+        "return",
+    ];
+    assert_eq!(own.collect::<Vec<_>>(), expected);
+}

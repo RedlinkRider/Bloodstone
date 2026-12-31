@@ -84,6 +84,12 @@ impl Compiler<'_> {
                 }
                 Place::Field { named, .. } => self.set_use(named, Use::Old),
             },
+            // The call that this is an argument of can set it.
+            ExpressionKind::PlaceOf(local, field) if !self.is_place(local) => {
+                let last = self.changed.entry(self.part_place(local, field).0);
+                let last = last.or_insert(id);
+                last.0 = last.0.max(id.0);
+            }
             _ => {}
         }
         match *kind {
@@ -281,7 +287,16 @@ impl Compiler<'_> {
             }
             ExpressionKind::Local(index) => return Ok(self.variable(index)),
             ExpressionKind::Part(local, field) => {
-                return self.part(id, self.part_place(local, field), span);
+                return self.part(id, local, field, span);
+            }
+            ExpressionKind::PlaceOf(local, field) => {
+                return self.place_of_part(local, field, span);
+            }
+            ExpressionKind::PlaceOfField(object, field) => {
+                let object = self.place(object);
+                self.release(object);
+                let (to, field) = (self.take()?, field.index);
+                (to, Instruction::PlaceOfField { to, object, field })
             }
             ExpressionKind::Convert(value) => {
                 let from = self.body.expressions.get(value.0).and_then(|it| it.result);
@@ -357,7 +372,7 @@ impl Compiler<'_> {
             }
             ExpressionKind::Assign(Place::Part { local, field, .. }, value) => {
                 let value = self.place(value);
-                return self.set_part(id, self.part_place(local, field), field, value, span);
+                return self.set_part(id, local, field, value, span);
             }
             ExpressionKind::Change(
                 Place::Part {
@@ -368,7 +383,7 @@ impl Compiler<'_> {
                 operator,
                 value,
             ) => {
-                let (to, old) = (self.part_place(local, field), self.place(named));
+                let old = self.place(named);
                 let right = self.right(value);
                 self.release(old);
                 let result = self.take()?;
@@ -382,7 +397,7 @@ impl Compiler<'_> {
                         self.add(sum, span);
                     }
                 }
-                return self.set_part(id, to, field, result, span);
+                return self.set_part(id, local, field, result, span);
             }
             ExpressionKind::Step(
                 Place::Part {
@@ -392,7 +407,7 @@ impl Compiler<'_> {
                 },
                 step,
             ) => {
-                let (to, old) = (self.part_place(local, field), self.place(named));
+                let old = self.place(named);
                 let is_old_needed = !step.is_before && !matches!(self.use_of(id), Use::Nothing);
                 let kept = if is_old_needed {
                     self.on_top(old, span)?
@@ -402,7 +417,7 @@ impl Compiler<'_> {
                 };
                 let result = self.take()?;
                 self.add_step(result, old, step, expression.result, span)?;
-                let value = self.set_part(id, to, field, result, span)?;
+                let value = self.set_part(id, local, field, result, span)?;
                 return Ok(if is_old_needed { kept } else { value });
             }
             ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),

@@ -376,3 +376,74 @@ fn endless_repetitions() {
         }
     });
 }
+
+/// A script of one class `T`, and what its function `Run` gives.
+fn run(members: &str) -> Result<i32, String> {
+    let script = format!("class T {{\n{members}\n}}");
+    let program = load(&[("a.zs", &script)]).map_err(|it| it.to_string())?;
+    let function = program.function::<(), i32>("T", "Run").unwrap();
+    let mut session = Session::<()>::start(&program, &Natives::new(), Limits::default()).unwrap();
+    let result = session.call(&function, (), &mut ());
+    result.map_err(|it| it.to_string())
+}
+
+#[test]
+fn a_host_cannot_call_a_function_with_out_parameters() {
+    let program = load(&[("a.zs", "class T { static void Set(out int a) { a = 5; } }")]);
+    let error = program.unwrap().function::<(i32,), ()>("T", "Set");
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "`T.Set` is declared as `void (out int)`, not `void (int)`"
+    );
+}
+
+/// The registers grow and move while many calls hold the place of one.
+#[test]
+fn a_place_passed_through_many_calls() {
+    /// The same in Rust.
+    fn follow(left: i32, a: &mut i32, b: &mut i32) {
+        let mut own = left;
+        *a += 1;
+        if left > 0 {
+            follow(left - 1, &mut own, a);
+        }
+        *b += own;
+    }
+
+    let deep = "static void Deep(int left, out int a, out int b) {
+            int own = left;
+            a++;
+            if (left > 0) Deep(left - 1, own, a);
+            b += own;
+        }
+        static int Run() { int a, b; Deep(200, a, b); return a * 1000 + b; }";
+    // Each call raises the `own` of the one before, and later adds its own.
+    let mut expected = (0, 0);
+    follow(200, &mut expected.0, &mut expected.1);
+    assert_eq!(run(deep), Ok(expected.0 * 1000 + expected.1));
+}
+
+#[test]
+fn no_place_as_an_out_argument() {
+    let functions = "T other; int x; T it;
+        static void Set(out int a) { a = 5; }
+        static int Get(out int a) { return a; }
+        static bool Has(out T a) { return a != null; }
+        static int Leave(out int a) { return 7; }\n";
+    let error = |text: &str| {
+        run(&format!(
+            "{functions} static int Run() {{ T none; {text} }}"
+        ))
+    };
+    let stopped = |line, name| {
+        let kind = "a script uses an object or argument that is `null`";
+        Err(format!("a.zs:{line}: {kind}, in T.{name}"))
+    };
+    assert_eq!(error("return Leave(null);"), Ok(7));
+    assert_eq!(error("return Leave(none.x);"), Ok(7));
+    assert_eq!(error("Set(null); return 1;"), stopped(3, "Set"));
+    assert_eq!(error("Set(none.x); return 1;"), stopped(3, "Set"));
+    assert_eq!(error("return Get(none.x);"), stopped(4, "Get"));
+    assert_eq!(error("return Has(null);"), stopped(5, "Has"));
+    assert_eq!(error("return Has(none.it);"), stopped(5, "Has"));
+}

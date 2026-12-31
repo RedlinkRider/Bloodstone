@@ -31,6 +31,7 @@ impl Body {
                 | ExpressionKind::Is(first, _)
                 | ExpressionKind::Cast(first, _)
                 | ExpressionKind::Field(first, _)
+                | ExpressionKind::PlaceOfField(first, _)
                 | ExpressionKind::Owner(first)
                 | ExpressionKind::Unary(_, first)
                 | ExpressionKind::Binary(_, first, _)
@@ -220,9 +221,15 @@ pub(crate) enum ExpressionKind {
     Local(usize),
     /// A field of an object, which is read at once.
     Field(ExpressionId, Field),
-    /// A field of a struct in the variable with that number. Like the field of an
-    /// object, and unlike a variable, it is read at once.
+    /// A field of a struct in the variable with that number, or what an `out`
+    /// parameter stands for. Like the field of an object, and unlike a variable, it
+    /// is read at once.
     Part(usize, Field),
+    /// The place of a variable or of a field of the struct in it, for an `out`
+    /// parameter. The type is that of what lies there.
+    PlaceOf(usize, Field),
+    /// The same for a field of an object.
+    PlaceOfField(ExpressionId, Field),
     /// The object of a field that the expression around it sets. It has no
     /// value itself.
     Owner(ExpressionId),
@@ -263,7 +270,7 @@ pub(crate) enum Place {
         /// [`ExpressionKind::Owner`].
         named: ExpressionId,
     },
-    /// A field of a struct in a variable.
+    /// A field of a struct in a variable, or what an `out` parameter stands for.
     Part {
         local: usize,
         field: Field,

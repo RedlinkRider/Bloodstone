@@ -286,9 +286,6 @@ fn refuse_unsupported(class: &tree::Class<'_>, errors: &mut Errors) {
         }
     }
     for function in &class.functions {
-        for parameter in function.parameters.iter().filter(|it| it.is_out) {
-            errors.report(parameter.name.span, "`out` is not supported yet");
-        }
         for &(modifier, span) in &function.modifiers.0 {
             if modifier == Modifier::Const {
                 errors.report(span, unsupported(modifier));
@@ -542,6 +539,10 @@ impl Index {
             let found = self.type_named(name, &self.names, class, package, errors);
             if matches!(found, Some(Type::Struct(_))) {
                 errors.report(parameter.name.span, "a struct cannot be passed yet");
+            }
+            if parameter.is_out && parameter.default.is_some() {
+                let message = "an `out` parameter cannot have a default value";
+                errors.report(parameter.name.span, message);
             }
             let is_out = parameter.is_out;
             parameters.extend(found.map(|needed| Parameter { needed, is_out }));
