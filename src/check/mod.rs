@@ -870,6 +870,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.ask(value);
                 Type::Bool
             }
+            UnaryOperator::Negate | UnaryOperator::Plus if self.is_vector(value) => {
+                self.type_of(value)?
+            }
             _ if self.is_vector(value) => {
                 self.errors.report(span, NO_VECTOR);
                 return None;
@@ -900,9 +903,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
-        if self.is_vector(left) || self.is_vector(right) {
-            self.errors.report(span, NO_VECTOR);
-            return None;
+        let needs_vector = matches!(operator, BinaryOperator::Dot | BinaryOperator::Cross);
+        if needs_vector || self.is_vector(left) || self.is_vector(right) {
+            return self.calculated_vector(operator, left, right, span);
         }
         if self.is_object(left) || self.is_object(right) {
             return self.compared(operator, left, right, span);
@@ -1054,8 +1057,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let (place, result) = self.target(target)?;
         let value = value?;
         if result.is_vector() || self.is_vector(value) {
-            self.errors.report(span, NO_VECTOR);
-            return None;
+            return self.changed_vector(operator, (place, result), value, span);
         }
         if result.is_object() || result != Type::Bool && self.is_object(value) {
             self.errors.report(span, NO_NUMBER);
@@ -1202,7 +1204,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     }
 }
 
-const NO_VECTOR: &str = "calculating with a vector is not supported yet";
+const NO_VECTOR: &str = "this operator needs an `int`, not a vector";
 
 const NO_NUMBER: &str = "this operator needs a number, not an object or struct";
 

@@ -50,6 +50,12 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::Power, 14, BinaryOperator::Power),
 ];
 
+/// The operators that are words, in the same way.
+const BINARY_WORDS: &[(Keyword, u8, BinaryOperator)] = &[
+    (Keyword::Cross, 13, BinaryOperator::Cross),
+    (Keyword::Dot, 13, BinaryOperator::Dot),
+];
+
 /// The signs that calculate with a variable and set it to the result.
 const CHANGES: &[(Sign, BinaryOperator)] = &[
     (Sign::PlusAssign, BinaryOperator::Add),
@@ -187,7 +193,10 @@ impl<'text> Reader<'text, '_> {
                 }
             }
             Some(TokenKind::Keyword(Keyword::Is)) => Ok(Some(Infix::Is)),
-            Some(TokenKind::Keyword(Keyword::Cross | Keyword::Dot)) => self.unsupported(),
+            Some(TokenKind::Keyword(word)) => {
+                let found = BINARY_WORDS.iter().find(|it| it.0 == word);
+                Ok(found.map(|&(_, level, operator)| Infix::Binary(operator, level)))
+            }
             _ => Ok(None),
         }
     }

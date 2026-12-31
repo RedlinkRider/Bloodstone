@@ -204,6 +204,7 @@ impl Compiler<'_> {
             (&ExpressionKind::Binary(operator, left, right), Use::Jump { when, to }, _)
                 if let Some(relation) = Relation::of(operator)
                     && !self.is_double(left)
+                    && !self.is_vector(left)
                     && !self.is_struct(left)
                     && !self.is_struct(right) =>
             {
@@ -386,20 +387,8 @@ impl Compiler<'_> {
                 operator,
                 value,
             ) => {
-                let old = self.place(named);
-                let right = self.right(value);
-                self.release(old);
-                let to = self.take()?;
-                match right {
-                    Right::Place(right) if expression.result == Some(Type::Double) => {
-                        self.add_double(operator, to, old, right, span);
-                    }
-                    _ => {
-                        let is_unsigned = expression.result == Some(Type::Uint);
-                        self.add(calculate(operator, to, old, right, is_unsigned), span);
-                    }
-                }
-                return self.set_field(id, object, field, to, span);
+                let result = self.changed(expression, self.place(named), operator, value)?;
+                return self.set_field(id, object, field, result, span);
             }
             ExpressionKind::Step(
                 Place::Field {
@@ -432,20 +421,7 @@ impl Compiler<'_> {
                 operator,
                 value,
             ) => {
-                let old = self.place(named);
-                let right = self.right(value);
-                self.release(old);
-                let result = self.take()?;
-                match right {
-                    Right::Place(right) if expression.result == Some(Type::Double) => {
-                        self.add_double(operator, result, old, right, span);
-                    }
-                    _ => {
-                        let is_unsigned = expression.result == Some(Type::Uint);
-                        let sum = calculate(operator, result, old, right, is_unsigned);
-                        self.add(sum, span);
-                    }
-                }
+                let result = self.changed(expression, self.place(named), operator, value)?;
                 return self.set_part(id, local, field, result, span);
             }
             ExpressionKind::Step(
@@ -470,6 +446,13 @@ impl Compiler<'_> {
                 return Ok(if is_old_needed { kept } else { value });
             }
             ExpressionKind::Unary(UnaryOperator::Plus, value) => return Ok(self.place(value)),
+            ExpressionKind::Unary(UnaryOperator::Negate, value) if self.is_vector(value) => {
+                let (from, width) = (self.place(value), self.width(id));
+                self.release(from);
+                let to = self.take_row(width)?;
+                let width = row_width(width).unwrap_or_default();
+                (to, Instruction::NegVector { to, from, width })
+            }
             ExpressionKind::Unary(operator, value) => {
                 let from = self.place(value);
                 self.release(from);
@@ -485,6 +468,11 @@ impl Compiler<'_> {
                     }
                 };
                 (to, instruction)
+            }
+            ExpressionKind::Binary(operator, left, right)
+                if self.is_vector(left) || self.is_vector(right) =>
+            {
+                return self.vectors(id, operator, (left, right), span);
             }
             ExpressionKind::Binary(operator, left, right) if self.is_double(left) => {
                 let (left, right) = self.operands(left, right);
@@ -519,27 +507,16 @@ impl Compiler<'_> {
             }
             ExpressionKind::Change(Place::Local(index, offset), operator, value) => {
                 let variable = self.part_of(index, offset);
-                if expression.result == Some(Type::Double) {
-                    let from = self.place(value);
-                    self.release(from);
-                    let result = self.take()?;
-                    self.add_double(operator, result, variable, from, span);
-                    return self.set(id, variable, result, span);
-                }
-                let is_unsigned = expression.result == Some(Type::Uint);
-                let right = self.right(value);
-                if matches!(self.use_of(id), Use::Nothing) {
-                    self.add(
-                        calculate(operator, variable, variable, right, is_unsigned),
-                        span,
-                    );
+                let has_bits =
+                    matches!(expression.result, Some(Type::Bool | Type::Int | Type::Uint));
+                if has_bits && matches!(self.use_of(id), Use::Nothing) {
+                    let right = self.right(value);
+                    let is_unsigned = expression.result == Some(Type::Uint);
+                    let sum = calculate(operator, variable, variable, right, is_unsigned);
+                    self.add(sum, span);
                     return Ok(variable);
                 }
-                let result = self.take()?;
-                self.add(
-                    calculate(operator, result, variable, right, is_unsigned),
-                    span,
-                );
+                let result = self.changed(expression, variable, operator, value)?;
                 return self.set(id, variable, result, span);
             }
             ExpressionKind::Step(Place::Local(index, offset), step) => {
@@ -566,6 +543,34 @@ impl Compiler<'_> {
             ExpressionKind::Logical(..) | ExpressionKind::Conditional(..) => return self.take(),
         };
         self.add(instruction, span);
+        Ok(to)
+    }
+
+    /// The new value of a variable or field that something is calculated with.
+    fn changed(
+        &mut self,
+        change: &Expression,
+        old: Register,
+        operator: BinaryOperator,
+        value: ExpressionId,
+    ) -> Compiled<Register> {
+        let (result, span) = (change.result, change.span);
+        let right = self.right(value);
+        self.release(old);
+        let to = self.take_row(result.map_or(1, Type::width))?;
+        match (right, result) {
+            (Right::Place(right), Some(Type::Double)) => {
+                self.add_double(operator, to, old, right, span);
+            }
+            (Right::Place(right), Some(kind)) if kind.is_vector() => {
+                let types = [result, self.type_of(value)];
+                self.add_vectors(operator, to, (old, right), types, span);
+            }
+            _ => {
+                let is_unsigned = result == Some(Type::Uint);
+                self.add(calculate(operator, to, old, right, is_unsigned), span);
+            }
+        }
         Ok(to)
     }
 
@@ -774,7 +779,11 @@ impl Compiler<'_> {
     }
 
     /// The places of two parts, whose registers are free afterwards.
-    fn operands(&mut self, left: ExpressionId, right: ExpressionId) -> (Register, Register) {
+    pub(super) fn operands(
+        &mut self,
+        left: ExpressionId,
+        right: ExpressionId,
+    ) -> (Register, Register) {
         let (left, right) = (self.place(left), self.place(right));
         self.release(right);
         self.release(left);
@@ -900,9 +909,11 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
         BinaryOperator::BitXor => Instruction::XorInt { to, left, right },
         BinaryOperator::Order => Instruction::OrderInt { to, left, right },
         // The check stage makes a `double` of what is left.
-        BinaryOperator::Equal | BinaryOperator::Like | BinaryOperator::Power => {
-            Instruction::EqualInt { to, left, right }
-        }
+        BinaryOperator::Equal
+        | BinaryOperator::Like
+        | BinaryOperator::Power
+        | BinaryOperator::Dot
+        | BinaryOperator::Cross => Instruction::EqualInt { to, left, right },
         BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
         BinaryOperator::Less => Instruction::LessInt { to, left, right },
         BinaryOperator::LessEqual => Instruction::LessEqualInt { to, left, right },

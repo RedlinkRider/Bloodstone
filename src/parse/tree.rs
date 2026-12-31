@@ -375,6 +375,10 @@ pub(crate) enum BinaryOperator {
     Remainder,
     /// `**`
     Power,
+    /// `dot`, which gives one number of two vectors
+    Dot,
+    /// `cross`, which gives a vector of two others
+    Cross,
     ShiftLeft,
     ShiftRight,
     /// `>>>`

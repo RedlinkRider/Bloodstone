@@ -245,10 +245,12 @@ const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32
         BinaryOperator::BitAnd => left & right,
         BinaryOperator::BitOr => left | right,
         BinaryOperator::BitXor => left ^ right,
-        // The last two do not come here.
+        // Only the first two come here.
         BinaryOperator::Equal
         | BinaryOperator::Like
         | BinaryOperator::Power
+        | BinaryOperator::Dot
+        | BinaryOperator::Cross
         | BinaryOperator::Order => (left == right) as i32,
         BinaryOperator::NotEqual => (left != right) as i32,
         BinaryOperator::Less => (left < right) as i32,

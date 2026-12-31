@@ -46,7 +46,7 @@ impl Checker<'_, '_> {
         self.errors.report(span, message);
     }
 
-    fn described(&self, it: Type) -> String {
+    pub(super) fn described(&self, it: Type) -> String {
         match it {
             Type::Object(class) => {
                 let name = self.program.index.class_name(class);

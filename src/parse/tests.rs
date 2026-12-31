@@ -95,6 +95,8 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
                 BinaryOperator::Divide => "/",
                 BinaryOperator::Remainder => "%",
                 BinaryOperator::Power => "**",
+                BinaryOperator::Dot => "dot",
+                BinaryOperator::Cross => "cross",
                 BinaryOperator::ShiftLeft => "<<",
                 BinaryOperator::ShiftRight => ">>",
                 BinaryOperator::ShiftRightUnsigned => ">>>",
@@ -514,6 +516,10 @@ fn comparisons_and_conditions_bind_less_than_sums() {
         (
             "a / b % c * d ** e ** f",
             "(((a / b) % c) * ((d ** e) ** f))",
+        ),
+        (
+            "a + -b dot c * d cross e ** 2 == f",
+            "((a + (((-b dot c) * d) cross (e ** 2))) == f)",
         ),
         ("a >>> 1 << 2 >> 3", "(((a >>> 1) << 2) >> 3)"),
         ("a ~== 1.5 == b < .5", "((a ~== 1.5) == (b < 0.5))"),

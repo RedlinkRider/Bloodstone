@@ -1,8 +1,8 @@
 //! Vectors: rows of numbers, and their parts.
 
-use super::tree::{ExpressionId, ExpressionKind};
+use super::tree::{ExpressionId, ExpressionKind, Place};
 use super::{Checker, Found};
-use crate::parse::tree::{self as parsed, Name};
+use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::source::Span;
 use crate::types::{Field, Type};
 
@@ -85,7 +85,78 @@ impl Checker<'_, '_> {
         Found::Value(vector)
     }
 
+    /// A calculation that has a vector as one of its values, or an operator that
+    /// needs one.
+    pub(super) fn calculated_vector(
+        &mut self,
+        operator: BinaryOperator,
+        left: ExpressionId,
+        right: ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let (first, second) = (self.type_of(left)?, self.type_of(right)?);
+        let Some(result) = result_of(operator, first, second) else {
+            return self.refused_vector(first, second, span);
+        };
+        self.as_factor(left);
+        self.as_factor(right);
+        Some((ExpressionKind::Binary(operator, left, right), result))
+    }
+
+    /// A calculation with a variable or field that is set to the result, if one of
+    /// both is a vector.
+    pub(super) fn changed_vector(
+        &mut self,
+        operator: BinaryOperator,
+        (place, old): (Place, Type),
+        value: ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let by = self.type_of(value)?;
+        if result_of(operator, old, by) != Some(old) {
+            return self.refused_vector(old, by, span);
+        }
+        self.as_factor(value);
+        Some((ExpressionKind::Change(place, operator, value), old))
+    }
+
+    fn refused_vector<T>(&mut self, left: Type, right: Type, span: Span) -> Option<T> {
+        let (left, right) = (self.described(left), self.described(right));
+        let message = format!("this operator does not work with {left} and {right}");
+        self.errors.report(span, message);
+        None
+    }
+
+    /// Makes a `double` of the number beside a vector.
+    fn as_factor(&mut self, id: ExpressionId) {
+        if !self.is_vector(id) {
+            self.convert(id, Type::Double);
+        }
+    }
+
     pub(super) fn is_vector(&self, id: ExpressionId) -> bool {
         self.type_of(id).is_some_and(Type::is_vector)
+    }
+}
+
+/// What a calculation with vectors gives, if there is one for these types.
+fn result_of(operator: BinaryOperator, left: Type, right: Type) -> Option<Type> {
+    let is_number = |it: Type| it.is_whole() || matches!(it, Type::Bool | Type::Double);
+    let is_same = left == right && left.is_vector();
+    match operator {
+        // QUIRK(a-vector3-and-a-vector2): `z` stays as it is. Seen in UZDoom 5.0.4.
+        BinaryOperator::Add | BinaryOperator::Subtract => {
+            (is_same || (left, right) == (Type::Vector3, Type::Vector2)).then_some(left)
+        }
+        BinaryOperator::Multiply if is_number(left) && right.is_vector() => Some(right),
+        BinaryOperator::Multiply | BinaryOperator::Divide => {
+            (left.is_vector() && is_number(right)).then_some(left)
+        }
+        BinaryOperator::Dot => is_same.then_some(Type::Double),
+        BinaryOperator::Cross => (is_same && left == Type::Vector3).then_some(left),
+        BinaryOperator::Equal | BinaryOperator::NotEqual | BinaryOperator::Like => {
+            is_same.then_some(Type::Bool)
+        }
+        _ => None,
     }
 }

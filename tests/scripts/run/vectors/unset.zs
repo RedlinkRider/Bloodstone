@@ -1,5 +1,5 @@
-// Vectors that start without a value. UZDoom can give them an old one here, or fails while
-// loading, see the part "Not copied" of `quirks.md`.
+// Where UZDoom gives a vector an old value or fails while loading, see the part "Not
+// copied" of `quirks.md`.
 
 class Checks
 {
@@ -24,5 +24,7 @@ class Checks
 		Set(d.xy, 4); Test.Equal(d.x + d.y * 10 + d.z * 100, 352);
 		Test.Equal(d.x + Part(d.z), 10); Test.Equal(d.z, 8);
 		Vector2 e; Set(e, 1); Test.Equal(e.x, 0); Test.Equal(e.y, 1);
+		d = (10, 20, 30); e = (1, 2); d = d - e; Test.Equal(d.x + d.y * 10 + d.z * 100, 3189);
+		d -= e; Test.Equal(d.x + d.y * 10 + d.z * 100, 3168);
 	}
 }

@@ -300,6 +300,15 @@ A number that is divided by 0 ends the call with an error. A vector does not: it
 1.0 / 0       // error
 ```
 
+### A Vector3 and a Vector2
+
+A `Vector2` can be added to a `Vector3` or subtracted from it, whose `z` stays as it is. The other way around is an error, and so is comparing them.
+
+```c
+(1, 2, 3) + (10, 20)   // (11, 22, 3)
+(10, 20) + (1, 2, 3)   // error
+```
+
 ### Nearly equal has a fixed tolerance
 
 `~==` holds if two numbers differ by less than 1/65536, no matter how large or small they are. It is an error between two `int`.
@@ -625,6 +634,10 @@ UZDoom brings its own library for powers, logarithms and the like. Bloodstone us
 ### A vector that is read late
 
 With `double x = 1`, `(x, 1) + ((x = 5), 2)` starts with 10 or 6, depending on the registers that UZDoom gives to `x` and the 1. In Bloodstone, a vector gets its values as soon as all its parts are there, so it is always 6.
+
+### The z of a difference
+
+`a - b` of a `Vector3` and a `Vector2` keeps the `z` of `a` in UZDoom only if `a` is itself the result of a calculation. If `a` is a variable, `z` becomes 0 or an old value. Sums do not have this fault. Bloodstone always keeps `z`.
 
 ### A local vector as an out argument
 

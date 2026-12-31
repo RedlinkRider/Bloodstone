@@ -499,3 +499,38 @@ fn the_place_of_a_vector_takes_one_register() {
 
     assert!(!text.contains("move.2"), "{text}");
 }
+
+#[test]
+fn vectors_calculate_in_place() {
+    let text = listing(
+        "class T { static void F(Vector3 a, Vector2 b, double x) {
+            a = a + a + b; a = a + b; a += a; a *= 2; if (b != (x, x)) b.x = b dot b; a = x * -a; a = b.x * a; } }",
+    );
+    let text = text.unwrap();
+    let words = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().skip(2));
+    let words: Vec<_> = words.map(|it| it.collect::<Vec<_>>().join(" ")).collect();
+    let expected = [
+        "add.3 r6 = r0 + r0",
+        "add.2 r6 = r6 + r3",
+        "move.3 r0 = r6",
+        "move r8 = r2",
+        "add.2 r6 = r0 + r3",
+        "move.3 r0 = r6",
+        "add.3 r0 = r0 + r0",
+        "load.dbl r6 = 2.0",
+        "scale.3 r0 = r0 * r6",
+        "move r7 = r5",
+        "move r6 = r5",
+        "equal.2 r6 = r3 == r6",
+        "jump 14 if r6",
+        "dot.2 r3 = r3 dot r3",
+        "neg.3 r6 = -r0",
+        "scale.3 r0 = r6 * r5",
+        "scale.3 r0 = r0 * r3",
+        "return",
+    ];
+    assert_eq!(words, expected);
+}
