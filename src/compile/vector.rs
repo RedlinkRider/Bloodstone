@@ -3,7 +3,8 @@
 use super::expression::Use;
 use super::{Compiled, Compiler};
 use crate::bytecode::{Instruction, Register};
-use crate::check::tree::{ExpressionId, ExpressionKind};
+use crate::check::tree::{ExpressionId, ExpressionKind, VectorMethod};
+use crate::maths::Maths;
 use crate::parse::tree::BinaryOperator;
 use crate::source::Span;
 use crate::types::Type;
@@ -41,6 +42,89 @@ impl Compiler<'_> {
         let first = self.take_row(self.width(id))?;
         self.copy_waiting(first);
         Ok(first)
+    }
+
+    /// Calls a method of vectors.
+    pub(super) fn vector_method(
+        &mut self,
+        method: VectorMethod,
+        vector: ExpressionId,
+        argument: Option<ExpressionId>,
+        span: Span,
+    ) -> Compiled<Register> {
+        let whole = self.width(vector);
+        let width = u8::try_from(whole).unwrap_or(u8::MAX);
+        let from = self.place(vector);
+        let by = argument.map_or(from, |it| self.place(it));
+        self.release(by);
+        self.release(from);
+        // The result can take the place of the vector, so nothing may be set before
+        // it was read.
+        let to = match method {
+            VectorMethod::Unit | VectorMethod::PlusZ => self.take_row(whole)?,
+            VectorMethod::ToVector => self.take_row(2)?,
+            _ => self.take()?,
+        };
+        let at = |start: Register, index: u8| Register(start.0.saturating_add(index));
+        let maths = |to, from, function| Instruction::Maths { to, from, function };
+        let squared = |to| Instruction::Dot {
+            to,
+            left: from,
+            right: from,
+            width,
+        };
+        match method {
+            VectorMethod::LengthSquared => self.add(squared(to), span),
+            VectorMethod::Length => {
+                self.add(squared(to), span);
+                self.add(maths(to, to, Maths::Sqrt), span);
+            }
+            VectorMethod::Unit => {
+                let by = self.take()?;
+                self.add(squared(by), span);
+                self.add(maths(by, by, Maths::Sqrt), span);
+                self.release(by);
+                let divide = Instruction::DivideVector {
+                    to,
+                    from,
+                    by,
+                    width,
+                };
+                self.add(divide, span);
+            }
+            VectorMethod::Sum => {
+                self.add(maths(to, from, Maths::Abs), span);
+                let right = self.take()?;
+                for index in 1..width {
+                    self.add(maths(right, at(from, index), Maths::Abs), span);
+                    let left = to;
+                    self.add(Instruction::AddDouble { to, left, right }, span);
+                }
+                self.release(right);
+            }
+            VectorMethod::Angle => {
+                let (y, x) = (at(from, 1), from);
+                self.add(Instruction::Direction { to, y, x }, span);
+            }
+            VectorMethod::PlusZ => {
+                let (left, right) = (at(from, 2), by);
+                let last = at(to, 2);
+                let add = Instruction::AddDouble {
+                    to: last,
+                    left,
+                    right,
+                };
+                self.add(add, span);
+                if to != from {
+                    self.move_row(to, from, 2, span);
+                }
+            }
+            VectorMethod::ToVector => {
+                self.add(maths(at(to, 1), from, Maths::Sin), span);
+                self.add(maths(to, from, Maths::Cos), span);
+            }
+        }
+        Ok(to)
     }
 
     /// Calculates with one or two vectors.

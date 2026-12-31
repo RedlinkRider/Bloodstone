@@ -1,8 +1,8 @@
 //! Vectors: rows of numbers, and their parts.
 
-use super::tree::{ExpressionId, ExpressionKind, Place};
+use super::tree::{ExpressionId, ExpressionKind, Place, VectorMethod};
 use super::{Checker, Found};
-use crate::parse::tree::{self as parsed, BinaryOperator, Name};
+use crate::parse::tree::{self as parsed, Argument, BinaryOperator, Name};
 use crate::source::Span;
 use crate::types::{Field, Type};
 
@@ -13,6 +13,26 @@ const PARTS: &[(&str, u8, Type)] = &[
     ("z", 2, Type::Double),
     ("xy", 0, Type::Vector2),
 ];
+
+const METHODS: [(&str, VectorMethod); 7] = [
+    ("Length", VectorMethod::Length),
+    ("LengthSquared", VectorMethod::LengthSquared),
+    ("Sum", VectorMethod::Sum),
+    ("Unit", VectorMethod::Unit),
+    ("Angle", VectorMethod::Angle),
+    ("PlusZ", VectorMethod::PlusZ),
+    ("ToVector", VectorMethod::ToVector),
+];
+
+/// The method of a vector, or of a number, with that name.
+pub(super) fn method_of(whole: Type, name: &str) -> Option<VectorMethod> {
+    let found = METHODS.iter().find(|it| it.0.eq_ignore_ascii_case(name));
+    found.map(|it| it.1).filter(|method| match method {
+        VectorMethod::PlusZ => whole == Type::Vector3,
+        VectorMethod::ToVector => is_number(whole),
+        _ => whole.is_vector(),
+    })
+}
 
 impl Checker<'_, '_> {
     /// Checks a vector such as `(1, 2)`. Smaller ones can be parts of it.
@@ -85,6 +105,41 @@ impl Checker<'_, '_> {
         Found::Value(vector)
     }
 
+    /// A call of a method of vectors.
+    pub(super) fn vector_method(
+        &mut self,
+        method: VectorMethod,
+        vector: ExpressionId,
+        arguments: &[Argument<'_>],
+        span: Span,
+    ) -> Found {
+        let mut argument = None;
+        if method == VectorMethod::ToVector {
+            // QUIRK(tovector-ignores-its-arguments): seen in UZDoom 5.0.4.
+            self.checked.expressions.truncate(vector.0 + 1);
+            self.convert(vector, Type::Double);
+        } else {
+            let entry = METHODS.iter().find(|it| it.1 == method);
+            let count = usize::from(method == VectorMethod::PlusZ);
+            let name = entry.map_or("", |it| it.0);
+            let values = self.plain_arguments(name, count..=count, arguments, span);
+            let Some(values) = values else {
+                return Found::Neither;
+            };
+            argument = values.first().copied();
+        }
+        if let Some(argument) = argument {
+            self.convert(argument, Type::Double);
+        }
+        let result = match method {
+            VectorMethod::ToVector => Some(Type::Vector2),
+            VectorMethod::Unit | VectorMethod::PlusZ => self.type_of(vector),
+            _ => Some(Type::Double),
+        };
+        let kind = ExpressionKind::VectorMethod(method, vector, argument);
+        self.add(kind, result, span)
+    }
+
     /// A calculation that has a vector as one of its values, or an operator that
     /// needs one.
     pub(super) fn calculated_vector(
@@ -139,9 +194,12 @@ impl Checker<'_, '_> {
     }
 }
 
+fn is_number(it: Type) -> bool {
+    it.is_whole() || matches!(it, Type::Bool | Type::Double)
+}
+
 /// What a calculation with vectors gives, if there is one for these types.
 fn result_of(operator: BinaryOperator, left: Type, right: Type) -> Option<Type> {
-    let is_number = |it: Type| it.is_whole() || matches!(it, Type::Bool | Type::Double);
     let is_same = left == right && left.is_vector();
     match operator {
         // QUIRK(a-vector3-and-a-vector2): `z` stays as it is. Seen in UZDoom 5.0.4.

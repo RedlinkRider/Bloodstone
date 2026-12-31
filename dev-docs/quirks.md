@@ -576,6 +576,16 @@ Sub(b: First(), a: Second())                     // calls Second, then First
 
 `VectorAngle(F(), G())` calls `G` first, while `atan2(F(), G())` goes from left to right.
 
+### ToVector ignores its arguments
+
+`angle.ToVector()` gives the vector of length 1 with that angle. Whatever stands between the brackets is not evaluated and not even checked, so a length given there has no effect. Bloodstone still reports names that it does not know.
+
+```c
+double angle = 90;
+angle.ToVector(100)                              // about (0, 1), not (0, 100)
+angle.ToVector() * 100                           // about (0, 100)
+```
+
 ### The last value for a parameter counts
 
 A call may give a parameter two values. The first one is not evaluated, and not even checked. UZDoom also ignores an unknown name in it, which Bloodstone reports. This happens easily, because an argument without a name goes on behind the one before it:
@@ -644,6 +654,10 @@ With `double x = 1`, `(x, 1) + ((x = 5), 2)` starts with 10 or 6, depending on t
 ### A local vector as an out argument
 
 UZDoom stops while loading if a variable with a vector is passed to an `out` parameter. Only its numbers and vectors in fields work. Bloodstone allows all of them.
+
+### ToVector of a constant
+
+`(60.0).ToVector()` takes the angle from a wrong place in memory. With a variable it works. Bloodstone gives the right vector for both.
 
 ### Dividing the lowest int by -1
 

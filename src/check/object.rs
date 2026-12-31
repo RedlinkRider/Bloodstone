@@ -1,6 +1,7 @@
 //! Objects: where they fit, and their members.
 
 use super::tree::{ExpressionId, ExpressionKind, Place};
+use super::vector::method_of;
 use super::{Called, Checker, Found, NO_NUMBER};
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
@@ -246,6 +247,9 @@ impl Checker<'_, '_> {
         let Some((object, found)) = object.and_then(|it| Some((it, self.type_of(it)?))) else {
             return Found::Neither;
         };
+        if let Some(method) = method_of(found, name.text) {
+            return Found::VectorMethod(method, object);
+        }
         let member = match found {
             Type::Object(class) | Type::Struct(class) => {
                 self.program.index.member_named(class, name.text)

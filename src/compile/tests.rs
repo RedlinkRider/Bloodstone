@@ -534,3 +534,50 @@ fn vectors_calculate_in_place() {
     ];
     assert_eq!(words, expected);
 }
+
+/// The result often takes the registers of the vector, so the order matters.
+#[test]
+fn methods_of_vectors_read_before_they_set() {
+    let text = listing(
+        "class T { static void F(Vector3 a, double x) {
+            x = a.Length(); x = a.LengthSquared(); x = (-a).Sum() + a.x * x; a = (-a).Unit(); x = a.Angle();
+            a = a.PlusZ(x + x); a = (-a).PlusZ(x); a.xy = (x + x).ToVector(); } }",
+    );
+    let text = text.unwrap();
+    let words = text
+        .lines()
+        .skip(1)
+        .map(|line| line.split_whitespace().skip(2));
+    let words: Vec<_> = words.map(|it| it.collect::<Vec<_>>().join(" ")).collect();
+    let expected = [
+        "dot.3 r4 = r0 dot r0",
+        "maths r3 = sqrt r4",
+        "dot.3 r3 = r0 dot r0",
+        "neg.3 r4 = -r0",
+        "maths r4 = abs r4",
+        "maths r5 = abs r5",
+        "add.dbl r4 = r4 + r5",
+        "maths r5 = abs r6",
+        "add.dbl r4 = r4 + r5",
+        "mul.dbl r5 = r0 * r3",
+        "add.dbl r3 = r4 + r5",
+        "neg.3 r4 = -r0",
+        "dot.3 r7 = r4 dot r4",
+        "maths r7 = sqrt r7",
+        "div.3 r0 = r4 / r7",
+        "atan2 r3 = r1, r0",
+        "add.dbl r4 = r3 + r3",
+        "add.dbl r6 = r2 + r4",
+        "move.2 r4 = r0",
+        "move.3 r0 = r4",
+        "neg.3 r4 = -r0",
+        "add.dbl r6 = r6 + r3",
+        "move.3 r0 = r4",
+        "add.dbl r4 = r3 + r3",
+        "maths r5 = sin r4",
+        "maths r4 = cos r4",
+        "move.2 r0 = r4",
+        "return",
+    ];
+    assert_eq!(words, expected);
+}

@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use super::constant::extreme;
-use super::tree::{ExpressionId, ExpressionKind};
+use super::tree::{ExpressionId, ExpressionKind, VectorMethod};
 use super::{Checker, Found, wrong_count};
 use crate::maths::{BuiltIn, Extreme, Maths};
 use crate::parse::tree::Argument;
@@ -20,13 +20,24 @@ impl Checker<'_, '_> {
         let count = match function {
             BuiltIn::Extreme(_) => 2..=usize::MAX,
             BuiltIn::Clamp => 3..=3,
-            BuiltIn::ATan2 | BuiltIn::VectorAngle => 2..=2,
+            BuiltIn::ATan2 | BuiltIn::VectorAngle => 1..=2,
             BuiltIn::Abs | BuiltIn::Maths(_) => 1..=1,
         };
         let values = self.plain_arguments(function.name(), count, arguments, span);
         let Some(values) = values else {
             return Found::Neither;
         };
+        if let (BuiltIn::ATan2 | BuiltIn::VectorAngle, &[vector]) = (function, &values[..]) {
+            if !self.is_vector(vector) {
+                let found = self.type_of(vector).map(|it| self.described(it));
+                let message = format!("expected a vector, found {}", found.unwrap_or_default());
+                let value = arguments.first().map(|it| self.span(it.value.id));
+                self.errors.report(value.unwrap_or(span), message);
+                return Found::Neither;
+            }
+            let kind = ExpressionKind::VectorMethod(VectorMethod::Angle, vector, None);
+            return self.add(kind, Some(Type::Double), span);
+        }
         // Every number fits a `double`, and nothing else does.
         let are_numbers = values.iter().map(|it| self.expect(*it, Type::Double));
         if are_numbers.filter(|it| !it).count() > 0 {

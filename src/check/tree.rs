@@ -31,6 +31,7 @@ impl Body {
                 | ExpressionKind::Step(Place::Part { named, .. }, _) => *named,
                 ExpressionKind::Convert(first)
                 | ExpressionKind::Maths(_, first)
+                | ExpressionKind::VectorMethod(_, first, _)
                 | ExpressionKind::Clamp { value: first, .. }
                 | ExpressionKind::Abs(first)
                 | ExpressionKind::Direction { y: first, .. }
@@ -244,6 +245,9 @@ pub(crate) enum ExpressionKind {
     Owner(ExpressionId),
     /// A vector made of numbers and smaller vectors.
     Vector(Vec<ExpressionId>),
+    /// What a method of vectors gives for a vector or number. Only one of them has
+    /// an argument, a `double`.
+    VectorMethod(VectorMethod, ExpressionId, Option<ExpressionId>),
     /// Has as many arguments as the function has parameters.
     Call(FunctionId, Vec<ExpressionId>),
     /// The same for a virtual function, with the object as the first argument.
@@ -286,6 +290,23 @@ pub(crate) enum ExpressionKind {
     Change(Place, BinaryOperator, ExpressionId),
     /// Adds 1 to a variable or field or subtracts it.
     Step(Place, Step),
+}
+
+/// A method of vectors that is part of the language.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum VectorMethod {
+    Length,
+    LengthSquared,
+    /// All numbers added up without their signs.
+    Sum,
+    /// The vector with the same direction and the length 1.
+    Unit,
+    /// The direction of `x` and `y` in degrees.
+    Angle,
+    /// The vector with something added to its `z`.
+    PlusZ,
+    /// The vector of length 1 with the direction of a number in degrees.
+    ToVector,
 }
 
 /// What can be set to a value.

@@ -21,7 +21,7 @@ use named::{DefaultValue, constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
 use tree::{
     Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch,
-    Target,
+    Target, VectorMethod,
 };
 
 /// Checks all functions. The result has one entry for each, which is missing
@@ -53,6 +53,8 @@ enum Found {
     /// A call of a `void` function.
     Nothing(ExpressionId),
     Function(Called),
+    /// A method of vectors that a call names, and what stands before it.
+    VectorMethod(VectorMethod, ExpressionId),
     /// A name that is only part of a call, or something reported already.
     Neither,
 }
@@ -468,7 +470,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         }
         match self.found(root.id) {
             Found::Value(id) | Found::Nothing(id) => Some(Root { id, first }),
-            Found::Function(..) | Found::Neither => None,
+            Found::Function(..) | Found::VectorMethod(..) | Found::Neither => None,
         }
     }
 
@@ -702,6 +704,9 @@ impl<'all, 'text> Checker<'all, 'text> {
             (parsed::ExpressionKind::Call(called, arguments), _) => {
                 match (self.body.meanings.get(called.0), self.found(*called)) {
                     (_, Found::Function(called)) => self.call(called, arguments, span),
+                    (_, Found::VectorMethod(method, vector)) => {
+                        self.vector_method(method, vector, arguments, span)
+                    }
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
                     (Some(&Meaning::BuiltIn(it)), _) => self.built_in(it, arguments, span),
                     _ => Found::Neither,
@@ -1189,7 +1194,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(self.span(id), message);
                 None
             }
-            Found::Function(..) | Found::Neither => None,
+            Found::Function(..) | Found::VectorMethod(..) | Found::Neither => None,
         }
     }
 

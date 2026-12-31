@@ -302,6 +302,9 @@ impl Compiler<'_> {
             }
             ExpressionKind::Local(index, offset) => return Ok(self.part_of(index, offset)),
             ExpressionKind::Vector(ref parts) => return self.vector(id, parts),
+            ExpressionKind::VectorMethod(method, vector, argument) => {
+                return self.vector_method(method, vector, argument, span);
+            }
             ExpressionKind::Part(local, field) => {
                 return self.part(id, local, field, span);
             }
