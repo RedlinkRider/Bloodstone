@@ -61,9 +61,15 @@ impl Compiler<'_> {
         // The result can take the place of the vector, so nothing may be set before
         // it was read.
         let to = match method {
-            VectorMethod::Unit | VectorMethod::PlusZ => self.take_row(whole)?,
+            VectorMethod::Unit
+            | VectorMethod::Conjugate
+            | VectorMethod::Inverse
+            | VectorMethod::PlusZ => self.take_row(whole)?,
             VectorMethod::ToVector => self.take_row(2)?,
-            _ => self.take()?,
+            VectorMethod::Length
+            | VectorMethod::LengthSquared
+            | VectorMethod::Sum
+            | VectorMethod::Angle => self.take()?,
         };
         let at = |start: Register, index: u8| Register(start.0.saturating_add(index));
         let maths = |to, from, function| Instruction::Maths { to, from, function };
@@ -87,6 +93,20 @@ impl Compiler<'_> {
                 let divide = Instruction::DivideVector {
                     to,
                     from,
+                    by,
+                    width,
+                };
+                self.add(divide, span);
+            }
+            VectorMethod::Conjugate => self.conjugate(to, from, span),
+            VectorMethod::Inverse => {
+                let by = self.take()?;
+                self.add(squared(by), span);
+                self.conjugate(to, from, span);
+                self.release(by);
+                let divide = Instruction::DivideVector {
+                    to,
+                    from: to,
                     by,
                     width,
                 };
@@ -127,6 +147,17 @@ impl Compiler<'_> {
         Ok(to)
     }
 
+    /// Turns the signs of a `Quat` around, but not that of `w`.
+    fn conjugate(&mut self, to: Register, from: Register, span: Span) {
+        let width = 3;
+        self.add(Instruction::NegVector { to, from, width }, span);
+        if to != from {
+            let last = |it: Register| Register(it.0.saturating_add(width));
+            let (to, from) = (last(to), last(from));
+            self.add(Instruction::Move { to, from }, span);
+        }
+    }
+
     /// Calculates with one or two vectors.
     pub(super) fn vectors(
         &mut self,
@@ -150,6 +181,20 @@ impl Compiler<'_> {
         types: [Option<Type>; 2],
         span: Span,
     ) {
+        if operator == BinaryOperator::Multiply && types[0] == Some(Type::Quat) {
+            let instruction = match types[1] {
+                Some(Type::Quat) => Some(Instruction::MulQuat { to, left, right }),
+                Some(Type::Vector3) => {
+                    let (quat, vector) = (left, right);
+                    Some(Instruction::TurnVector { to, quat, vector })
+                }
+                _ => None,
+            };
+            if let Some(instruction) = instruction {
+                self.add(instruction, span);
+                return;
+            }
+        }
         let [first, second] = types.map(|it| it.filter(|it| it.is_vector()).map(Type::width));
         // A number is multiplied with a vector as the vector with the number.
         let (from, by) = if first.is_some() {

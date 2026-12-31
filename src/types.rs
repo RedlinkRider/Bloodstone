@@ -14,6 +14,8 @@ pub enum Type {
     Vector2,
     Vector3,
     Vector4,
+    /// A rotation in space, as four `double` in a row.
+    Quat,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
@@ -42,13 +44,14 @@ impl Type {
         match self {
             Self::Vector2 => 2,
             Self::Vector3 => 3,
-            Self::Vector4 => 4,
+            Self::Vector4 | Self::Quat => 4,
             _ => 1,
         }
     }
 
+    /// Whether a value is several numbers in a row, also for a `Quat`.
     pub(crate) const fn is_vector(self) -> bool {
-        matches!(self, Self::Vector2 | Self::Vector3 | Self::Vector4)
+        self.width() > 1
     }
 
     /// Whether it is an `int` or `uint`, which have the same bits.
@@ -71,6 +74,7 @@ impl Type {
             Self::Vector2 => "Vector2",
             Self::Vector3 => "Vector3",
             Self::Vector4 => "Vector4",
+            Self::Quat => "Quat",
             Self::Null => "null",
             Self::Object(_) | Self::Struct(_) => return None,
         })

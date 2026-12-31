@@ -4,9 +4,9 @@ use super::tree::{ExpressionId, ExpressionKind, Place, VectorMethod};
 use super::{Checker, Found};
 use crate::parse::tree::{self as parsed, Argument, BinaryOperator, Name};
 use crate::source::Span;
-use crate::types::{Field, Type};
+use crate::types::{Field, MAX_WIDTH, Type};
 
-/// The parts of a vector, with the first number that each has and its type.
+/// The parts of a vector or `Quat`, with the first number that each has and its type.
 const PARTS: &[(&str, u8, Type)] = &[
     ("x", 0, Type::Double),
     ("y", 1, Type::Double),
@@ -16,12 +16,14 @@ const PARTS: &[(&str, u8, Type)] = &[
     ("xyz", 0, Type::Vector3),
 ];
 
-const METHODS: [(&str, VectorMethod); 7] = [
+const METHODS: [(&str, VectorMethod); 9] = [
     ("Length", VectorMethod::Length),
     ("LengthSquared", VectorMethod::LengthSquared),
     ("Sum", VectorMethod::Sum),
     ("Unit", VectorMethod::Unit),
     ("Angle", VectorMethod::Angle),
+    ("Conjugate", VectorMethod::Conjugate),
+    ("Inverse", VectorMethod::Inverse),
     ("PlusZ", VectorMethod::PlusZ),
     ("ToVector", VectorMethod::ToVector),
 ];
@@ -32,7 +34,11 @@ pub(super) fn method_of(whole: Type, name: &str) -> Option<VectorMethod> {
     found.map(|it| it.1).filter(|method| match method {
         VectorMethod::PlusZ => whole == Type::Vector3,
         VectorMethod::ToVector => is_number(whole),
-        _ => whole.is_vector(),
+        VectorMethod::Conjugate | VectorMethod::Inverse => whole == Type::Quat,
+        VectorMethod::Sum | VectorMethod::Angle => whole.is_vector() && whole != Type::Quat,
+        VectorMethod::Length | VectorMethod::LengthSquared | VectorMethod::Unit => {
+            whole.is_vector()
+        }
     })
 }
 
@@ -40,27 +46,45 @@ impl Checker<'_, '_> {
     /// Checks a vector such as `(1, 2)`. Smaller ones can be parts of it.
     pub(super) fn vector(&mut self, parts: &[parsed::ExpressionId], span: Span) -> Found {
         let values: Vec<_> = parts.iter().map(|it| self.value(*it)).collect();
-        let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
+        let values = values.into_iter().collect::<Option<Vec<_>>>();
+        let Some((values, width)) = values.and_then(|it| self.in_a_row(it)) else {
             return Found::Neither;
         };
-        let mut are_numbers = true;
-        for value in &values {
-            if !self.is_vector(*value) {
-                are_numbers &= self.expect(*value, Type::Double);
-                self.convert(*value, Type::Double);
-            }
-        }
-        if !are_numbers {
-            return Found::Neither;
-        }
-        let widths = values.iter().filter_map(|it| self.type_of(*it));
-        let width = widths.map(Type::width).sum();
         let Some(result) = Type::vector(width) else {
             let message = format!("a vector has at most 4 numbers, found {width}");
             self.errors.report(span, message);
             return Found::Neither;
         };
         self.add(ExpressionKind::Vector(values), Some(result), span)
+    }
+
+    /// Checks what makes a `Quat`, such as `Quat(1, 2, 3, 4)`.
+    pub(super) fn quat(&mut self, arguments: &[Argument<'_>], span: Span) -> Found {
+        let values = self.plain_arguments("Quat", 1..=MAX_WIDTH, arguments, span);
+        let Some((values, width)) = values.and_then(|it| self.in_a_row(it)) else {
+            return Found::Neither;
+        };
+        if width != MAX_WIDTH {
+            let message = format!("a `Quat` has {MAX_WIDTH} numbers, found {width}");
+            self.errors.report(span, message);
+            return Found::Neither;
+        }
+        self.add(ExpressionKind::Vector(values), Some(Type::Quat), span)
+    }
+
+    /// Makes a `double` of all but smaller vectors, and counts the numbers.
+    fn in_a_row(&mut self, values: Vec<ExpressionId>) -> Option<(Vec<ExpressionId>, usize)> {
+        let mut are_numbers = true;
+        for value in &values {
+            let result = self.type_of(*value);
+            if !result.is_some_and(|it| (2..MAX_WIDTH).contains(&it.width())) {
+                are_numbers &= self.expect(*value, Type::Double);
+                self.convert(*value, Type::Double);
+            }
+        }
+        let widths = values.iter().filter_map(|it| self.type_of(*it));
+        let width = widths.map(Type::width).sum();
+        are_numbers.then_some((values, width))
     }
 
     /// A part of a vector that lies in a variable or field.
@@ -131,8 +155,14 @@ impl Checker<'_, '_> {
         }
         let result = match method {
             VectorMethod::ToVector => Some(Type::Vector2),
-            VectorMethod::Unit | VectorMethod::PlusZ => self.type_of(vector),
-            _ => Some(Type::Double),
+            VectorMethod::Unit
+            | VectorMethod::Conjugate
+            | VectorMethod::Inverse
+            | VectorMethod::PlusZ => self.type_of(vector),
+            VectorMethod::Length
+            | VectorMethod::LengthSquared
+            | VectorMethod::Sum
+            | VectorMethod::Angle => Some(Type::Double),
         };
         let kind = ExpressionKind::VectorMethod(method, vector, argument);
         self.add(kind, result, span)
@@ -204,11 +234,16 @@ fn result_of(operator: BinaryOperator, left: Type, right: Type) -> Option<Type> 
         BinaryOperator::Add | BinaryOperator::Subtract => {
             (is_same || (left, right) == (Type::Vector3, Type::Vector2)).then_some(left)
         }
+        BinaryOperator::Multiply
+            if left == Type::Quat && matches!(right, Type::Quat | Type::Vector3) =>
+        {
+            Some(right)
+        }
         BinaryOperator::Multiply if is_number(left) && right.is_vector() => Some(right),
         BinaryOperator::Multiply | BinaryOperator::Divide => {
             (left.is_vector() && is_number(right)).then_some(left)
         }
-        BinaryOperator::Dot => is_same.then_some(Type::Double),
+        BinaryOperator::Dot => (is_same && left != Type::Quat).then_some(Type::Double),
         BinaryOperator::Cross => (is_same && left == Type::Vector3).then_some(left),
         BinaryOperator::Equal | BinaryOperator::NotEqual | BinaryOperator::Like => {
             is_same.then_some(Type::Bool)

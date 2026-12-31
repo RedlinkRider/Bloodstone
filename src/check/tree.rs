@@ -243,7 +243,7 @@ pub(crate) enum ExpressionKind {
     /// The object of a field that the expression around it sets. It has no
     /// value itself.
     Owner(ExpressionId),
-    /// A vector made of numbers and smaller vectors.
+    /// A vector or `Quat` made of numbers and smaller vectors.
     Vector(Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has
     /// an argument, a `double`.
@@ -292,7 +292,7 @@ pub(crate) enum ExpressionKind {
     Step(Place, Step),
 }
 
-/// A method of vectors that is part of the language.
+/// A method of vectors or of `Quat` that is part of the language.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum VectorMethod {
     Length,
@@ -303,6 +303,10 @@ pub(crate) enum VectorMethod {
     Unit,
     /// The direction of `x` and `y` in degrees.
     Angle,
+    /// The `Quat` that turns back, if its length is 1.
+    Conjugate,
+    /// The `Quat` that turns back and has the opposite length.
+    Inverse,
     /// The vector with something added to its `z`.
     PlusZ,
     /// The vector of length 1 with the direction of a number in degrees.

@@ -663,6 +663,10 @@ UZDoom stops while loading if a variable with a vector is passed to an `out` par
 
 `(60.0).ToVector()` takes the angle from a wrong place in memory. With a variable it works. Bloodstone gives the right vector for both.
 
+### Leaving out a Quat before another argument
+
+With `static void F(Quat a = Quat(0, 0, 0, 1), int b = 2)`, the call `F(b: 3)` is an error in UZDoom, which takes the default value for a `Vector4`. `F()` works. Bloodstone allows both.
+
 ### Dividing the lowest int by -1
 
 `/` and `%` crash the whole game. Bloodstone wraps around: the results are the lowest `int` and 0.

@@ -707,6 +707,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                     (_, Found::VectorMethod(method, vector)) => {
                         self.vector_method(method, vector, arguments, span)
                     }
+                    (Some(&Meaning::Cast(Type::Quat)), _) => self.quat(arguments, span),
                     (Some(&Meaning::Cast(needed)), _) => self.cast(needed, arguments, span),
                     (Some(&Meaning::BuiltIn(it)), _) => self.built_in(it, arguments, span),
                     _ => Found::Neither,

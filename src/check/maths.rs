@@ -28,7 +28,7 @@ impl Checker<'_, '_> {
             return Found::Neither;
         };
         if let (BuiltIn::ATan2 | BuiltIn::VectorAngle, &[vector]) = (function, &values[..]) {
-            if !self.is_vector(vector) {
+            if !self.is_vector(vector) || self.type_of(vector) == Some(Type::Quat) {
                 let found = self.type_of(vector).map(|it| self.described(it));
                 let message = format!("expected a vector, found {}", found.unwrap_or_default());
                 let value = arguments.first().map(|it| self.span(it.value.id));

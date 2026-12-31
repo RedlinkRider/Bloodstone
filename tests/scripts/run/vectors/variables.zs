@@ -8,6 +8,7 @@ class Checks
 	static void Swap(out Vector2 a, out Vector2 b) { Vector2 c = a; a = b; b = c; }
 	static double Moved(out Vector3 way) { way += (1, 1, 1); return way.x; }
 	static Vector3 Kept(Vector3 way) { Twice(way); return way; }
+	static Quat Usual(Quat q = Quat(1, 2, 3, 4), Quat r = Quat(0, 0, 0, 1)) { return q * r; }
 
 	static void Run()
 	{
@@ -21,5 +22,7 @@ class Checks
 		Test.Equal(before, 7); Test.Equal(after, 6);
 		// UZDoom loses a number here.
 		Test.Equal(d.x * 1000 + d.y * 100 + d.z * 10 + d.w, 8912);
+		// Nor can it leave out a `Quat` before an argument with a name.
+		Quat q = Usual(r: Quat(1, 2, 3, 4)); Test.Equal(q.x * 1000 + q.y * 100 + q.z * 10 + q.w, 9842);
 	}
 }

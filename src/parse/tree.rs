@@ -131,6 +131,7 @@ pub(crate) enum TypeName<'text> {
     Vector2,
     Vector3,
     Vector4,
+    Quat,
     /// What a script declares
     Named(Name<'text>),
 }
@@ -145,6 +146,7 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
     ("vector2", TypeName::Vector2),
     ("vector3", TypeName::Vector3),
     ("vector4", TypeName::Vector4),
+    ("quat", TypeName::Quat),
 ];
 
 /// The other types that ZScript has by itself.
@@ -161,7 +163,6 @@ const UNSUPPORTED_TYPES: &[&str] = &[
     "map",
     "mapiterator",
     "name",
-    "quat",
     "sbyte",
     "short",
     "sound",

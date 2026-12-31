@@ -390,7 +390,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             return Meaning::Function(function);
         }
         let needed = TypeName::find(text).and_then(TypeName::value);
-        if let Some(needed) = needed.filter(|it| !it.is_vector()) {
+        if let Some(needed) = needed.filter(|it| !it.is_vector() || *it == Type::Quat) {
             return Meaning::Cast(needed);
         }
         if let Some(found) = BuiltIn::find(text) {
