@@ -13,11 +13,13 @@ impl Checker<'_, '_> {
     pub(super) fn fits(&self, found: Type, needed: Type) -> bool {
         match (found, needed) {
             // An object is true unless it is `null`.
-            (Type::Object(_) | Type::Null, Type::Bool)
-            | (Type::Null, Type::Object(_) | Type::Null) => true,
+            (Type::Object(_) | Type::Null | Type::Struct(_), Type::Bool)
+            | (Type::Null, Type::Object(_) | Type::Null | Type::Struct(_)) => true,
             (Type::Object(found), Type::Object(needed)) => {
                 self.program.index.is_kind_of(found, needed)
             }
+            (Type::Struct(found), Type::Struct(needed)) => found == needed,
+            (Type::Struct(_), _) | (_, Type::Struct(_)) => false,
             _ => !found.is_object() && !needed.is_object(),
         }
     }
@@ -73,7 +75,9 @@ impl Checker<'_, '_> {
             self.errors.report(span, NO_NUMBER);
             return None;
         }
-        let are_objects = first.is_object() && second.is_object();
+        let are_objects = [first, second]
+            .iter()
+            .all(|it| it.is_object() || matches!(it, Type::Struct(_)));
         if !are_objects || !self.fits(first, second) && !self.fits(second, first) {
             let (first, second) = (self.described(first), self.described(second));
             let message = format!("{first} cannot be compared with {second}");
@@ -323,39 +327,81 @@ impl Checker<'_, '_> {
         found
     }
 
-    /// Whether a variable is an `out` parameter.
+    /// Whether a variable is an `out` parameter, but not a struct. Those are
+    /// alike with and without the word.
     pub(super) fn is_out(&self, local: usize) -> bool {
-        self.parameters.get(local).is_some_and(|it| it.is_out)
+        let parameter = self.parameters.get(local);
+        parameter.is_some_and(|it| it.is_out && !matches!(it.needed, Type::Struct(_)))
     }
 
-    /// The argument for an `out` parameter: a variable or field whose place the
-    /// function gets, or `null`.
+    /// Whether an expression is a struct that a parameter stands for. Unlike other
+    /// structs, it can be `null` and be compared.
+    // QUIRK(only-a-passed-struct-can-be-null): seen in UZDoom 5.0.4.
+    pub(super) fn is_reference(&self, id: ExpressionId) -> bool {
+        let expression = self.checked.expressions.get(id.0);
+        expression.is_some_and(|it| {
+            matches!(it.result, Some(Type::Struct(_)))
+                && matches!(it.kind, ExpressionKind::Local(local)
+                    if self.parameters.get(local).is_some_and(|it| it.is_place()))
+        })
+    }
+
+    /// Two values that are compared. A struct can be, if at least one side is a
+    /// parameter.
+    pub(super) fn both_compared(
+        &mut self,
+        left: parsed::ExpressionId,
+        right: parsed::ExpressionId,
+    ) -> Option<(ExpressionId, ExpressionId)> {
+        let (first, second) = (self.found(left), self.found(right));
+        if let (Found::Value(first), Found::Value(second)) = (first, second)
+            && (self.is_reference(first) || self.is_reference(second))
+        {
+            let are_same = self.type_of(first) == self.type_of(second);
+            for id in [first, second] {
+                if are_same && let Some(expression) = self.checked.expressions.get_mut(id.0) {
+                    expression.kind = place_of(&expression.kind, expression.result)?.0;
+                }
+            }
+            if are_same {
+                return Some((first, second));
+            }
+        }
+        self.both(left, right)
+    }
+
+    /// The argument for an `out` parameter or a struct: a variable or field whose
+    /// place the function gets, or `null`.
     pub(super) fn reference(
         &mut self,
         id: parsed::ExpressionId,
         needed: Type,
     ) -> Option<ExpressionId> {
-        let argument = self.value(id)?;
+        let is_struct = matches!(needed, Type::Struct(_));
+        let argument = if is_struct {
+            self.owner(id)?
+        } else {
+            self.value(id)?
+        };
         let expression = self.checked.expressions.get_mut(argument.0)?;
         let (found, span) = (expression.result?, expression.span);
-        let (kind, is_float) = match expression.kind {
+        if matches!(expression.kind, ExpressionKind::Null) {
             // QUIRK(null-as-an-out-argument): seen in UZDoom 5.0.4.
-            ExpressionKind::Null => return Some(argument),
-            ExpressionKind::Local(0) if self.is_method => {
-                let message = "`self` is always the object that the function belongs to";
-                self.errors.report(span, message);
-                return None;
-            }
-            ExpressionKind::Local(it) => (ExpressionKind::PlaceOf(it, Field::whole(found)), false),
-            ExpressionKind::Part(it, field) => (ExpressionKind::PlaceOf(it, field), field.is_float),
-            ExpressionKind::Field(object, field) => {
-                (ExpressionKind::PlaceOfField(object, field), field.is_float)
-            }
-            _ => {
-                let message = "an `out` parameter needs a variable or field";
-                self.errors.report(span, message);
-                return None;
-            }
+            return Some(argument);
+        }
+        if is_struct && found != needed {
+            self.mismatch(span, found, needed);
+            return None;
+        }
+        if self.is_method && matches!(expression.kind, ExpressionKind::Local(0)) {
+            let message = "`self` is always the object that the function belongs to";
+            self.errors.report(span, message);
+            return None;
+        }
+        let Some((kind, is_float)) = place_of(&expression.kind, expression.result) else {
+            let message = "an `out` parameter needs a variable or field";
+            self.errors.report(span, message);
+            return None;
         };
         if found != needed {
             let (needed, found) = (self.described(needed), self.described(found));
@@ -458,4 +504,17 @@ impl Checker<'_, '_> {
         }
         Some(named)
     }
+}
+
+/// The expression for the place of a variable or field, and whether that is a
+/// `float`. Nothing else has a place.
+fn place_of(kind: &ExpressionKind, result: Option<Type>) -> Option<(ExpressionKind, bool)> {
+    Some(match *kind {
+        ExpressionKind::Local(it) => (ExpressionKind::PlaceOf(it, Field::whole(result?)), false),
+        ExpressionKind::Part(it, field) => (ExpressionKind::PlaceOf(it, field), field.is_float),
+        ExpressionKind::Field(object, field) => {
+            (ExpressionKind::PlaceOfField(object, field), field.is_float)
+        }
+        _ => return None,
+    })
 }

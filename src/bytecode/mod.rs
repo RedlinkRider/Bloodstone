@@ -379,7 +379,6 @@ pub(crate) enum Instruction {
         field: u16,
     },
     /// Sets `to` to the place that lies `field` values behind another one.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no struct can be passed yet"))]
     MovePlace {
         to: Register,
         place: Register,
@@ -404,7 +403,6 @@ pub(crate) enum Instruction {
         from: Register,
     },
     /// Sets `to` to 1 if both are the same place, otherwise to 0.
-    #[cfg_attr(not(test), expect(dead_code, reason = "no struct can be passed yet"))]
     EqualPlace {
         to: Register,
         left: Register,

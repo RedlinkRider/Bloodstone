@@ -131,7 +131,7 @@ impl<'all> Checker<'all, '_> {
             .iter()
             .zip(function.parameter_types())
             .map(|(argument, parameter)| match argument {
-                Some(it) if parameter.is_out => self.reference(it.value.id, parameter.needed),
+                Some(it) if parameter.is_place() => self.reference(it.value.id, parameter.needed),
                 Some(it) => self.value(it.value.id),
                 None => left_out.next().flatten(),
             })
@@ -142,7 +142,7 @@ impl<'all> Checker<'all, '_> {
             return None;
         }
         let by_value = values.iter().zip(function.parameter_types());
-        for (value, parameter) in by_value.filter(|it| !it.1.is_out) {
+        for (value, parameter) in by_value.filter(|it| !it.1.is_place()) {
             self.convert(*value, parameter.needed);
         }
         for index in (before.len()..).take(after.len()) {

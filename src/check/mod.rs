@@ -707,7 +707,12 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.add_found(kind, span)
             }
             (parsed::ExpressionKind::Binary(operator, left, right), _) => {
-                let parts = self.both(*left, *right);
+                let parts = match operator {
+                    BinaryOperator::Equal | BinaryOperator::NotEqual => {
+                        self.both_compared(*left, *right)
+                    }
+                    _ => self.both(*left, *right),
+                };
                 let kind =
                     parts.and_then(|(left, right)| self.binary(*operator, left, right, span));
                 self.add_found(kind, span)
@@ -731,7 +736,11 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.ask(condition);
                 if self.is_object(then) || self.is_object(otherwise) {
                     let kind = ExpressionKind::Conditional(condition, then, otherwise);
-                    let result = self.common(then, otherwise, span);
+                    let mut result = self.common(then, otherwise, span);
+                    if matches!(result, Some(Type::Struct(_))) {
+                        self.errors.report(span, "`?:` cannot give a struct yet");
+                        result = None;
+                    }
                     return self.add_found(result.map(|it| (kind, it)), span);
                 }
                 let is_double = self.meet(then, otherwise);
@@ -997,8 +1006,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         self.type_of(id) == Some(Type::Double)
     }
 
+    /// Whether it is an object, or a struct that a parameter stands for.
     fn is_object(&self, id: ExpressionId) -> bool {
-        self.type_of(id).is_some_and(Type::is_object)
+        let found = self.type_of(id);
+        found.is_some_and(|it| it.is_object() || matches!(it, Type::Struct(_)))
     }
 
     fn are_truths(&self, left: ExpressionId, right: ExpressionId) -> bool {
@@ -1142,7 +1153,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     /// An expression whose value is needed.
     fn value(&mut self, id: parsed::ExpressionId) -> Option<ExpressionId> {
         let value = self.owner(id)?;
-        if matches!(self.type_of(value), Some(Type::Struct(_))) {
+        if matches!(self.type_of(value), Some(Type::Struct(_))) && !self.is_reference(value) {
             let message = "a struct is not a value, but its fields are";
             self.errors.report(self.span(id), message);
             return None;

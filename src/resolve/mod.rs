@@ -537,8 +537,10 @@ impl Index {
             }
             let (name, class) = (parameter.type_name, Some(class));
             let found = self.type_named(name, &self.names, class, package, errors);
-            if matches!(found, Some(Type::Struct(_))) {
-                errors.report(parameter.name.span, "a struct cannot be passed yet");
+            let is_native = function.modifiers.has(Modifier::Native);
+            if is_native && matches!(found, Some(Type::Struct(_))) {
+                let message = "a `native` function cannot take a struct yet";
+                errors.report(parameter.name.span, message);
             }
             if parameter.is_out && parameter.default.is_some() {
                 let message = "an `out` parameter cannot have a default value";

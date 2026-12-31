@@ -273,6 +273,8 @@ impl<'all> Compiler<'all> {
                     }
                 }
                 Place::Part { local, field, .. } => {
+                    // The other results are still needed.
+                    self.free = self.free.max(end);
                     self.store_part(local, field, from, span)?;
                 }
                 Place::Field { field, .. } => {

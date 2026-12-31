@@ -395,6 +395,15 @@ monster.Health                        // works
 (holder.Target = monster) == null     // false: this is the value, not the field
 ```
 
+### Only a passed struct can be null
+
+A parameter that is a struct always means the struct of the caller, with or without `out`. A caller can also pass `null`, or a struct of an object that is `null`. So `if (blow)`, `blow == null` and comparing it with another struct work, and tell which struct it is, not what it holds. For a struct that is a variable or a field, all of these are errors, unless it is compared with such a parameter.
+
+```c
+static bool IsLast(Monster it, Blow blow) { return blow == it.last; }   // fine
+bool same = monster.last == other.last;                                 // error
+```
+
 ### An out parameter forgets a destroyed object
 
 An `out` parameter behaves like a field here, even if it stands for a variable: once its object is destroyed, it reads as `null`. The variable itself still reaches the object.

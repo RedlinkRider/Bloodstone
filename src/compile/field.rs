@@ -46,15 +46,10 @@ impl Compiler<'_> {
         &mut self,
         object: Register,
         field: Field,
-        mut from: Register,
+        from: Register,
         span: Span,
     ) -> Compiled<()> {
-        if field.is_float {
-            let to = self.take()?;
-            self.add(Instruction::DoubleToFloat { to, from }, span);
-            self.release(to);
-            from = to;
-        }
+        let from = self.stored(field, from, span)?;
         let field = field.index;
         self.add(
             Instruction::StoreField {
@@ -65,6 +60,17 @@ impl Compiler<'_> {
             span,
         );
         Ok(())
+    }
+
+    /// The value as a field holds it, for which a `float` needs a register.
+    fn stored(&mut self, field: Field, from: Register, span: Span) -> Compiled<Register> {
+        if !field.is_float {
+            return Ok(from);
+        }
+        let to = self.take()?;
+        self.add(Instruction::DoubleToFloat { to, from }, span);
+        self.release(to);
+        Ok(to)
     }
 
     /// Reads a field of a struct in a variable. That needs a copy only if the same
@@ -132,39 +138,62 @@ impl Compiler<'_> {
         from: Register,
         span: Span,
     ) -> Compiled<()> {
-        let instruction = if self.is_place(local) {
-            Instruction::StorePlace {
-                place: self.variable(local),
-                field: field.index,
-                from,
-            }
-        } else {
+        if !self.is_place(local) {
             let to = self.part_place(local, field);
-            if field.is_float {
+            let instruction = if field.is_float {
                 Instruction::DoubleToFloat { to, from }
             } else {
                 Instruction::Move { to, from }
-            }
-        };
-        self.add(instruction, span);
+            };
+            self.add(instruction, span);
+            return Ok(());
+        }
+        let (from, place) = (self.stored(field, from, span)?, self.variable(local));
+        let field = field.index;
+        self.add(Instruction::StorePlace { place, field, from }, span);
         Ok(())
+    }
+
+    /// Notes that the call which an expression is an argument of can set what lies
+    /// at a place: a variable, a field, or every field of a struct.
+    pub(super) fn can_change(&mut self, id: ExpressionId, local: usize, field: Field) {
+        let first = self.part_place(local, field).0;
+        let mut last = first;
+        if matches!(field.result, Some(Type::Struct(_))) {
+            // Those behind an inner struct do no harm.
+            let whole = self.body.structs.iter().find(|it| it.0 == local);
+            let size = whole.map_or(0, |it| it.1);
+            let end = usize::from(self.variable(local).0) + size;
+            last = u8::try_from(end).unwrap_or(u8::MAX);
+        }
+        for register in first..=last {
+            let last = self.changed.entry(register).or_insert(id);
+            last.0 = last.0.max(id.0);
+        }
     }
 
     /// Whether a variable holds the place of its value, which lies elsewhere.
     pub(super) fn is_place(&self, local: usize) -> bool {
-        self.parameters.get(local).is_some_and(|it| it.is_out)
+        self.parameters.get(local).is_some_and(|it| it.is_place())
     }
 
-    /// Finds the place of a variable or of a field in it. That of an `out`
-    /// parameter is there already.
+    /// Finds the place of a variable or of a field in it. That of a parameter is
+    /// there already.
     pub(super) fn place_of_part(
         &mut self,
         local: usize,
         field: Field,
         span: Span,
     ) -> Compiled<Register> {
+        let place = self.variable(local);
         if self.is_place(local) {
-            return Ok(self.variable(local));
+            let field = field.index;
+            if field == 0 {
+                return Ok(place);
+            }
+            let to = self.take()?;
+            self.add(Instruction::MovePlace { to, place, field }, span);
+            return Ok(to);
         }
         let (to, from) = (self.take()?, self.part_place(local, field));
         self.add(Instruction::PlaceOfRegister { to, from }, span);

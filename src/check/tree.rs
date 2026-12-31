@@ -221,12 +221,12 @@ pub(crate) enum ExpressionKind {
     Local(usize),
     /// A field of an object, which is read at once.
     Field(ExpressionId, Field),
-    /// A field of a struct in the variable with that number, or what an `out`
-    /// parameter stands for. Like the field of an object, and unlike a variable, it
+    /// A field of the struct that is in the variable with that number, or what a
+    /// parameter stands for that is `out` or a struct. Like the field of an object, and unlike a variable, it
     /// is read at once.
     Part(usize, Field),
-    /// The place of a variable or of a field of the struct in it, for an `out`
-    /// parameter. The type is that of what lies there.
+    /// The place of a variable or of a field of the struct in it, for a parameter
+    /// that is `out` or a struct. The type is that of what lies there.
     PlaceOf(usize, Field),
     /// The same for a field of an object.
     PlaceOfField(ExpressionId, Field),

@@ -377,9 +377,14 @@ fn endless_repetitions() {
     });
 }
 
-/// A script of one class `T`, and what its function `Run` gives.
+/// What the function `Run` of the class `T` gives, with these members.
 fn run(members: &str) -> Result<i32, String> {
-    let script = format!("class T {{\n{members}\n}}");
+    run_with("", members)
+}
+
+/// The same with something before the class, on its first line.
+fn run_with(before: &str, members: &str) -> Result<i32, String> {
+    let script = format!("{before} class T {{\n{members}\n}}");
     let program = load(&[("a.zs", &script)]).map_err(|it| it.to_string())?;
     let function = program.function::<(), i32>("T", "Run").unwrap();
     let mut session = Session::<()>::start(&program, &Natives::new(), Limits::default()).unwrap();
@@ -446,4 +451,61 @@ fn no_place_as_an_out_argument() {
     assert_eq!(error("return Get(none.x);"), stopped(4, "Get"));
     assert_eq!(error("return Has(null);"), stopped(5, "Has"));
     assert_eq!(error("return Has(none.it);"), stopped(5, "Has"));
+}
+
+/// A struct with the most fields that fit a function, and one without any.
+#[test]
+fn passing_large_and_empty_structs() {
+    let fields: String = (0..250).map(|it| format!("int f{it}; ")).collect();
+    let script = |count: usize| {
+        format!(
+            "struct Large {{ {fields} }} struct None {{}}
+            static void Set(Large it) {{ it.f249 = 7; it.f0 = 1; }}
+            static bool Has(None it) {{ return it != null; }}
+            static int Run() {{ {} return a0.f249 + a0.f0 + Later(); }}
+            static int Later() {{ None it; return Has(it) * 10; }}",
+            (0..count)
+                .map(|it| format!("Large a{it}; Set(a{it}); "))
+                .collect::<String>()
+        )
+    };
+    assert_eq!(run(&script(1)), Ok(18));
+    let error = "a.zs:5: the function needs more than 256 values at the same time";
+    assert_eq!(run(&script(2)), Err(error.to_owned()));
+}
+
+#[test]
+fn a_struct_of_nothing() {
+    let structs = "struct Inner { int x; } struct S { int a; Inner i; }";
+    let functions = "S own; T t;
+        static int Read(S s) { return s.a; }
+        static void Set(S s) { s.i.x = 1; }
+        static int Inside(S s) { return Get(s.i); }
+        static int Get(Inner i) { return i ? i.x : 5; }\n";
+    let result = |text: &str| {
+        let run = format!("{functions} static int Run() {{ T none; {text} }}");
+        run_with(structs, &run)
+    };
+    let stopped = |line, name| {
+        let kind = "a script uses an object or argument that is `null`";
+        Err(format!("a.zs:{line}: {kind}, in T.{name}"))
+    };
+    assert_eq!(result("return Inside(null) + Inside(none.own);"), Ok(10));
+    assert_eq!(result("return Read(null);"), stopped(3, "Read"));
+    assert_eq!(result("return Read(none.own);"), stopped(3, "Read"));
+    assert_eq!(result("Set(none.own); return 1;"), stopped(4, "Set"));
+    assert_eq!(result("return Read(none.t.own);"), stopped(7, "Run"));
+}
+
+/// Only the upper half of the place tells such objects apart.
+#[test]
+fn comparing_the_structs_of_many_objects() {
+    let members = "S own; T next;
+        static int Same(S a, S b) { if (a == b) return 10; return a != b; }
+        static int Run() {
+            T first = new(\"T\"); T last = first;
+            for (int i = 0; i < 16384; i++) { last.next = new(\"T\"); last = last.next; }
+            return Same(first.own, last.own) + Same(last.own, last.own);
+        }";
+    assert_eq!(run_with("struct S { int a; }", members), Ok(11));
 }

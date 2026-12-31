@@ -46,8 +46,7 @@ impl Type {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Parameter {
     pub(crate) needed: Type,
-    /// Whether it stands for a variable of the caller. Its register then holds
-    /// the place of that.
+    /// Whether it stands for a variable of the caller. A struct always does.
     pub(crate) is_out: bool,
 }
 
@@ -58,6 +57,11 @@ impl Parameter {
             needed,
             is_out: false,
         }
+    }
+
+    /// Whether the register of the parameter holds the place of a value.
+    pub(crate) const fn is_place(self) -> bool {
+        self.is_out || matches!(self.needed, Type::Struct(_))
     }
 }
 

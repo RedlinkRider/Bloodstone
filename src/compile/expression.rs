@@ -86,9 +86,7 @@ impl Compiler<'_> {
             },
             // The call that this is an argument of can set it.
             ExpressionKind::PlaceOf(local, field) if !self.is_place(local) => {
-                let last = self.changed.entry(self.part_place(local, field).0);
-                let last = last.or_insert(id);
-                last.0 = last.0.max(id.0);
+                self.can_change(id, local, field);
             }
             _ => {}
         }
@@ -193,7 +191,9 @@ impl Compiler<'_> {
             }
             (&ExpressionKind::Binary(operator, left, right), Use::Jump { when, to }, _)
                 if let Some(relation) = Relation::of(operator)
-                    && !self.is_double(left) =>
+                    && !self.is_double(left)
+                    && !self.is_struct(left)
+                    && !self.is_struct(right) =>
             {
                 let is_unsigned = self.compare_unsigned(left, right);
                 let (left, right) = self.operands(left, right);
@@ -443,6 +443,17 @@ impl Compiler<'_> {
                 self.add_double(operator, to, left, right, span);
                 return Ok(to);
             }
+            ExpressionKind::Binary(operator, left, right)
+                if self.is_struct(left) || self.is_struct(right) =>
+            {
+                let (left, right) = self.operands(left, right);
+                let to = self.take()?;
+                self.add(Instruction::EqualPlace { to, left, right }, span);
+                if operator == BinaryOperator::Equal {
+                    return Ok(to);
+                }
+                (to, Instruction::IsZero { to, from: to })
+            }
             ExpressionKind::Binary(operator, left, right) => {
                 let is_unsigned = match operator {
                     BinaryOperator::Divide | BinaryOperator::Remainder => {
@@ -572,9 +583,10 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<Register> {
         let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
-            (Type::Int | Type::Uint | Type::Object(_) | Type::Null, Type::Bool) => {
-                |to, from| Instruction::IsNotZero { to, from }
-            }
+            (
+                Type::Int | Type::Uint | Type::Object(_) | Type::Struct(_) | Type::Null,
+                Type::Bool,
+            ) => |to, from| Instruction::IsNotZero { to, from },
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },
             (Type::Double, Type::Int) => |to, from| Instruction::DoubleToInt { to, from },
             (Type::Double, Type::Uint) => |to, from| Instruction::DoubleToUint { to, from },
@@ -639,6 +651,10 @@ impl Compiler<'_> {
     fn is_double(&self, id: ExpressionId) -> bool {
         let expression = self.body.expressions.get(id.0);
         expression.and_then(|it| it.converted.or(it.result)) == Some(Type::Double)
+    }
+
+    fn is_struct(&self, id: ExpressionId) -> bool {
+        matches!(self.type_of(id), Some(Type::Struct(_)))
     }
 
     fn type_of(&self, id: ExpressionId) -> Option<Type> {
