@@ -7,6 +7,7 @@ mod objects;
 mod out;
 mod place;
 mod program;
+mod row;
 mod run;
 mod session;
 

@@ -10,6 +10,9 @@ pub enum Type {
     /// Has no sign.
     Uint,
     Double,
+    /// Two `double` in a row, and three.
+    Vector2,
+    Vector3,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
@@ -18,7 +21,20 @@ pub enum Type {
     Null,
 }
 
+/// How many registers or fields the widest value takes.
+pub(crate) const MAX_WIDTH: usize = 4;
+
 impl Type {
+    /// How many registers or fields in a row a value takes. For a struct, that is
+    /// the one that holds its place.
+    pub(crate) const fn width(self) -> usize {
+        match self {
+            Self::Vector2 => 2,
+            Self::Vector3 => 3,
+            _ => 1,
+        }
+    }
+
     /// Whether it is an `int` or `uint`, which have the same bits.
     pub(crate) const fn is_whole(self) -> bool {
         matches!(self, Self::Int | Self::Uint)
@@ -36,6 +52,8 @@ impl Type {
             Self::Int => "int",
             Self::Uint => "uint",
             Self::Double => "double",
+            Self::Vector2 => "Vector2",
+            Self::Vector3 => "Vector3",
             Self::Null => "null",
             Self::Object(_) | Self::Struct(_) => return None,
         })
@@ -63,6 +81,15 @@ impl Parameter {
     pub(crate) const fn is_place(self) -> bool {
         self.is_out || matches!(self.needed, Type::Struct(_))
     }
+
+    /// How many registers it takes.
+    pub(crate) const fn width(self) -> usize {
+        if self.is_place() {
+            1
+        } else {
+            self.needed.width()
+        }
+    }
 }
 
 /// What a function takes and gives.
@@ -74,6 +101,16 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
+    /// How many registers all parameters take together.
+    pub(crate) fn parameters_width(&self) -> usize {
+        self.parameters.iter().map(|it| it.width()).sum()
+    }
+
+    /// The same for the results.
+    pub(crate) fn results_width(&self) -> usize {
+        self.results.iter().map(|it| it.width()).sum()
+    }
+
     /// Whether a function of the host with these types can stand for one that a
     /// script declares, or call it. Any class fits what is only `null` here.
     pub(crate) fn fits(&self, declared: &Self) -> bool {

@@ -6,6 +6,7 @@ use super::objects::Objects;
 use super::out::NativeCall;
 use super::place::Place;
 use super::program::Program;
+use super::row::use_row;
 use super::session::{CallError, CallErrorKind};
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
@@ -94,7 +95,7 @@ pub(super) struct Machine {
 pub(super) struct Shared {
     /// How many instructions may still run.
     pub(super) instructions_left: u64,
-    objects: Objects,
+    pub(super) objects: Objects,
 }
 
 #[derive(Debug)]
@@ -108,7 +109,7 @@ struct Frame {
 
 /// The registers of one function. There are always as many as a [`Register`]
 /// can name, so that each access is sure to succeed without a check.
-type Window = [u64; MAX_REGISTERS];
+pub(super) type Window = [u64; MAX_REGISTERS];
 
 impl Machine {
     /// Forgets the calls that a panic of the host left running.
@@ -155,7 +156,15 @@ impl Machine {
         types: impl Iterator<Item = Type>,
         values: &[u64],
     ) -> Result<(), CallErrorKind> {
-        for (needed, value) in types.zip(values) {
+        let mut values = values.iter();
+        for needed in types {
+            let Some(value) = values.next() else {
+                break;
+            };
+            // Only one register can hold an object.
+            for _ in 1..needed.width() {
+                values.next();
+            }
             let object = int_from_bits(*value).cast_unsigned();
             if let Type::Object(needed) = needed
                 && object != 0
@@ -297,6 +306,21 @@ impl Machine {
                     let value = get(window, from);
                     *self.registers.get_mut(index).ok_or(Stop::Broken)? = value;
                 }
+                Step::LoadPlaces(index, to, width) => {
+                    let (to, end) = (frame.base + usize::from(to.0), index + usize::from(width));
+                    if end.max(to + usize::from(width)) > self.registers.len() {
+                        return Err(Stop::Broken);
+                    }
+                    self.registers.copy_within(index..end, to);
+                }
+                Step::StorePlaces(index, from, width) => {
+                    let from = frame.base + usize::from(from.0);
+                    let end = from + usize::from(width);
+                    if end.max(index + usize::from(width)) > self.registers.len() {
+                        return Err(Stop::Broken);
+                    }
+                    self.registers.copy_within(from..end, index);
+                }
                 Step::CheckPlace(index) => {
                     if index >= frame.base {
                         return Err(Stop::OwnStruct);
@@ -418,7 +442,7 @@ impl Machine {
 }
 
 /// What the machine does between the instructions of a function.
-enum Step {
+pub(super) enum Step {
     New(ClassId, Register),
     /// Whether an object is one of the class, with the register for the answer.
     IsClass(Register, ClassId, Register),
@@ -430,6 +454,9 @@ enum Step {
     LoadPlace(usize, Register, bool),
     /// Sets a register, counted among all.
     StorePlace(usize, Register),
+    /// The same for a value of several registers, with the first of each row.
+    LoadPlaces(usize, Register, u8),
+    StorePlaces(usize, Register, u8),
     /// Asks whether a register, counted among all, belongs to a caller.
     CheckPlace(usize),
     Call(FunctionId, Register),
@@ -719,6 +746,15 @@ fn run_function(
                     return Ok(step);
                 }
             }
+            Instruction::MoveRow { .. }
+            | Instruction::LoadFields { .. }
+            | Instruction::StoreFields { .. }
+            | Instruction::LoadPlaces { .. }
+            | Instruction::StorePlaces { .. } => {
+                if let Some(step) = use_row(*instruction, registers, shared)? {
+                    return Ok(step);
+                }
+            }
             Instruction::Jump { target } => *next = target as usize,
             Instruction::JumpIfZero { value, target } => {
                 if int(registers, value) == 0 {
@@ -813,7 +849,7 @@ fn run_function(
     Err(Stop::Broken)
 }
 
-fn get(registers: &Window, from: Register) -> u64 {
+pub(super) fn get(registers: &Window, from: Register) -> u64 {
     registers.get(usize::from(from.0)).copied().unwrap_or(0)
 }
 
@@ -873,7 +909,7 @@ fn use_place(
     Ok(None)
 }
 
-fn set(registers: &mut Window, to: Register, value: u64) {
+pub(super) fn set(registers: &mut Window, to: Register, value: u64) {
     if let Some(register) = registers.get_mut(usize::from(to.0)) {
         *register = value;
     }
@@ -883,7 +919,7 @@ fn int(registers: &Window, from: Register) -> i32 {
     int_from_bits(get(registers, from))
 }
 
-fn uint(registers: &Window, from: Register) -> u32 {
+pub(super) fn uint(registers: &Window, from: Register) -> u32 {
     int(registers, from).cast_unsigned()
 }
 

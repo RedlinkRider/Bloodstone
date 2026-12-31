@@ -303,6 +303,41 @@ impl Bytecode {
             } => {
                 writeln!(out, "store     r{}[{field}] = r{}", object.0, from.0)
             }
+            Instruction::MoveRow { to, from, width } => {
+                writeln!(out, "move.{width}    r{} = r{}", to.0, from.0)
+            }
+            Instruction::LoadFields {
+                to,
+                object,
+                field,
+                width,
+            } => {
+                writeln!(out, "load.{width}    r{} = r{}[{field}]", to.0, object.0)
+            }
+            Instruction::StoreFields {
+                object,
+                field,
+                from,
+                width,
+            } => {
+                writeln!(out, "store.{width}   r{}[{field}] = r{}", object.0, from.0)
+            }
+            Instruction::LoadPlaces {
+                to,
+                place,
+                field,
+                width,
+            } => {
+                writeln!(out, "load.{width}    r{} = @r{}[{field}]", to.0, place.0)
+            }
+            Instruction::StorePlaces {
+                place,
+                field,
+                from,
+                width,
+            } => {
+                writeln!(out, "store.{width}   @r{}[{field}] = r{}", place.0, from.0)
+            }
             Instruction::PlaceOfRegister { to, from } => {
                 writeln!(out, "place     r{} = &r{}", to.0, from.0)
             }
@@ -367,11 +402,11 @@ impl Bytecode {
         };
         let signature = &function.signature;
         if !signature.results.is_empty() {
-            registers(first, signature.results.len(), out)?;
+            registers(first, signature.results_width(), out)?;
             write!(out, " = ")?;
         }
         write!(out, "{}.{}(", function.class, function.name)?;
-        registers(first, signature.parameters.len(), out)?;
+        registers(first, signature.parameters_width(), out)?;
         writeln!(out, ")")
     }
 }

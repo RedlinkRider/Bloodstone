@@ -878,3 +878,142 @@ fn faulty_places_are_refused() {
         assert!(result.is_err(), "{instruction:?}");
     }
 }
+
+/// The instructions for values that take several registers. Those of the first row
+/// start at `to`, and those of the second at `from`.
+fn with_rows(to: Register, from: Register, other: Register, width: u8) -> [Instruction; 5] {
+    let (object, place, field) = (other, other, 300);
+    [
+        Instruction::MoveRow { to, from, width },
+        Instruction::LoadFields {
+            to,
+            object,
+            field,
+            width,
+        },
+        Instruction::StoreFields {
+            object,
+            field,
+            from,
+            width,
+        },
+        Instruction::LoadPlaces {
+            to,
+            place,
+            field,
+            width,
+        },
+        Instruction::StorePlaces {
+            place,
+            field,
+            from,
+            width,
+        },
+    ]
+}
+
+#[test]
+fn the_listing_shows_rows() {
+    let mut code = with_rows(R1, R2, R0, 3).to_vec();
+    code.push(Instruction::Call {
+        function: id(2),
+        first: R1,
+    });
+    code.push(Instruction::ReturnValues {
+        first: R2,
+        count: 3,
+    });
+    let mut bytecode = program(5, &code);
+    bytecode.functions[2].signature = Signature {
+        parameters: vec![Parameter::of(Type::Vector2)],
+        results: vec![Type::Vector3],
+    };
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "Vector3 T.One(Vector2 r0)
+   0  a.zs:1  move.3    r1 = r2
+   1  a.zs:1  load.3    r1 = r0[300]
+   2  a.zs:1  store.3   r0[300] = r2
+   3  a.zs:1  load.3    r1 = @r0[300]
+   4  a.zs:1  store.3   @r0[300] = r2
+   5  a.zs:1  call      r1, r2, r3 = T.One(r1, r2)
+   6  a.zs:1  return    r2, r3, r4
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn rows_past_the_registers_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(3, &[instruction, end]).verify().is_ok();
+    assert!(with_rows(R0, R1, R2, 2).into_iter().all(is_valid));
+    assert!(with_rows(R0, R0, R2, 3).into_iter().all(is_valid));
+    let [_, load, store, load_places, store_places] = with_rows(R0, R0, Register(3), 2);
+    let faulty = [
+        &with_rows(R0, R0, R2, 4)[..],
+        &with_rows(R0, R0, R2, 1),
+        &with_rows(R0, R0, R2, 5),
+        &with_rows(R2, R0, R2, 2)[..2],
+        &with_rows(R0, R2, R2, 2)[..1],
+        &with_rows(R0, R2, R2, 2)[2..3],
+        &with_rows(R0, R2, R2, 2)[4..],
+        &with_rows(R2, R0, R2, 2)[3..4],
+        &[load, store, load_places, store_places],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+}
+
+#[test]
+fn a_call_needs_room_for_whole_vectors() {
+    let call = Instruction::Call {
+        function: id(1),
+        first: R1,
+    };
+    let fits = |registers, parameters: &[Type], results: &[Type]| {
+        let end = Instruction::ReturnValue { from: R0 };
+        let mut program = program(registers, &[call, end]);
+        let called = &mut program.functions[1];
+        let two = called.code.as_mut().unwrap();
+        two.registers = 5;
+        two.instructions = vec![Instruction::Jump { target: 0 }];
+        two.spans.truncate(1);
+        called.signature = Signature {
+            parameters: parameters.iter().copied().map(Parameter::of).collect(),
+            results: results.to_vec(),
+        };
+        program.verify().is_ok()
+    };
+    assert!(fits(6, &[Type::Vector2, Type::Vector3], &[]));
+    assert!(!fits(5, &[Type::Vector2, Type::Vector3], &[]));
+    assert!(fits(4, &[Type::Int], &[Type::Vector3]));
+    assert!(!fits(3, &[Type::Int], &[Type::Vector3]));
+    assert!(
+        !fits(9, &[Type::Vector3, Type::Vector3], &[]),
+        "too few of its own"
+    );
+
+    // The place of a vector takes one register only.
+    let mut place = program(1, &[Instruction::ReturnValue { from: R0 }]);
+    place.functions[2].signature.parameters[0] = Parameter {
+        needed: Type::Vector3,
+        is_out: true,
+    };
+    assert_eq!(place.verify(), Ok(()));
+
+    let several = |count| Instruction::ReturnValues { first: R0, count };
+    for (instruction, is_valid) in [
+        (Instruction::ReturnValue { from: R0 }, false),
+        (several(2), false),
+        (several(3), true),
+    ] {
+        let mut program = program(4, &[instruction]);
+        program.functions[2].signature.results = vec![Type::Vector3];
+        assert_eq!(program.verify().is_ok(), is_valid, "{instruction:?}");
+    }
+}

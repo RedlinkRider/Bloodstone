@@ -2,7 +2,7 @@
 //! bytecode. A failure is a fault in Bloodstone, never in a script.
 
 use super::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register, call_width};
-use crate::types::{ClassId, FunctionId, Signature};
+use crate::types::{ClassId, FunctionId, MAX_WIDTH, Signature};
 
 impl Bytecode {
     /// Checks that every register, class and function exists, that calls and returns
@@ -45,13 +45,18 @@ impl Bytecode {
     }
 
     fn verify_code(&self, signature: &Signature, code: &Code) -> Result<(), &'static str> {
-        if code.registers > MAX_REGISTERS || code.registers < signature.parameters.len() {
+        if code.registers > MAX_REGISTERS || code.registers < signature.parameters_width() {
             return Err("the number of registers is wrong");
         }
         if code.spans.len() != code.instructions.len() {
             return Err("an instruction has no place in the script");
         }
         let exists = |register: Register| usize::from(register.0) < code.registers;
+        // Whether there are registers for a value of that width.
+        let row = |first: Register, width: u8| {
+            let (first, width) = (usize::from(first.0), usize::from(width));
+            (2..=MAX_WIDTH).contains(&width) && first + width <= code.registers
+        };
         let leads = |target: u32| (target as usize) < code.instructions.len();
         for instruction in &code.instructions {
             let is_valid = match *instruction {
@@ -59,6 +64,7 @@ impl Bytecode {
                 Instruction::LoadDouble { to, index } => {
                     exists(to) && (index as usize) < code.doubles.len()
                 }
+                Instruction::MoveRow { to, from, width } => row(to, width) && row(from, width),
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
                 | Instruction::Maths { to, from, .. }
@@ -134,7 +140,22 @@ impl Bytecode {
                 | Instruction::LoadObject { to, object, .. }
                 | Instruction::PlaceOfField { to, object, .. } => exists(to) && exists(object),
                 Instruction::StoreField { object, from, .. } => exists(object) && exists(from),
+                Instruction::LoadFields {
+                    to, object, width, ..
+                } => row(to, width) && exists(object),
+                Instruction::StoreFields {
+                    object,
+                    from,
+                    width,
+                    ..
+                } => exists(object) && row(from, width),
                 // The same goes for places.
+                Instruction::LoadPlaces {
+                    to, place, width, ..
+                } => row(to, width) && exists(place),
+                Instruction::StorePlaces {
+                    place, from, width, ..
+                } => exists(place) && row(from, width),
                 Instruction::MovePlace { to, place, .. }
                 | Instruction::LoadPlace { to, place, .. }
                 | Instruction::LoadPlaceObject { to, place, .. } => exists(to) && exists(place),
@@ -194,10 +215,10 @@ impl Bytecode {
                     fits(called, first, code.registers)
                 }
                 Instruction::Return => signature.results.is_empty(),
-                Instruction::ReturnValue { from } => signature.results.len() == 1 && exists(from),
+                Instruction::ReturnValue { from } => signature.results_width() == 1 && exists(from),
                 Instruction::ReturnValues { first, count } => {
                     let (first, count) = (usize::from(first.0), usize::from(count));
-                    signature.results.len() == count && first + count <= code.registers
+                    signature.results_width() == count && first + count <= code.registers
                 }
             };
             if !is_valid {

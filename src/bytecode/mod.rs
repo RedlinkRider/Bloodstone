@@ -101,6 +101,16 @@ pub(crate) enum Instruction {
         to: Register,
         from: Register,
     },
+    /// Moves a value of 2 to 4 registers in a row. These two rows can overlap.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    MoveRow {
+        to: Register,
+        from: Register,
+        width: u8,
+    },
     AddInt {
         to: Register,
         left: Register,
@@ -405,6 +415,27 @@ pub(crate) enum Instruction {
         field: u16,
         from: Register,
     },
+    // The same for a value of 2 to 4 fields in a row.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    LoadFields {
+        to: Register,
+        object: Register,
+        field: u16,
+        width: u8,
+    },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    StoreFields {
+        object: Register,
+        field: u16,
+        from: Register,
+        width: u8,
+    },
     /// Sets `to` to the place of a register, for a function that will use it.
     PlaceOfRegister {
         to: Register,
@@ -422,8 +453,8 @@ pub(crate) enum Instruction {
         place: Register,
         field: u16,
     },
-    // These three use what lies `field` values behind a place. They end the call
-    // if that is no place.
+    // These five use what lies `field` values behind a place. They end the call if
+    //  that is no place.
     LoadPlace {
         to: Register,
         place: Register,
@@ -439,6 +470,27 @@ pub(crate) enum Instruction {
         place: Register,
         field: u16,
         from: Register,
+    },
+    // The same for a value of 2 to 4 registers or fields in a row.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    LoadPlaces {
+        to: Register,
+        place: Register,
+        field: u16,
+        width: u8,
+    },
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "nothing is compiled to them yet")
+    )]
+    StorePlaces {
+        place: Register,
+        field: u16,
+        from: Register,
+        width: u8,
     },
     /// Ends the call with an error if the place is a register of this function. It
     /// stands before the place is returned.
@@ -519,11 +571,11 @@ pub(crate) enum Instruction {
     },
     /// Ends a `void` function.
     Return,
-    /// Ends a function that gives a value.
+    /// Ends a function that gives a value of one register.
     ReturnValue {
         from: Register,
     },
-    /// Ends a function that gives several values, which stand in line.
+    /// Ends a function whose results take several registers, which stand in line.
     ReturnValues {
         first: Register,
         count: u8,
@@ -537,6 +589,7 @@ impl Instruction {
         match self {
             Self::LoadInt { to, .. }
             | Self::Move { to, .. }
+            | Self::MoveRow { to, .. }
             | Self::AddInt { to, .. }
             | Self::AddConstantInt { to, .. }
             | Self::SubInt { to, .. }
@@ -592,14 +645,27 @@ impl Instruction {
             | Self::Cast { to, .. }
             | Self::LoadField { to, .. }
             | Self::LoadObject { to, .. }
+            | Self::LoadFields { to, .. }
             | Self::PlaceOfRegister { to, .. }
             | Self::PlaceOfField { to, .. }
             | Self::MovePlace { to, .. }
             | Self::EqualPlace { to, .. }
             | Self::LoadPlace { to, .. }
             | Self::LoadPlaceObject { to, .. }
+            | Self::LoadPlaces { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
+        }
+    }
+
+    /// How many registers from [`Self::result_mut`] on it sets.
+    #[expect(dead_code, reason = "nothing is compiled to rows yet")]
+    pub(crate) fn result_width(&self) -> usize {
+        match self {
+            Self::MoveRow { width, .. }
+            | Self::LoadFields { width, .. }
+            | Self::LoadPlaces { width, .. } => (*width).into(),
+            _ => 1,
         }
     }
 
@@ -694,7 +760,8 @@ fn listed(names: impl ExactSizeIterator<Item = String>) -> String {
 
 /// How many registers a call uses, for its arguments or its results.
 fn call_width(signature: &Signature) -> usize {
-    signature.parameters.len().max(signature.results.len())
+    let results = signature.results_width();
+    signature.parameters_width().max(results)
 }
 
 #[cfg(test)]

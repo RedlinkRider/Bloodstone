@@ -1,6 +1,7 @@
 //! The objects that scripts have created, and their fields.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::run::Stop;
@@ -241,6 +242,29 @@ impl Objects {
         *place.ok_or_else(|| missing(object))? = value;
         Ok(())
     }
+
+    /// The fields of a value that takes several.
+    pub(super) fn row(&self, object: u32, field: u16, width: u8) -> Result<&[u64], Stop> {
+        let object_found = self.places.get(object as usize);
+        let row = object_found.and_then(|it| it.fields.get(places(field, width)));
+        row.ok_or_else(|| missing(object))
+    }
+
+    pub(super) fn row_mut(
+        &mut self,
+        object: u32,
+        field: u16,
+        width: u8,
+    ) -> Result<&mut [u64], Stop> {
+        let object_found = self.places.get_mut(object as usize);
+        let row = object_found.and_then(|it| it.fields.get_mut(places(field, width)));
+        row.ok_or_else(|| missing(object))
+    }
+}
+
+fn places(field: u16, width: u8) -> Range<usize> {
+    let first = usize::from(field);
+    first..first + usize::from(width)
 }
 
 /// Why an object does not have a field.

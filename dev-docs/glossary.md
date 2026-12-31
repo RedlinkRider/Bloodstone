@@ -30,6 +30,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Program.** Everything loaded from scripts: classes, functions and bytecode. It never changes while running.
 * **Quirk.** Something ZScript does in UZDoom that one would not expect. Each is listed in [Quirks of ZScript](quirks.md).
 * **Register.** A numbered place for a value within a running function. Do not call it a slot, which ZScript uses for weapons.
+* **Row.** The registers or fields that hold one value together, such as a vector. Its width is how many there are.
 * **Session.** The changing data of one running game's scripts: objects, their fields and the running calls.
 * **Sign.** An operator or punctuation mark, such as `+` or `{`.
 * **Stage.** One step on the way from source text to a running script. See [the stages](architecture.md#the-stages).

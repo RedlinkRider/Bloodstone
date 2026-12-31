@@ -964,3 +964,127 @@ fn a_function_cannot_give_the_place_of_its_own_register() {
     assert_eq!(result(1), Ok(4));
     assert_eq!(result(2), Err(Stop::NullObject));
 }
+
+/// Runs instructions in 12 registers that start with 10 to 14, and gives the
+/// first 8 of them afterwards.
+fn rows(instructions: &[Instruction]) -> Result<[u64; 8], Stop> {
+    let mut code = instructions.to_vec();
+    code.push(Instruction::ReturnValues {
+        first: Register(0),
+        count: 8,
+    });
+    let results = run_all(
+        &mut machine(),
+        &assembled(5, 12, code),
+        &[10, 11, 12, 13, 14],
+    );
+    results.map_err(|failure| failure.stop)
+}
+
+#[test]
+fn rows_are_moved_even_if_they_overlap() {
+    let moved = |to, from, width| {
+        let (to, from) = (Register(to), Register(from));
+        rows(&[Instruction::MoveRow { to, from, width }]).unwrap()
+    };
+    assert_eq!(moved(0, 3, 2), [13, 14, 12, 13, 14, 0, 0, 0]);
+    assert_eq!(moved(1, 0, 3), [10, 10, 11, 12, 14, 0, 0, 0]);
+    assert_eq!(moved(0, 1, 4), [11, 12, 13, 14, 14, 0, 0, 0]);
+}
+
+#[test]
+fn rows_of_fields_are_stored_and_loaded() {
+    let object = Register(8);
+    let create = |class| Instruction::New {
+        to: object,
+        class: ClassId::new(class),
+    };
+    let null = Instruction::LoadInt {
+        to: object,
+        value: 0,
+    };
+    let (place, field) = (Register(9), 1);
+    let place_of = Instruction::PlaceOfField {
+        to: place,
+        object,
+        field: 0,
+    };
+    let store = |field| Instruction::StoreFields {
+        object,
+        field,
+        from: Register(3),
+        width: 2,
+    };
+    let load = |field| Instruction::LoadFields {
+        to: Register(1),
+        object,
+        field,
+        width: 2,
+    };
+    let store_place = |field| Instruction::StorePlaces {
+        place,
+        field,
+        from: Register(3),
+        width: 2,
+    };
+    let load_place = |field| Instruction::LoadPlaces {
+        to: Register(1),
+        place,
+        field,
+        width: 2,
+    };
+    let expected = [10, 13, 14, 13, 14, 0, 0, 0];
+    for [store, load] in [
+        [store(0), load(0)],
+        [store_place(0), load(0)],
+        [store(0), load_place(0)],
+    ] {
+        let found = rows(&[create(1), place_of, store, load]);
+        assert_eq!(found, Ok(expected), "{store:?}");
+        let found = rows(&[null, place_of, store, load]);
+        assert_eq!(found, Err(Stop::NullObject), "{store:?}");
+        let found = rows(&[null, place_of, load]);
+        assert_eq!(found, Err(Stop::NullObject), "{load:?}");
+    }
+    // The object has only 2 fields, which shows a fault in Bloodstone.
+    for instruction in [
+        store(field),
+        load(field),
+        store_place(field),
+        load_place(field),
+    ] {
+        let found = rows(&[create(1), place_of, instruction]);
+        assert_eq!(found, Err(Stop::Broken), "{instruction:?}");
+    }
+}
+
+#[test]
+fn rows_behind_a_place_can_be_registers() {
+    let place = Register(9);
+    let place_of = Instruction::PlaceOfRegister {
+        to: place,
+        from: Register(0),
+    };
+    let store = Instruction::StorePlaces {
+        place,
+        field: 1,
+        from: Register(3),
+        width: 2,
+    };
+    let load = Instruction::LoadPlaces {
+        to: Register(5),
+        place,
+        field: 1,
+        width: 3,
+    };
+    let expected = [10, 13, 14, 13, 14, 13, 14, 13];
+    assert_eq!(rows(&[place_of, store, load]), Ok(expected));
+    for instruction in [store, load] {
+        let faulty = Instruction::LoadInt {
+            to: place,
+            // The place of a register that no function has.
+            value: 1_000_000 << 2 | 1,
+        };
+        assert_eq!(rows(&[faulty, instruction]), Err(Stop::Broken));
+    }
+}
