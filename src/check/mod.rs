@@ -670,8 +670,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                     self.errors.report(span, refusal);
                     return Found::Neither;
                 }
-                let object = self.own_object(span);
-                self.field(object, field, span)
+                match self.own_object(span) {
+                    Some(own) if self.is_reference(own) => self.inner_field(own, field, span),
+                    object => self.field(object, field, span),
+                }
             }
             (_, Meaning::Constant(constant)) => self.named_constant(constant, span),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Member) => {
@@ -1186,7 +1188,7 @@ impl<'all, 'text> Checker<'all, 'text> {
     }
 }
 
-const NO_NUMBER: &str = "this operator needs a number, not an object";
+const NO_NUMBER: &str = "this operator needs a number, not an object or struct";
 
 const NO_BITS: &str = "this operator needs an `int`, not a `double`";
 

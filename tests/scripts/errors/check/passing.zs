@@ -31,12 +31,12 @@ class Actor
 	static int Uses(Blow a, Blow b, Other c, Actor actor, bool d)
 	{
 		int e = a; // ERROR: expected an `int`, found the struct `Blow`
-		e = a + 1; // ERROR: this operator needs a number, not an object
-		e = -a; // ERROR: this operator needs a number, not an object
-		e = ~a; // ERROR: this operator needs a number, not an object
+		e = a + 1; // ERROR: this operator needs a number, not an object or struct
+		e = -a; // ERROR: this operator needs a number, not an object or struct
+		e = ~a; // ERROR: this operator needs a number, not an object or struct
 		a++; // ERROR: a struct cannot be set as a whole, only its fields
 		a += 1; // ERROR: a struct cannot be set as a whole, only its fields
-		e = a < b; // ERROR: this operator needs a number, not an object
+		e = a < b; // ERROR: this operator needs a number, not an object or struct
 		d = a == c; // ERROR: the struct `Blow` cannot be compared with the struct `Other`
 		d = a == actor; // ERROR: the struct `Blow` cannot be compared with an object of the class `Actor`
 		d = a == 0; // ERROR: the struct `Blow` cannot be compared with an `int`

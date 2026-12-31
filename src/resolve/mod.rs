@@ -331,8 +331,8 @@ impl<'text> Resolved<'text> {
             let is_abstract = self.index.is_abstract(id);
             let kind = Kind::of(&function, is_abstract, is_struct, errors);
             let is_method = !function.modifiers.has(Modifier::Static);
-            if is_method && is_struct {
-                let message = "a function of a struct has to be `static`; \
+            if is_method && is_struct && function.modifiers.has(Modifier::Native) {
+                let message = "a `native` function of a struct has to be `static`; \
                                others are not supported yet";
                 errors.report(name.span, message);
             }

@@ -3,9 +3,11 @@ struct Point
 	int x;
 	int x; // ERROR: the name `x` already exists
 	Nothing n; // ERROR: unknown type `Nothing`
-	void Method() {} // ERROR: a function of a struct has to be `static`; others are not supported yet
-	virtual void V() {} // ERROR: a function of a struct cannot be `virtual` // ERROR: a function of a struct has to be `static`; others are not supported yet
-	virtual void W(); // ERROR: a function of a struct cannot be `virtual` // ERROR: a function of a struct has to be `static`; others are not supported yet // ERROR: a function needs a body unless it is `native` or `abstract`
+	native void Method(); // ERROR: a `native` function of a struct has to be `static`; others are not supported yet
+	void Up() { Super.Up(); } // ERROR: no parent of this class has a function `Up`
+	static int Lone() { Up(); return x; } // ERROR: `x` belongs to an object, and there is none here
+	virtual void V() {} // ERROR: a function of a struct cannot be `virtual`
+	virtual void W(); // ERROR: a function of a struct cannot be `virtual` // ERROR: a function needs a body unless it is `native` or `abstract`
 	static void Make() { new(); } // ERROR: `new` takes the name of one class, as in `new("Object")`
 	static int Outer() { return HIDDEN; } // ERROR: unknown name `HIDDEN`
 	private int secret;

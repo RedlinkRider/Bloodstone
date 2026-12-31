@@ -157,7 +157,7 @@ impl Checker<'_, '_> {
 
     /// A field of the struct that an expression names. If the struct lies within
     /// an object or another struct, that is a field of those further on.
-    fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
+    pub(super) fn inner_field(&mut self, holder: ExpressionId, inner: Field, span: Span) -> Found {
         let expression = self.checked.expressions.get_mut(holder.0);
         let expression = expression.zip(inner.result);
         let Some((expression, result)) = expression else {
@@ -254,6 +254,12 @@ impl Checker<'_, '_> {
         let function = self.program.functions.get(id.index());
         if !function.is_some_and(|it| self.can_use(it, name.span)) {
             return Found::Neither;
+        }
+        if let Some(expression) = self.checked.expressions.get_mut(object.0)
+            && matches!(found, Type::Struct(_))
+            && let Some((place, _)) = place_of(&expression.kind, expression.result)
+        {
+            expression.kind = place;
         }
         let mut called = Called {
             function: id,
@@ -393,7 +399,7 @@ impl Checker<'_, '_> {
             self.mismatch(span, found, needed);
             return None;
         }
-        if self.is_method && matches!(expression.kind, ExpressionKind::Local(0)) {
+        if self.is_method && !is_struct && matches!(expression.kind, ExpressionKind::Local(0)) {
             let message = "`self` is always the object that the function belongs to";
             self.errors.report(span, message);
             return None;

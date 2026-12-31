@@ -540,7 +540,7 @@ With `int x`, the value of `(x = 5)` as part of a larger expression is whatever 
 
 ### Fields of an empty struct
 
-A class with a field whose struct has no fields does not load. In Bloodstone it does, and the field takes no room.
+A class with a field whose struct has no fields does not load, and passing or using a variable of such a struct gives odd errors or crashes. In Bloodstone both work, and the struct takes no room.
 
 ### Structs that contain themselves
 

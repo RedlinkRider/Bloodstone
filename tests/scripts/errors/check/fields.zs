@@ -27,7 +27,7 @@ class Fields
 	static void Cast(Monster a) { int(a.Health) = 1; } // ERROR: only a variable can be set to a value
 	static void Twice(Monster a) { (a.Health = 1) = 2; } // ERROR: only a variable can be set to a value
 	static void Awake(Monster a) { a.Awake++; } // ERROR: `++` and `--` cannot change a `bool`
-	static void Object(Monster a) { a.Target++; } // ERROR: this operator needs a number, not an object
+	static void Object(Monster a) { a.Target++; } // ERROR: this operator needs a number, not an object or struct
 	static void Other(Monster a, Fields b) { a.Target = b; } // ERROR: expected an object of the class `Monster`, found an object of the class `Fields`
 	static void Number(Monster a) { a.Health = a; } // ERROR: expected an `int`, found an object of the class `Monster`
 	static Monster, int Two() { return null, 1; }

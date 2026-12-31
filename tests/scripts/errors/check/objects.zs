@@ -23,14 +23,14 @@ class Objects
 	static void InCase(int a) { switch (a) { case null: return; } } // ERROR: expected an `int`, found `null`
 
 	// Operators
-	static int Add(Imp a) { return a + 1; } // ERROR: this operator needs a number, not an object
-	static int Negate(Imp a) { return -a; } // ERROR: this operator needs a number, not an object
-	static int Bits(Imp a) { return a & a; } // ERROR: this operator needs a number, not an object
-	static bool Less(Imp a) { return a < null; } // ERROR: this operator needs a number, not an object
-	static bool Like(Imp a) { return a ~== a; } // ERROR: this operator needs a number, not an object
-	static void Step(Imp a) { a++; } // ERROR: this operator needs a number, not an object
-	static void Change(Imp a) { a |= a; } // ERROR: this operator needs a number, not an object
-	static void ChangeBy(Imp a) { int b; b += a; } // ERROR: this operator needs a number, not an object
+	static int Add(Imp a) { return a + 1; } // ERROR: this operator needs a number, not an object or struct
+	static int Negate(Imp a) { return -a; } // ERROR: this operator needs a number, not an object or struct
+	static int Bits(Imp a) { return a & a; } // ERROR: this operator needs a number, not an object or struct
+	static bool Less(Imp a) { return a < null; } // ERROR: this operator needs a number, not an object or struct
+	static bool Like(Imp a) { return a ~== a; } // ERROR: this operator needs a number, not an object or struct
+	static void Step(Imp a) { a++; } // ERROR: this operator needs a number, not an object or struct
+	static void Change(Imp a) { a |= a; } // ERROR: this operator needs a number, not an object or struct
+	static void ChangeBy(Imp a) { int b; b += a; } // ERROR: this operator needs a number, not an object or struct
 	static bool Unrelated(Imp a, Baron b) { return a == b; } // ERROR: an object of the class `Imp` cannot be compared with an object of the class `Baron`
 	static bool WithNumber(Imp a) { return 0 != a; } // ERROR: an `int` cannot be compared with an object of the class `Imp`
 	static void Either(Imp a, Monster b) { a ? a : b; } // ERROR: `?:` cannot give either an object of the class `Imp` or an object of the class `Monster`
