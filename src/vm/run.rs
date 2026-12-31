@@ -612,6 +612,9 @@ fn run_function(
             Instruction::NegDouble { to, from } => {
                 set_double(registers, to, -double(registers, from));
             }
+            Instruction::Maths { to, from, function } => {
+                set_double(registers, to, function.of(double(registers, from)));
+            }
             Instruction::IntToDouble { to, from } => {
                 set_double(registers, to, int(registers, from).into());
             }

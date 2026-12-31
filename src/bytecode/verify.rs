@@ -61,6 +61,7 @@ impl Bytecode {
                 }
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
+                | Instruction::Maths { to, from, .. }
                 | Instruction::IntToDouble { to, from }
                 | Instruction::DoubleToInt { to, from }
                 | Instruction::UintToDouble { to, from }

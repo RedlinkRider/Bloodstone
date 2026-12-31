@@ -31,6 +31,7 @@ mod escape;
 mod excerpt;
 mod integer;
 mod load;
+mod maths;
 mod names;
 mod parse;
 mod resolve;

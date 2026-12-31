@@ -7,6 +7,7 @@ use std::iter::successors;
 use std::sync::Arc;
 
 use crate::error::shortened;
+use crate::maths::Maths;
 use crate::source::Span;
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -90,6 +91,10 @@ pub(crate) struct Register(pub(crate) u8);
 
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing is compiled to them yet")
+)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Instruction {
     LoadInt {
@@ -301,6 +306,12 @@ pub(crate) enum Instruction {
     NegDouble {
         to: Register,
         from: Register,
+    },
+    /// Works out a function of mathematics.
+    Maths {
+        to: Register,
+        from: Register,
+        function: Maths,
     },
     IntToDouble {
         to: Register,
@@ -538,6 +549,7 @@ impl Instruction {
             | Self::LessEqualDouble { to, .. }
             | Self::OrderDouble { to, .. }
             | Self::NegDouble { to, .. }
+            | Self::Maths { to, .. }
             | Self::IntToDouble { to, .. }
             | Self::DoubleToInt { to, .. }
             | Self::UintToDouble { to, .. }

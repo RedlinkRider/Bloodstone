@@ -6,6 +6,7 @@ use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Regis
 use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
+use crate::maths::Maths;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
@@ -382,6 +383,14 @@ fn fractions_are_calculated() {
         (Instruction::RemDouble { to, left, right }, 0.5),
         (Instruction::PowDouble { to, left, right }, 56.25),
         (Instruction::NegDouble { to, from }, 7.5),
+        (
+            Instruction::Maths {
+                to,
+                from,
+                function: Maths::Floor,
+            },
+            -8.0,
+        ),
     ] {
         let found = f64::from_bits(calculated(instruction, -7.5, 2.0));
         assert_eq!(found.to_bits(), expected.to_bits(), "{instruction:?}");

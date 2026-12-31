@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
+use crate::maths::Maths;
 use crate::source::{Sources, Span};
 use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
@@ -301,6 +302,11 @@ fn fractions(to: Register, left: Register, right: Register) -> Vec<Instruction> 
     vec![
         Instruction::LoadDouble { to, index: 1 },
         Instruction::NegDouble { to, from: left },
+        Instruction::Maths {
+            to,
+            from: left,
+            function: Maths::Sin,
+        },
         Instruction::IntToDouble { to, from: left },
         Instruction::DoubleToInt { to, from: left },
         Instruction::IsNotZeroDouble { to, from: left },
@@ -332,21 +338,22 @@ fn the_listing_shows_fractions() {
     let expected = "int T.One(int r0)
    0  a.zs:1  load.dbl  r2 = -3.0
    1  a.zs:1  neg.dbl   r2 = -r0
-   2  a.zs:1  to.dbl    r2 = int r0
-   3  a.zs:1  to.int    r2 = double r0
-   4  a.zs:1  bool.dbl  r2 = r0 != 0
-   5  a.zs:1  add.dbl   r2 = r0 + r1
-   6  a.zs:1  sub.dbl   r2 = r0 - r1
-   7  a.zs:1  mul.dbl   r2 = r0 * r1
-   8  a.zs:1  div.dbl   r2 = r0 / r1
-   9  a.zs:1  rem.dbl   r2 = r0 % r1
-  10  a.zs:1  pow.dbl   r2 = r0 ** r1
-  11  a.zs:1  equal.dbl r2 = r0 == r1
-  12  a.zs:1  like.dbl  r2 = r0 ~== r1
-  13  a.zs:1  less.dbl  r2 = r0 < r1
-  14  a.zs:1  less.dbl  r2 = r0 <= r1
-  15  a.zs:1  order.dbl r2 = r0 <>= r1
-  16  a.zs:1  return    r2
+   2  a.zs:1  maths     r2 = sin r0
+   3  a.zs:1  to.dbl    r2 = int r0
+   4  a.zs:1  to.int    r2 = double r0
+   5  a.zs:1  bool.dbl  r2 = r0 != 0
+   6  a.zs:1  add.dbl   r2 = r0 + r1
+   7  a.zs:1  sub.dbl   r2 = r0 - r1
+   8  a.zs:1  mul.dbl   r2 = r0 * r1
+   9  a.zs:1  div.dbl   r2 = r0 / r1
+  10  a.zs:1  rem.dbl   r2 = r0 % r1
+  11  a.zs:1  pow.dbl   r2 = r0 ** r1
+  12  a.zs:1  equal.dbl r2 = r0 == r1
+  13  a.zs:1  like.dbl  r2 = r0 ~== r1
+  14  a.zs:1  less.dbl  r2 = r0 < r1
+  15  a.zs:1  less.dbl  r2 = r0 <= r1
+  16  a.zs:1  order.dbl r2 = r0 <>= r1
+  17  a.zs:1  return    r2
 ";
     assert_eq!(text, expected);
 }
@@ -359,7 +366,7 @@ fn faulty_fractions_are_refused() {
     let faulty = [
         &fractions(R2, R0, R0)[..],
         &fractions(R0, R2, R0)[1..],
-        &fractions(R0, R0, R2)[5..],
+        &fractions(R0, R0, R2)[6..],
         &[Instruction::LoadDouble { to: R0, index: 2 }],
     ];
     for instruction in faulty.concat() {

@@ -134,6 +134,22 @@ int large = ten ** 10;                // -2147483648
 
 `1 ** x` is 1 for every number `x`, but not if `x` is endless or not a number. The result is then not a number either. The same goes for -1. In Rust and C, `1 ** x` is always 1.
 
+### Sines come from a table
+
+`sin` and `cos` know the sines of 2,049 angles between 0 and 90 degrees and go in a straight line from one to the next. Only about 7 digits are right. Bloodstone gives the same digits.
+
+```c
+double angle = 30;
+sin(angle)                            // 0.49999995075179116
+sin(angle) == 0.5                     // false
+```
+
+An angle beyond about 770 billion degrees counts as 0. `tan` is exact, but gives 0 beyond about 61 billion degrees.
+
+### Roots and powers without a result
+
+`sqrt` of a negative number is 0, and of an endless number it is not a number. `exp` never becomes endless, but stops at the largest `double`. `log` of a negative number is not a number, as one would expect.
+
 ### Shifts use five bits of the distance
 
 Only the lowest five bits of the right side count, so shifting by 33 is shifting by 1, and by -1 is by 31. Java and C# do the same.
@@ -239,7 +255,7 @@ a = uint(large);                      // 3000000005
 
 ### What is not a number is greater than everything
 
-`>` and `>=` are worked out as the opposites of `<=` and `<`. With something that is not a number, such as the square root of -1, all four should be false, but these two are true.
+`>` and `>=` are worked out as the opposites of `<=` and `<`. With something that is not a number, such as the logarithm of -1, all four should be false, but these two are true.
 
 ```c
 double none = Root(-1);
@@ -548,6 +564,10 @@ Here UZDoom gives random results or crashes, so no mod can rely on it.
 ### Constants set inside an expression
 
 With `int x`, the value of `(x = 5)` as part of a larger expression is whatever was in memory. `1 + (x = 6)` gave 6 in one script and 7 in another. `x` itself is set correctly, and `(x = five)` with a variable works. Bloodstone uses the value that was set.
+
+### Setting a variable within a function of mathematics
+
+`sqrt((x = 9))` leaves 3 in `x`, because UZDoom works out the root in the place of the variable. The same goes for `sin` and its relatives. In Bloodstone `x` is 9.
 
 ### Ordering fractions
 

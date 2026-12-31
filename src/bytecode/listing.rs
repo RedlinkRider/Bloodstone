@@ -176,6 +176,9 @@ impl Bytecode {
             Instruction::NegDouble { to, from } => {
                 writeln!(out, "neg.dbl   r{} = -r{}", to.0, from.0)
             }
+            Instruction::Maths { to, from, function } => {
+                writeln!(out, "maths     r{} = {} r{}", to.0, function.name(), from.0)
+            }
             Instruction::IntToDouble { to, from } => {
                 writeln!(out, "to.dbl    r{} = int r{}", to.0, from.0)
             }
