@@ -9,7 +9,7 @@ use crate::error::Errors;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
 fn compiled(functions: &str) -> Program {
     let text = format!("class T {{ {functions} }}");
@@ -42,7 +42,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         name: "F".to_owned(),
         span: Span::default(),
         signature: Signature {
-            parameters: vec![Type::Int; parameters],
+            parameters: vec![Parameter::of(Type::Int); parameters],
             results: vec![Type::Int],
         },
         is_method: false,

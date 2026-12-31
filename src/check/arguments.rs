@@ -139,8 +139,8 @@ impl<'all> Checker<'all, '_> {
         if !self.may_add(missing, span) {
             return None;
         }
-        for (value, needed) in values.iter().zip(function.parameter_types()) {
-            self.convert(*value, *needed);
+        for (value, parameter) in values.iter().zip(function.parameter_types()) {
+            self.convert(*value, parameter.needed);
         }
         for index in (before.len()..).take(after.len()) {
             values.push(self.default(id, index, span)?);
@@ -168,7 +168,7 @@ impl<'all> Checker<'all, '_> {
         span: Span,
     ) -> Option<ExpressionId> {
         let function = self.program.functions.get(id.index())?;
-        let needed = *function.parameter_types().get(index)?;
+        let needed = function.parameter_types().get(index)?.needed;
         let value = index.checked_sub(function.required()).and_then(|index| {
             let defaults = self.defaults.get(id.index())?;
             *defaults.get(index)?

@@ -102,20 +102,20 @@ pub(super) fn defaults(
         };
         let parameters = &function.signature.parameters;
         let first = parameters.len().saturating_sub(function.defaults.len());
-        let needed = parameters.iter().skip(first);
+        let needed = parameters.iter().skip(first).map(|it| it.needed);
         let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
             let mut checker = Checker {
                 class: Some(function.class),
                 ..Checker::new(program, constants, body, added, errors)
             };
             let (constant, found) = checker.known(*value)?;
-            if let Some(found) = found.filter(|it| !checker.fits(*it, *needed)) {
-                checker.mismatch(checker.span(value.id), found, *needed);
+            if let Some(found) = found.filter(|it| !checker.fits(*it, needed)) {
+                checker.mismatch(checker.span(value.id), found, needed);
                 return None;
             }
             // QUIRK(a-default-value-is-known-while-loading): an `int` can have a
             // fraction there. Seen in UZDoom 5.0.4.
-            if *needed == Type::Uint && matches!(constant, Constant::Double(_)) {
+            if needed == Type::Uint && matches!(constant, Constant::Double(_)) {
                 let message = "the default value of a `uint` has to be a whole number";
                 checker.errors.report(checker.span(value.id), message);
             }

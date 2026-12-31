@@ -25,7 +25,11 @@ impl Bytecode {
         write!(out, "{word}{result} {}.{}(", function.class, function.name)?;
         for (index, parameter) in function.signature.parameters.iter().enumerate() {
             let separator = if index == 0 { "" } else { ", " };
-            write!(out, "{separator}{} r{index}", self.type_name(*parameter))?;
+            write!(
+                out,
+                "{separator}{} r{index}",
+                self.parameter_name(*parameter)
+            )?;
         }
         writeln!(out, ")")?;
         let Some(code) = &function.code else {

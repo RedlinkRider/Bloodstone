@@ -13,7 +13,7 @@ use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
 use named::{constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
@@ -85,8 +85,8 @@ struct Checker<'all, 'text> {
     body: &'all resolve::Body<'text>,
     /// The types of the variables so far. One is missing after an error.
     locals: Vec<Option<Type>>,
-    /// How many of them are parameters.
-    parameters: usize,
+    /// The first of them.
+    parameters: &'all [Parameter],
     /// The class that the script is in. It is missing outside of all.
     class: Option<ClassId>,
     /// Whether the first of them is `self`.
@@ -120,7 +120,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             results: &[],
             body,
             locals: Vec::new(),
-            parameters: 0,
+            parameters: &[],
             class: None,
             is_method: false,
             found: Vec::new(),
@@ -136,8 +136,12 @@ impl<'all, 'text> Checker<'all, 'text> {
     fn body(mut self, signature: &'all Signature) -> Body {
         let body = self.body;
         self.results = &signature.results;
-        self.parameters = signature.parameters.len();
-        self.locals = signature.parameters.iter().copied().map(Some).collect();
+        self.parameters = &signature.parameters;
+        self.locals = signature
+            .parameters
+            .iter()
+            .map(|it| Some(it.needed))
+            .collect();
         self.checked.block = self.block(&body.tree.block);
         if !self.results.is_empty() && !self.checked.block.returns() {
             let (span, message) = self.no_return(&self.checked.block);
@@ -215,7 +219,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         let span = local.name.span;
         let value = local.value.map(|root| self.root(root));
         let index = self.locals.len();
-        let declared = index.checked_sub(self.parameters);
+        let declared = index.checked_sub(self.parameters.len());
         let declared = declared.and_then(|it| *self.body.types.get(it)?);
         let declared = match (declared, value) {
             (Some(declared), _) => Some(declared),

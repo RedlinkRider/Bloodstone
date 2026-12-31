@@ -232,6 +232,7 @@ impl<H> Call<'_, H> {
         let bytecode = &program.loaded().bytecode;
         let signature = bytecode.function(id).map(|it| &it.signature);
         let types = signature.map_or(&[][..], |it| &it.parameters);
+        let types = types.iter().map(|it| it.needed);
         machine
             .expect(bytecode, types, bits)
             .map_err(CallError::of)?;

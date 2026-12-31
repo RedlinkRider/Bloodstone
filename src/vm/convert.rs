@@ -3,7 +3,7 @@
 use super::objects::{Object, Objects};
 use super::run::{int_from_bits, int_to_bits};
 use super::session::CallErrorKind;
-use crate::types::{Signature, Type};
+use crate::types::{Parameter, Signature, Type};
 
 /// How many arguments and how many results a call between scripts and the host
 /// can have.
@@ -61,7 +61,7 @@ pub(super) mod private {
 /// The signature that a function with these types has.
 pub(super) fn signature<A: Arguments, R: Returned>() -> Signature {
     Signature {
-        parameters: A::TYPES.to_vec(),
+        parameters: A::TYPES.iter().copied().map(Parameter::of).collect(),
         results: R::TYPES.to_vec(),
     }
 }

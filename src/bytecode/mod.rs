@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use crate::error::shortened;
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
 pub(crate) const MAX_REGISTERS: usize = 256;
@@ -383,6 +383,7 @@ pub(crate) enum Instruction {
         field: u16,
     },
     /// Sets `to` to the place that lies `field` values behind another one.
+    #[cfg_attr(not(test), expect(dead_code, reason = "no struct can be passed yet"))]
     MovePlace {
         to: Register,
         place: Register,
@@ -596,16 +597,14 @@ impl Bytecode {
         }
     }
 
-    /// The types with commas between them. A long row is cut, as a script can
-    /// repeat it in many messages.
-    pub(crate) fn type_names(&self, types: &[Type]) -> String {
-        const MAX_SHOWN: usize = 16;
-        let names = types.iter().take(MAX_SHOWN).map(|it| self.type_name(*it));
-        let mut names: Vec<_> = names.collect();
-        if types.len() > MAX_SHOWN {
-            names.push("...".to_owned());
-        }
-        names.join(", ")
+    fn parameter_name(&self, it: Parameter) -> String {
+        let out = if it.is_out { "out " } else { "" };
+        format!("{out}{}", self.type_name(it.needed))
+    }
+
+    /// The types with commas between them.
+    pub(crate) fn parameter_names(&self, parameters: &[Parameter]) -> String {
+        listed(parameters.iter().map(|it| self.parameter_name(*it)))
     }
 
     /// What a function gives, as scripts write it.
@@ -613,7 +612,7 @@ impl Bytecode {
         if signature.results.is_empty() {
             "void".to_owned()
         } else {
-            self.type_names(&signature.results)
+            listed(signature.results.iter().map(|it| self.type_name(*it)))
         }
     }
 }
@@ -628,6 +627,18 @@ impl Function {
     pub(crate) fn full_name(&self) -> String {
         format!("{}.{}", shortened(&self.class), shortened(&self.name))
     }
+}
+
+/// Names with commas between them. A long row is cut, as a script can repeat it
+/// in many messages.
+fn listed(names: impl ExactSizeIterator<Item = String>) -> String {
+    const MAX_SHOWN: usize = 16;
+    let is_cut = names.len() > MAX_SHOWN;
+    let mut names: Vec<_> = names.take(MAX_SHOWN).collect();
+    if is_cut {
+        names.push("...".to_owned());
+    }
+    names.join(", ")
 }
 
 /// How many registers a call uses, for its arguments or its results.

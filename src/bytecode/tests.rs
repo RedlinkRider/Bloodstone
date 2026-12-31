@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::source::{Sources, Span};
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
 const R0: Register = Register(0);
 const R1: Register = Register(1);
@@ -15,7 +15,7 @@ fn id(index: usize) -> FunctionId {
 /// A function that takes and gives as many `int` as told.
 fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> Function {
     let signature = Signature {
-        parameters: vec![Type::Int; parameters],
+        parameters: vec![Parameter::of(Type::Int); parameters],
         results: vec![Type::Int; result.into()],
     };
     Function {
@@ -536,7 +536,10 @@ fn faulty_functions_are_refused() {
     assert!(unplaced.verify().is_err());
 
     let mut narrow = program(1, &[end]);
-    narrow.functions[2].signature.parameters.push(Type::Int);
+    narrow.functions[2]
+        .signature
+        .parameters
+        .push(Parameter::of(Type::Int));
     assert!(narrow.verify().is_err(), "no room for the second parameter");
 
     let mut void = program(1, &[end]);

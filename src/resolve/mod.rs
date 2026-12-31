@@ -15,7 +15,7 @@ use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
-use crate::types::{ClassId, Field, FunctionId, Signature, Type};
+use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use access::Access;
 use body::{resolve_body, resolve_values};
 use class::Class;
@@ -108,7 +108,7 @@ impl Function<'_> {
     }
 
     /// The types of the parameters in the brackets.
-    pub(crate) fn parameter_types(&self) -> &[Type] {
+    pub(crate) fn parameter_types(&self) -> &[Parameter] {
         let first = usize::from(self.is_method);
         self.signature.parameters.get(first..).unwrap_or_default()
     }
@@ -346,7 +346,7 @@ impl<'text> Resolved<'text> {
                 } else {
                     Type::Object(id)
                 };
-                signature.parameters.insert(0, own);
+                signature.parameters.insert(0, Parameter::of(own));
             }
             self.functions.push(Function {
                 name,
@@ -543,7 +543,8 @@ impl Index {
             if matches!(found, Some(Type::Struct(_))) {
                 errors.report(parameter.name.span, "a struct cannot be passed yet");
             }
-            parameters.extend(found);
+            let is_out = parameter.is_out;
+            parameters.extend(found.map(|needed| Parameter { needed, is_out }));
         }
         let is_void = |it: &TypeName<'_>| matches!(it, TypeName::Void);
         if function.results.len() > 1 && function.results.iter().any(is_void) {

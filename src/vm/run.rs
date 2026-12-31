@@ -123,12 +123,12 @@ impl Machine {
     pub(super) fn expect(
         &self,
         bytecode: &Bytecode,
-        types: &[Type],
+        types: impl Iterator<Item = Type>,
         values: &[u64],
     ) -> Result<(), CallErrorKind> {
-        for (needed, value) in types.iter().zip(values) {
+        for (needed, value) in types.zip(values) {
             let object = int_from_bits(*value).cast_unsigned();
-            if let Type::Object(needed) = *needed
+            if let Type::Object(needed) = needed
                 && object != 0
             {
                 let class = self.objects().class(object);
@@ -364,8 +364,12 @@ impl Machine {
         self.host_depth = host_depth;
         let of_host = |error| Stop::Host(Box::new(error));
         let count = result.map_err(of_host)?;
-        self.expect(bytecode, &declared.signature.results, &values)
-            .map_err(|kind| of_host(CallError::of(kind)))?;
+        self.expect(
+            bytecode,
+            declared.signature.results.iter().copied(),
+            &values,
+        )
+        .map_err(|kind| of_host(CallError::of(kind)))?;
         let places = self.registers.iter_mut().skip(base).take(count);
         places.zip(values).for_each(|(to, from)| *to = from);
         Ok(())

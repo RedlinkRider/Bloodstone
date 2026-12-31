@@ -42,10 +42,29 @@ impl Type {
     }
 }
 
+/// A parameter of a function.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Parameter {
+    pub(crate) needed: Type,
+    /// Whether it stands for a variable of the caller. Its register then holds
+    /// the place of that.
+    pub(crate) is_out: bool,
+}
+
+impl Parameter {
+    /// One that takes a value.
+    pub(crate) const fn of(needed: Type) -> Self {
+        Self {
+            needed,
+            is_out: false,
+        }
+    }
+}
+
 /// What a function takes and gives.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Signature {
-    pub(crate) parameters: Vec<Type>,
+    pub(crate) parameters: Vec<Parameter>,
     /// Empty if the function is `void`.
     pub(crate) results: Vec<Type>,
 }
@@ -54,12 +73,13 @@ impl Signature {
     /// Whether a function of the host with these types can stand for one that a
     /// script declares, or call it. Any class fits what is only `null` here.
     pub(crate) fn fits(&self, declared: &Self) -> bool {
-        let fit = |own: &[Type], declared: &[Type]| {
-            let mut pairs = own.iter().zip(declared);
-            own.len() == declared.len()
-                && pairs.all(|(own, it)| own == it || *own == Type::Null && it.is_object())
-        };
-        fit(&self.parameters, &declared.parameters) && fit(&self.results, &declared.results)
+        let fit = |own: Type, it: Type| own == it || own == Type::Null && it.is_object();
+        let mut parameters = self.parameters.iter().zip(&declared.parameters);
+        let mut results = self.results.iter().zip(&declared.results);
+        self.parameters.len() == declared.parameters.len()
+            && self.results.len() == declared.results.len()
+            && parameters.all(|(own, it)| own.is_out == it.is_out && fit(own.needed, it.needed))
+            && results.all(|(own, it)| fit(*own, *it))
     }
 }
 

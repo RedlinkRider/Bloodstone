@@ -167,7 +167,7 @@ impl Debug for Program {
 
 /// The types of a function, such as `int (int, int)`.
 pub(super) fn described(bytecode: &Bytecode, signature: &Signature) -> String {
-    let parameters = bytecode.type_names(&signature.parameters);
+    let parameters = bytecode.parameter_names(&signature.parameters);
     format!("{} ({parameters})", bytecode.result_names(signature))
 }
 
@@ -198,7 +198,7 @@ impl Display for FunctionInfo<'_> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         let signature = &self.function.signature;
         let result = self.bytecode.result_names(signature);
-        let parameters = self.bytecode.type_names(&signature.parameters);
+        let parameters = self.bytecode.parameter_names(&signature.parameters);
         let name = self.function.full_name();
         write!(formatter, "{result} {name}({parameters})")
     }

@@ -2,7 +2,7 @@ use super::{Meaning, Resolved, resolve};
 use crate::error::Errors;
 use crate::parse::parse;
 use crate::source::Sources;
-use crate::types::{ClassId, FunctionId, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
 
 /// The names in `texts`, one package each, which have no errors.
 fn resolved<'text>(texts: &[&'text str]) -> Resolved<'text> {
@@ -40,7 +40,7 @@ fn the_names_in_rules_are_found() {
     assert_eq!(
         resolved.functions[1].signature,
         Signature {
-            parameters: vec![Type::Int, Type::Int],
+            parameters: vec![Parameter::of(Type::Int); 2],
             results: vec![]
         }
     );
