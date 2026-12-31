@@ -222,13 +222,17 @@ impl Objects {
     /// The object in a field, or 0 if it is destroyed.
     // QUIRK(only-fields-forget-a-destroyed-object): seen in UZDoom 5.0.4.
     pub(super) fn object_field(&self, object: u32, field: u16) -> Result<u64, Stop> {
-        let value = self.field(object, field)?;
+        Ok(self.living(self.field(object, field)?))
+    }
+
+    /// The object with this number, or 0 if it is destroyed.
+    pub(super) fn living(&self, value: u64) -> u64 {
         // A script can only have the numbers of objects, which are small.
         let place = usize::try_from(value).unwrap_or(0);
         let fields = self.places.get(place).map(|it| &it.fields);
         // For `null` there is none.
         let is_destroyed = fields.and_then(|it| it.get(IS_DESTROYED)) != Some(&0);
-        Ok(if is_destroyed { 0 } else { value })
+        if is_destroyed { 0 } else { value }
     }
 
     pub(super) fn set_field(&mut self, object: u32, field: u16, value: u64) -> Result<(), Stop> {

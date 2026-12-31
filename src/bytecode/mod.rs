@@ -90,6 +90,10 @@ pub(crate) struct Register(pub(crate) u8);
 
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing is compiled to places yet")
+)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Instruction {
     LoadInt {
@@ -367,6 +371,41 @@ pub(crate) enum Instruction {
         field: u16,
         from: Register,
     },
+    /// Sets `to` to the place of a register, for a function that will use it.
+    PlaceOfRegister {
+        to: Register,
+        from: Register,
+    },
+    /// The same for a field. If `object` is `null`, it is no place.
+    PlaceOfField {
+        to: Register,
+        object: Register,
+        field: u16,
+    },
+    /// Sets `to` to the place that lies `field` values behind another one.
+    MovePlace {
+        to: Register,
+        place: Register,
+        field: u16,
+    },
+    // These three use what lies `field` values behind a place. They end the call
+    // if that is no place.
+    LoadPlace {
+        to: Register,
+        place: Register,
+        field: u16,
+    },
+    /// The same for an object. One that is destroyed counts as `null`.
+    LoadPlaceObject {
+        to: Register,
+        place: Register,
+        field: u16,
+    },
+    StorePlace {
+        place: Register,
+        field: u16,
+        from: Register,
+    },
     /// Goes on at another instruction of the function.
     Jump {
         target: u32,
@@ -502,6 +541,11 @@ impl Instruction {
             | Self::Cast { to, .. }
             | Self::LoadField { to, .. }
             | Self::LoadObject { to, .. }
+            | Self::PlaceOfRegister { to, .. }
+            | Self::PlaceOfField { to, .. }
+            | Self::MovePlace { to, .. }
+            | Self::LoadPlace { to, .. }
+            | Self::LoadPlaceObject { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }

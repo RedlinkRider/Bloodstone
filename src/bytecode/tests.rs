@@ -756,3 +756,51 @@ fn faulty_virtual_functions_are_refused() {
         assert!(direct.verify().is_err(), "nothing to run: {instruction:?}");
     }
 }
+
+fn with_places(to: Register, other: Register) -> Vec<Instruction> {
+    let (place, object, from, field) = (other, other, other, 300);
+    vec![
+        Instruction::PlaceOfRegister { to, from },
+        Instruction::PlaceOfField { to, object, field },
+        Instruction::MovePlace { to, place, field },
+        Instruction::LoadPlace { to, place, field },
+        Instruction::LoadPlaceObject { to, place, field },
+        Instruction::StorePlace {
+            place: to,
+            field,
+            from,
+        },
+    ]
+}
+
+#[test]
+fn the_listing_shows_places() {
+    let mut code = with_places(R1, R2);
+    code.push(Instruction::ReturnValue { from: R0 });
+    let bytecode = program(3, &code);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  place     r1 = &r2
+   1  a.zs:1  place     r1 = &r2[300]
+   2  a.zs:1  place.at  r1 = &@r2[300]
+   3  a.zs:1  load.at   r1 = @r2[300]
+   4  a.zs:1  obj.at    r1 = @r2[300]
+   5  a.zs:1  store.at  @r1[300] = r2
+   6  a.zs:1  return    r0
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_places_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    for instruction in [with_places(R0, R2), with_places(R2, R0)].concat() {
+        let result = program(2, &[instruction, end]).verify();
+        assert!(result.is_err(), "{instruction:?}");
+    }
+}

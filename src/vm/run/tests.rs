@@ -661,3 +661,153 @@ fn objects_count_as_memory() {
     machine.max_memory += 8;
     assert_eq!(call(&mut machine, &add, &[2, 3]), Ok(5));
 }
+
+/// Lets instructions use the place in register 1, which is that of register 0, of
+/// a field, or of nothing. Then gives what lies there.
+fn at_place(kind: u8, instructions: &[Instruction]) -> Program {
+    let [value, place, object, from] = [0, 1, 2, 3].map(Register);
+    let mut code = vec![
+        Instruction::New {
+            to: object,
+            class: ClassId::new(1),
+        },
+        Instruction::StoreField {
+            object,
+            field: 1,
+            from: value,
+        },
+        Instruction::LoadInt { to: from, value: 0 },
+        match kind {
+            0 => Instruction::PlaceOfRegister {
+                to: place,
+                from: value,
+            },
+            1 => Instruction::PlaceOfField {
+                to: place,
+                object,
+                field: 1,
+            },
+            _ => Instruction::PlaceOfField {
+                to: place,
+                object: from,
+                field: 1,
+            },
+        },
+    ];
+    code.extend(instructions);
+    code.push(Instruction::LoadPlace {
+        to: value,
+        place,
+        field: 0,
+    });
+    code.push(Instruction::ReturnValue { from: value });
+    assembled(1, 4, code)
+}
+
+#[test]
+fn a_place_is_read_and_set() {
+    let (place, from) = (Register(1), Register(3));
+    let set = [
+        Instruction::LoadInt { to: from, value: 9 },
+        Instruction::StorePlace {
+            place,
+            field: 0,
+            from,
+        },
+    ];
+    for kind in [0, 1] {
+        assert_eq!(
+            call(&mut machine(), &at_place(kind, &[]), &[-5]),
+            Ok(-5),
+            "{kind}"
+        );
+        assert_eq!(
+            call(&mut machine(), &at_place(kind, &set), &[-5]),
+            Ok(9),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_read_or_set_without_a_place() {
+    let (place, from) = (Register(1), Register(3));
+    let to = from;
+    let moved = Instruction::MovePlace {
+        to: place,
+        place,
+        field: 1,
+    };
+    let load = Instruction::LoadPlaceObject {
+        to,
+        place,
+        field: 0,
+    };
+    let store = Instruction::StorePlace {
+        place,
+        field: 0,
+        from,
+    };
+    for instructions in [&[][..], &[moved], &[load], &[store]] {
+        let program = at_place(2, instructions);
+        let result = call(&mut machine(), &program, &[1]);
+        assert_eq!(result, Err(Stop::NullObject), "{instructions:?}");
+    }
+    // Such a field does not exist, which is never compiled.
+    for kind in [0, 1] {
+        let program = at_place(
+            kind,
+            &[Instruction::MovePlace {
+                to: place,
+                place,
+                field: u16::MAX,
+            }],
+        );
+        let result = call(&mut machine(), &program, &[1]);
+        assert_eq!(result, Err(Stop::Broken), "{kind}");
+    }
+}
+
+#[test]
+fn a_place_lies_further_on_and_forgets_destroyed_objects() {
+    let [other, place, object, to] = [0, 1, 2, 3].map(Register);
+    let class = ClassId::new(1);
+    // The first field of an object tells whether it is destroyed.
+    let program = |is_destroyed, from| {
+        let field = u16::from(from == object);
+        let code = vec![
+            Instruction::New { to: object, class },
+            Instruction::New { to: other, class },
+            Instruction::LoadInt {
+                to,
+                value: is_destroyed,
+            },
+            Instruction::StoreField {
+                object: other,
+                field: 0,
+                from: to,
+            },
+            Instruction::StoreField {
+                object,
+                field: 1,
+                from: other,
+            },
+            if from == object {
+                Instruction::PlaceOfField {
+                    to: place,
+                    object,
+                    field: 0,
+                }
+            } else {
+                Instruction::PlaceOfRegister { to: place, from }
+            },
+            Instruction::LoadPlaceObject { to, place, field },
+            Instruction::ReturnValue { from: to },
+        ];
+        assembled(0, 4, code)
+    };
+    for from in [other, object] {
+        assert_eq!(call(&mut machine(), &program(0, from), &[]), Ok(2));
+        assert_eq!(call(&mut machine(), &program(1, from), &[]), Ok(0));
+    }
+}

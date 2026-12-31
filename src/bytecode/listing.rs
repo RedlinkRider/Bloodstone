@@ -264,6 +264,25 @@ impl Bytecode {
             } => {
                 writeln!(out, "store     r{}[{field}] = r{}", object.0, from.0)
             }
+            Instruction::PlaceOfRegister { to, from } => {
+                writeln!(out, "place     r{} = &r{}", to.0, from.0)
+            }
+            Instruction::PlaceOfField { to, object, field } => {
+                writeln!(out, "place     r{} = &r{}[{field}]", to.0, object.0)
+            }
+            // `@r0[3]` lies 3 values behind the place that `r0` holds.
+            Instruction::MovePlace { to, place, field } => {
+                writeln!(out, "place.at  r{} = &@r{}[{field}]", to.0, place.0)
+            }
+            Instruction::LoadPlace { to, place, field } => {
+                writeln!(out, "load.at   r{} = @r{}[{field}]", to.0, place.0)
+            }
+            Instruction::LoadPlaceObject { to, place, field } => {
+                writeln!(out, "obj.at    r{} = @r{}[{field}]", to.0, place.0)
+            }
+            Instruction::StorePlace { place, field, from } => {
+                writeln!(out, "store.at  @r{}[{field}] = r{}", place.0, from.0)
+            }
             Instruction::Switch { value, index } => {
                 write!(out, "switch    r{}: ", value.0)?;
                 let cases = code.switches.get(index as usize);

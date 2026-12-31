@@ -68,6 +68,7 @@ impl Bytecode {
                 | Instruction::IsNotZeroDouble { to, from }
                 | Instruction::DoubleToFloat { to, from }
                 | Instruction::AddConstantInt { to, from, .. }
+                | Instruction::PlaceOfRegister { to, from }
                 | Instruction::NegInt { to, from }
                 | Instruction::NotInt { to, from }
                 | Instruction::IsZero { to, from }
@@ -113,8 +114,14 @@ impl Bytecode {
                 }
                 // Whether the object has the field is asked while running.
                 Instruction::LoadField { to, object, .. }
-                | Instruction::LoadObject { to, object, .. } => exists(to) && exists(object),
+                | Instruction::LoadObject { to, object, .. }
+                | Instruction::PlaceOfField { to, object, .. } => exists(to) && exists(object),
                 Instruction::StoreField { object, from, .. } => exists(object) && exists(from),
+                // The same goes for places.
+                Instruction::MovePlace { to, place, .. }
+                | Instruction::LoadPlace { to, place, .. }
+                | Instruction::LoadPlaceObject { to, place, .. } => exists(to) && exists(place),
+                Instruction::StorePlace { place, from, .. } => exists(place) && exists(from),
                 Instruction::Jump { target } => leads(target),
                 Instruction::Switch { value, index } => {
                     let cases = code.switches.get(index as usize);

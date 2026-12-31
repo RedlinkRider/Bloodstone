@@ -4,6 +4,7 @@ mod collect;
 mod convert;
 mod natives;
 mod objects;
+mod place;
 mod program;
 mod run;
 mod session;

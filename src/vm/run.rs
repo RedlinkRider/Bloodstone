@@ -3,6 +3,7 @@
 use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
 use super::objects::Objects;
+use super::place::Place;
 use super::program::Program;
 use super::session::{CallError, CallErrorKind};
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
@@ -248,6 +249,25 @@ impl Machine {
                     let place = self.registers.get_mut(to).ok_or(Stop::Broken)?;
                     *place = object.filter(|_| is_so).unwrap_or(0);
                 }
+                Step::PlaceOfRegister(from, to) => {
+                    let place = Place::Register(frame.base + usize::from(from.0));
+                    set(window, to, place.to_bits());
+                }
+                Step::LoadPlace(index, to, is_object) => {
+                    let to = frame.base + usize::from(to.0);
+                    let value = *self.registers.get(index).ok_or(Stop::Broken)?;
+                    let objects = &self.shared.objects;
+                    let value = if is_object {
+                        objects.living(value)
+                    } else {
+                        value
+                    };
+                    *self.registers.get_mut(to).ok_or(Stop::Broken)? = value;
+                }
+                Step::StorePlace(index, from) => {
+                    let value = get(window, from);
+                    *self.registers.get_mut(index).ok_or(Stop::Broken)? = value;
+                }
                 Step::Call(function, first) => {
                     let base = frame.base + usize::from(first.0);
                     self.enter(function, base)?;
@@ -359,6 +379,12 @@ enum Step {
     IsClass(Register, ClassId, Register),
     /// The same, but the object itself or `null` is the answer.
     Cast(Register, ClassId, Register),
+    /// Sets the second register to the place of the first.
+    PlaceOfRegister(Register, Register),
+    /// Reads a register, counted among all, and tells whether it holds an object.
+    LoadPlace(usize, Register, bool),
+    /// Sets a register, counted among all.
+    StorePlace(usize, Register),
     Call(FunctionId, Register),
     CallVirtual(u16, Register),
     CallNative(FunctionId, Register),
@@ -589,6 +615,24 @@ fn run_function(
                     .objects
                     .set_field(uint(registers, object), field, value)?;
             }
+            Instruction::PlaceOfRegister { to, from } => {
+                return Ok(Step::PlaceOfRegister(from, to));
+            }
+            Instruction::PlaceOfField { to, object, field } => {
+                let place = match uint(registers, object) {
+                    0 => Place::Nowhere,
+                    object => Place::Field(object, field),
+                };
+                set(registers, to, place.to_bits());
+            }
+            Instruction::MovePlace { .. }
+            | Instruction::LoadPlace { .. }
+            | Instruction::LoadPlaceObject { .. }
+            | Instruction::StorePlace { .. } => {
+                if let Some(step) = use_place(*instruction, registers, shared)? {
+                    return Ok(step);
+                }
+            }
             Instruction::Jump { target } => *next = target as usize,
             Instruction::JumpIfZero { value, target } => {
                 if int(registers, value) == 0 {
@@ -685,6 +729,53 @@ fn run_function(
 
 fn get(registers: &Window, from: Register) -> u64 {
     registers.get(usize::from(from.0)).copied().unwrap_or(0)
+}
+
+/// Carries out an instruction that uses a place. Gives a step if it is in a
+/// register, which can be one of another function.
+// On its own, so that the loop stays small for all other instructions.
+#[inline(never)]
+fn use_place(
+    instruction: Instruction,
+    registers: &mut Window,
+    shared: &mut Shared,
+) -> Result<Option<Step>, Stop> {
+    let behind = |registers: &Window, place, field| {
+        let place = Place::from_bits(get(registers, place));
+        place.field(field).ok_or(Stop::Broken)
+    };
+    match instruction {
+        Instruction::MovePlace { to, place, field } => {
+            let place = behind(registers, place, field)?;
+            set(registers, to, place.to_bits());
+        }
+        Instruction::LoadPlace { to, place, field } => match behind(registers, place, field)? {
+            Place::Field(object, field) => {
+                set(registers, to, shared.objects.field(object, field)?);
+            }
+            Place::Register(index) => return Ok(Some(Step::LoadPlace(index, to, false))),
+            Place::Nowhere => return Err(Stop::NullObject),
+        },
+        Instruction::LoadPlaceObject { to, place, field } => {
+            match behind(registers, place, field)? {
+                Place::Field(object, field) => {
+                    set(registers, to, shared.objects.object_field(object, field)?);
+                }
+                Place::Register(index) => return Ok(Some(Step::LoadPlace(index, to, true))),
+                Place::Nowhere => return Err(Stop::NullObject),
+            }
+        }
+        Instruction::StorePlace { place, field, from } => match behind(registers, place, field)? {
+            Place::Field(object, field) => {
+                let value = get(registers, from);
+                shared.objects.set_field(object, field, value)?;
+            }
+            Place::Register(index) => return Ok(Some(Step::StorePlace(index, from))),
+            Place::Nowhere => return Err(Stop::NullObject),
+        },
+        _ => return Err(Stop::Broken),
+    }
+    Ok(None)
 }
 
 fn set(registers: &mut Window, to: Register, value: u64) {
