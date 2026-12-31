@@ -42,9 +42,9 @@ impl Type {
     }
 }
 
-/// A parameter of a function.
+/// A parameter of a function. It is `pub` like [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Parameter {
+pub struct Parameter {
     pub(crate) needed: Type,
     /// Whether it stands for a variable of the caller. A struct always does.
     pub(crate) is_out: bool,

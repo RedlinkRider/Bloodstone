@@ -3,6 +3,7 @@
 use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
 use super::objects::Objects;
+use super::out::NativeCall;
 use super::place::Place;
 use super::program::Program;
 use super::session::{CallError, CallErrorKind};
@@ -79,6 +80,8 @@ pub(super) struct Machine {
     /// How many functions of the host are running. Unlike those of scripts,
     /// they use the stack of the host.
     host_depth: usize,
+    /// How many times one was called.
+    host_calls: u64,
     pub(super) max_host_depth: usize,
     /// In bytes, for the registers of all running calls and the objects.
     pub(super) max_memory: usize,
@@ -119,6 +122,29 @@ impl Machine {
 
     pub(super) const fn objects_mut(&mut self) -> &mut Objects {
         &mut self.shared.objects
+    }
+
+    /// Reads what lies at a place.
+    pub(super) fn at(&self, place: Place) -> Result<u64, CallErrorKind> {
+        let value = match place {
+            Place::Nowhere => return Err(CallErrorKind::NullObject),
+            Place::Register(index) => self.registers.get(index).copied(),
+            Place::Field(object, field) => self.objects().field(object, field).ok(),
+        };
+        value.ok_or(CallErrorKind::Internal)
+    }
+
+    /// Sets what lies at a place.
+    pub(super) fn set_at(&mut self, place: Place, value: u64) -> Result<(), CallErrorKind> {
+        let found = match place {
+            Place::Nowhere => return Err(CallErrorKind::NullObject),
+            Place::Register(index) => {
+                let register = self.registers.get_mut(index);
+                register.map(|it| *it = value)
+            }
+            Place::Field(object, field) => self.objects_mut().set_field(object, field, value).ok(),
+        };
+        found.ok_or(CallErrorKind::Internal)
     }
 
     /// Checks that objects from the host have the classes that a script expects.
@@ -359,11 +385,18 @@ impl Machine {
         }
         let (running, host_depth) = (self.frames.len(), self.host_depth);
         self.host_depth += 1;
+        self.host_calls += 1;
+        let native_call = NativeCall {
+            session: self.objects().session,
+            number: self.host_calls,
+            function,
+        };
         let mut call = Call {
             machine: self,
             linked,
             base,
             host,
+            native: Some(native_call),
         };
         let result = native(&mut call, &mut values);
         // More are left if the host caught its own panic.

@@ -3,8 +3,8 @@
 //!
 //! Bloodstone understands only a part of the language so far: functions that
 //! calculate with `int`, `uint`, `double` and `bool`, classes with fields,
-//! methods, inheritance and virtual functions, and structs as fields and
-//! variables. There are no vectors, text or actors yet.
+//! methods, inheritance and virtual functions, structs, and `out` parameters.
+//! There are no vectors, text or actors yet.
 //!
 //! Scripts can call functions that the game offers as [`Natives`], and an
 //! [`Object`] stands for an object of a script in the game.
@@ -43,6 +43,6 @@ pub use excerpt::Excerpt;
 pub use load::Package;
 pub use vm::{
     Arguments, Call, CallError, CallErrorKind, CallPlace, FindError, FindErrorKind, FunctionHandle,
-    FunctionInfo, Limits, LinkError, Listing, NativeFunction, Natives, Object, Program, Returned,
-    Session,
+    FunctionInfo, Limits, LinkError, Listing, NativeFunction, Natives, Object, Out, Parameters,
+    Program, Returned, Session, Value,
 };

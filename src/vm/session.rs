@@ -77,6 +77,7 @@ impl<H> Session<H> {
             },
             base: 0,
             host,
+            native: None,
         }
     }
 
@@ -288,6 +289,8 @@ pub enum CallErrorKind {
     OtherClass,
     /// The host passed an object of another session.
     OtherSession,
+    /// A function of the host used an [`Out`](crate::Out) of another call.
+    OtherCall,
     /// The script divided a number by 0, or asked what is left of that.
     DivisionByZero,
     /// A function of the host gave an error, made by [`CallError::new`].
@@ -415,6 +418,7 @@ impl Display for CallError {
             }
             CallErrorKind::OtherClass => "the host passes an object of a wrong class",
             CallErrorKind::OtherSession => "the host passes an object of another session",
+            CallErrorKind::OtherCall => "the host uses an `Out` of another call",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
             CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",

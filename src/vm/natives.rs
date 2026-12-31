@@ -4,8 +4,10 @@ use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
-use super::convert::{Arguments, MAX_VALUES, Returned, signature};
+use super::convert::private::Values;
+use super::convert::{Arguments, MAX_VALUES, Parameters, Returned, native_signature};
 use super::objects::Object;
+use super::out::NativeCall;
 use super::program::{FunctionHandle, Loaded, described};
 use super::run::{Linked, Machine};
 use super::session::{CallError, CallErrorKind};
@@ -76,7 +78,7 @@ impl<H> Natives<H> {
     ///
     /// Names are the same in any case. A later function replaces an earlier one
     /// of the same name. One that no script declares as `native` is not used.
-    pub fn add<A: Arguments, R: Returned>(
+    pub fn add<A: Parameters, R: Returned>(
         &mut self,
         class: &str,
         name: &str,
@@ -85,9 +87,14 @@ impl<H> Natives<H> {
         self.offers.push(Offer {
             class: class.to_owned(),
             name: name.to_owned(),
-            signature: signature::<A, R>(),
+            signature: native_signature::<A, R>(),
             run: Arc::new(move |call, bits| {
-                let arguments = A::from_bits(bits, call.machine.objects());
+                let arguments = A::take(&mut Values {
+                    bits,
+                    next: 0,
+                    objects: call.machine.objects(),
+                    call: call.native,
+                });
                 let results = function.run(call, arguments)?;
                 let placed = results.put_bits(bits, call.machine.objects());
                 placed.map_err(CallError::of)?;
@@ -156,6 +163,8 @@ pub struct Call<'a, H> {
     /// Where the registers of the next script function start.
     pub(super) base: usize,
     pub(super) host: &'a mut H,
+    /// Missing for a call that the host makes from outside.
+    pub(super) native: Option<NativeCall>,
 }
 
 impl<H> Call<'_, H> {

@@ -55,7 +55,7 @@ pub struct Object {
 #[derive(Debug)]
 pub struct Objects {
     /// Another one in each session, so that none takes the objects of another.
-    session: u64,
+    pub(super) session: u64,
     /// The first place is never used.
     pub(super) places: Vec<Entry>,
     /// The places of objects that are gone.

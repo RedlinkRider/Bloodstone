@@ -4,13 +4,15 @@ mod collect;
 mod convert;
 mod natives;
 mod objects;
+mod out;
 mod place;
 mod program;
 mod run;
 mod session;
 
-pub use convert::{Arguments, Returned};
+pub use convert::{Arguments, Parameters, Returned, Value};
 pub use natives::{Call, LinkError, NativeFunction, Natives};
 pub use objects::Object;
+pub use out::Out;
 pub use program::{FindError, FindErrorKind, FunctionHandle, FunctionInfo, Listing, Program};
 pub use session::{CallError, CallErrorKind, CallPlace, Limits, Session};

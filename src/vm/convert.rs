@@ -1,6 +1,7 @@
 //! Which Rust types stand for which types of ZScript.
 
 use super::objects::{Object, Objects};
+use super::out::NativeCall;
 use super::run::{int_from_bits, int_to_bits};
 use super::session::CallErrorKind;
 use crate::types::{Parameter, Signature, Type};
@@ -9,26 +10,35 @@ use crate::types::{Parameter, Signature, Type};
 /// can have.
 pub(super) const MAX_VALUES: usize = 8;
 
-/// The arguments of a function, as a tuple of up to eight values.
+/// One value that scripts and the host exchange.
 ///
-/// An `int` of ZScript is an [`i32`], a `uint` is a [`u32`], a `double` is an [`f64`], and a `bool` is
-/// a [`bool`]. An object of any class is an `Option<Object>`, which is `None` for
-/// `null`. A single argument is written `(i32,)`, and none is `()`. Only
-/// Bloodstone can implement this trait.
+/// An `int` of ZScript is an [`i32`], a `uint` is a [`u32`], a `double` is an [`f64`],
+/// and a `bool` is a [`bool`]. An object of any class is an `Option<Object>`, which
+/// is `None` for `null`. Only Bloodstone can implement this trait.
+pub trait Value: private::Value {}
+
+/// The arguments for a script function, as a tuple of up to eight
+/// [values](Value). A single argument is written `(i32,)`, and none is `()`.
+///
+/// Only Bloodstone can implement this trait.
 pub trait Arguments: private::Arguments {}
 
-/// What a function returns: `()` for `void`, [`i32`] for `int`, [`u32`] for
-/// `uint`, [`f64`] for `double`, [`bool`] for `bool`, and `Option<Object>` for an
-/// object of any class. Two to eight results
-/// are a tuple.
+/// What a [native function](crate::Natives::add) takes, as a tuple of up to eight.
+/// Each is a [value](Value), or an [`Out`](crate::Out) for an `out` parameter.
+///
+/// Only Bloodstone can implement this trait.
+pub trait Parameters: private::Parameters {}
+
+/// What a function returns: a [value](Value), or `()` for `void`. Two to eight
+/// results are a tuple.
 ///
 /// Only Bloodstone can implement this trait.
 pub trait Returned: private::Returned {}
 
 /// What the traits do, hidden so that it can change.
 pub(super) mod private {
-    use super::MAX_VALUES;
-    use crate::types::Type;
+    use super::{MAX_VALUES, NativeCall};
+    use crate::types::{self, Type};
     use crate::vm::objects::Objects;
     use crate::vm::session::CallErrorKind;
 
@@ -43,7 +53,33 @@ pub(super) mod private {
         const TYPES: &'static [Type];
         type Bits: AsRef<[u64]>;
         fn to_bits(self, objects: &Objects) -> Result<Self::Bits, CallErrorKind>;
-        fn from_bits(bits: &[u64; MAX_VALUES], objects: &Objects) -> Self;
+    }
+
+    pub trait Parameter {
+        const TYPE: types::Parameter;
+        fn take(values: &mut Values<'_>) -> Self;
+    }
+
+    pub trait Parameters {
+        const TYPES: &'static [types::Parameter];
+        fn take(values: &mut Values<'_>) -> Self;
+    }
+
+    /// The values that a native function gets, taken one after another.
+    #[derive(Debug)]
+    pub struct Values<'a> {
+        pub(in crate::vm) bits: &'a [u64; MAX_VALUES],
+        pub(in crate::vm) next: usize,
+        pub(in crate::vm) objects: &'a Objects,
+        pub(in crate::vm) call: Option<NativeCall>,
+    }
+
+    impl Values<'_> {
+        pub(in crate::vm) fn take(&mut self) -> u64 {
+            let bits = self.bits.get(self.next).copied().unwrap_or(0);
+            self.next += 1;
+            bits
+        }
     }
 
     pub trait Returned {
@@ -58,10 +94,18 @@ pub(super) mod private {
     }
 }
 
-/// The signature that a function with these types has.
+/// The signature that a script function with these types has.
 pub(super) fn signature<A: Arguments, R: Returned>() -> Signature {
     Signature {
         parameters: A::TYPES.iter().copied().map(Parameter::of).collect(),
+        results: R::TYPES.to_vec(),
+    }
+}
+
+/// The same for a native function.
+pub(super) fn native_signature<A: Parameters, R: Returned>() -> Signature {
+    Signature {
+        parameters: A::TYPES.to_vec(),
         results: R::TYPES.to_vec(),
     }
 }
@@ -127,6 +171,16 @@ impl private::Value for Option<Object> {
     }
 }
 
+impl<T: private::Value> Value for T {}
+
+impl<T: Value> private::Parameter for T {
+    const TYPE: Parameter = Parameter::of(T::TYPE);
+
+    fn take(values: &mut private::Values<'_>) -> Self {
+        Self::from_bits(values.take(), values.objects)
+    }
+}
+
 impl Returned for Option<Object> {}
 impl Returned for i32 {}
 impl Returned for u32 {}
@@ -171,15 +225,21 @@ impl private::Arguments for () {
     fn to_bits(self, _: &Objects) -> Result<Self::Bits, CallErrorKind> {
         Ok([])
     }
+}
 
-    fn from_bits(_: &[u64; MAX_VALUES], _: &Objects) -> Self {}
+impl Parameters for () {}
+
+impl private::Parameters for () {
+    const TYPES: &'static [Parameter] = &[];
+
+    fn take(_: &mut private::Values<'_>) -> Self {}
 }
 
 macro_rules! arguments {
     ($count:literal: $($name:ident $value:ident),*) => {
-        impl<$($name: private::Value),*> Arguments for ($($name,)*) {}
+        impl<$($name: Value),*> Arguments for ($($name,)*) {}
 
-        impl<$($name: private::Value),*> private::Arguments for ($($name,)*) {
+        impl<$($name: Value),*> private::Arguments for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
             type Bits = [u64; $count];
 
@@ -187,10 +247,15 @@ macro_rules! arguments {
                 let ($($value,)*) = self;
                 Ok([$($value.to_bits(objects)?),*])
             }
+        }
 
-            fn from_bits(bits: &[u64; MAX_VALUES], objects: &Objects) -> Self {
-                let [$($value,)* ..] = *bits;
-                ($($name::from_bits($value, objects),)*)
+        impl<$($name: private::Parameter),*> Parameters for ($($name,)*) {}
+
+        impl<$($name: private::Parameter),*> private::Parameters for ($($name,)*) {
+            const TYPES: &'static [Parameter] = &[$($name::TYPE),*];
+
+            fn take(values: &mut private::Values<'_>) -> Self {
+                ($($name::take(values),)*)
             }
         }
     };
@@ -207,9 +272,9 @@ arguments!(8: A a, B b, C c, D d, E e, F f, G g, H h);
 
 macro_rules! returned {
     ($($name:ident $value:ident $place:ident),*) => {
-        impl<$($name: private::Value),*> Returned for ($($name,)*) {}
+        impl<$($name: Value),*> Returned for ($($name,)*) {}
 
-        impl<$($name: private::Value),*> private::Returned for ($($name,)*) {
+        impl<$($name: Value),*> private::Returned for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
 
             fn from_bits(bits: &[u64; MAX_VALUES], objects: &Objects) -> Self {
