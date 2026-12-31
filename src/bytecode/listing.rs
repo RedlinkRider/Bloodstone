@@ -177,6 +177,88 @@ impl Bytecode {
             Instruction::NegDouble { to, from } => {
                 writeln!(out, "neg.dbl   r{} = -r{}", to.0, from.0)
             }
+            Instruction::AddVector {
+                to,
+                left,
+                right,
+                width,
+            } => {
+                writeln!(
+                    out,
+                    "add.{width}     r{} = r{} + r{}",
+                    to.0, left.0, right.0
+                )
+            }
+            Instruction::SubVector {
+                to,
+                left,
+                right,
+                width,
+            } => {
+                writeln!(
+                    out,
+                    "sub.{width}     r{} = r{} - r{}",
+                    to.0, left.0, right.0
+                )
+            }
+            Instruction::ScaleVector {
+                to,
+                from,
+                by,
+                width,
+            } => {
+                writeln!(out, "scale.{width}   r{} = r{} * r{}", to.0, from.0, by.0)
+            }
+            Instruction::DivideVector {
+                to,
+                from,
+                by,
+                width,
+            } => {
+                writeln!(out, "div.{width}     r{} = r{} / r{}", to.0, from.0, by.0)
+            }
+            Instruction::Dot {
+                to,
+                left,
+                right,
+                width,
+            } => {
+                writeln!(
+                    out,
+                    "dot.{width}     r{} = r{} dot r{}",
+                    to.0, left.0, right.0
+                )
+            }
+            Instruction::EqualVector {
+                to,
+                left,
+                right,
+                width,
+            } => {
+                writeln!(
+                    out,
+                    "equal.{width}   r{} = r{} == r{}",
+                    to.0, left.0, right.0
+                )
+            }
+            Instruction::LikeVector {
+                to,
+                left,
+                right,
+                width,
+            } => {
+                writeln!(
+                    out,
+                    "like.{width}    r{} = r{} ~== r{}",
+                    to.0, left.0, right.0
+                )
+            }
+            Instruction::NegVector { to, from, width } => {
+                writeln!(out, "neg.{width}     r{} = -r{}", to.0, from.0)
+            }
+            Instruction::Cross { to, left, right } => {
+                writeln!(out, "cross     r{} = r{} cross r{}", to.0, left.0, right.0)
+            }
             Instruction::Maths { to, from, function } => {
                 writeln!(out, "maths     r{} = {} r{}", to.0, function.name(), from.0)
             }

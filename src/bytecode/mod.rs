@@ -92,6 +92,10 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "nothing is compiled to the ones for vectors yet")
+)]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -308,6 +312,64 @@ pub(crate) enum Instruction {
     NegDouble {
         to: Register,
         from: Register,
+    },
+    // These calculate with vectors of 2 to 4 numbers in a row. The rows can overlap.
+    AddVector {
+        to: Register,
+        left: Register,
+        right: Register,
+        width: u8,
+    },
+    SubVector {
+        to: Register,
+        left: Register,
+        right: Register,
+        width: u8,
+    },
+    /// Multiplies every number by the one in `by`.
+    ScaleVector {
+        to: Register,
+        from: Register,
+        by: Register,
+        width: u8,
+    },
+    /// Divides every number by the one in `by`, which can be 0.
+    DivideVector {
+        to: Register,
+        from: Register,
+        by: Register,
+        width: u8,
+    },
+    NegVector {
+        to: Register,
+        from: Register,
+        width: u8,
+    },
+    /// Sets `to` to one number, the sum of the products.
+    Dot {
+        to: Register,
+        left: Register,
+        right: Register,
+        width: u8,
+    },
+    /// Sets `to` to a vector that stands upright on two others of 3 numbers.
+    Cross {
+        to: Register,
+        left: Register,
+        right: Register,
+    },
+    // These set `to` to 1 if it is so for all numbers, otherwise to 0.
+    EqualVector {
+        to: Register,
+        left: Register,
+        right: Register,
+        width: u8,
+    },
+    LikeVector {
+        to: Register,
+        left: Register,
+        right: Register,
+        width: u8,
     },
     /// Works out a function of mathematics.
     Maths {
@@ -609,6 +671,15 @@ impl Instruction {
             | Self::LessEqualDouble { to, .. }
             | Self::OrderDouble { to, .. }
             | Self::NegDouble { to, .. }
+            | Self::AddVector { to, .. }
+            | Self::SubVector { to, .. }
+            | Self::ScaleVector { to, .. }
+            | Self::DivideVector { to, .. }
+            | Self::NegVector { to, .. }
+            | Self::Dot { to, .. }
+            | Self::Cross { to, .. }
+            | Self::EqualVector { to, .. }
+            | Self::LikeVector { to, .. }
             | Self::Maths { to, .. }
             | Self::ExtremeInt { to, .. }
             | Self::ExtremeUint { to, .. }
@@ -641,7 +712,13 @@ impl Instruction {
     /// How many registers from [`Self::result_mut`] on it sets.
     pub(crate) fn result_width(&self) -> usize {
         match self {
+            Self::Cross { .. } => 3,
             Self::MoveRow { width, .. }
+            | Self::AddVector { width, .. }
+            | Self::SubVector { width, .. }
+            | Self::ScaleVector { width, .. }
+            | Self::DivideVector { width, .. }
+            | Self::NegVector { width, .. }
             | Self::LoadFields { width, .. }
             | Self::LoadPlaces { width, .. } => (*width).into(),
             _ => 1,

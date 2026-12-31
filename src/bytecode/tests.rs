@@ -912,6 +912,110 @@ fn with_rows(to: Register, from: Register, other: Register, width: u8) -> [Instr
     ]
 }
 
+/// The instructions that calculate with vectors.
+fn with_vectors(to: Register, left: Register, right: Register, width: u8) -> [Instruction; 9] {
+    let (from, by) = (left, right);
+    [
+        Instruction::AddVector {
+            to,
+            left,
+            right,
+            width,
+        },
+        Instruction::SubVector {
+            to,
+            left,
+            right,
+            width,
+        },
+        Instruction::ScaleVector {
+            to,
+            from,
+            by,
+            width,
+        },
+        Instruction::DivideVector {
+            to,
+            from,
+            by,
+            width,
+        },
+        Instruction::NegVector { to, from, width },
+        Instruction::Dot {
+            to,
+            left,
+            right,
+            width,
+        },
+        Instruction::Cross { to, left, right },
+        Instruction::EqualVector {
+            to,
+            left,
+            right,
+            width,
+        },
+        Instruction::LikeVector {
+            to,
+            left,
+            right,
+            width,
+        },
+    ]
+}
+
+#[test]
+fn vectors_past_the_registers_are_refused() {
+    let (r3, r4) = (Register(3), Register(4));
+    // For each instruction: whether it fits with the last row in the last registers.
+    let valid = |to, left, right, width| {
+        with_vectors(to, left, right, width).map(|instruction| {
+            let end = Instruction::ReturnValue { from: R0 };
+            u8::from(program(5, &[instruction, end]).verify().is_ok())
+        })
+    };
+    // In this order: add, sub, scale, div, neg, dot, cross, equal, like
+    assert_eq!(valid(R2, R2, R2, 3), [1; 9]);
+    assert_eq!(valid(r3, R0, R0, 2), [1, 1, 1, 1, 1, 1, 0, 1, 1]);
+    assert_eq!(valid(r4, R0, R0, 2), [0, 0, 0, 0, 0, 1, 0, 1, 1]);
+    assert_eq!(valid(R0, r4, R0, 2), [0; 9]);
+    assert_eq!(valid(R0, R0, r4, 2), [0, 0, 1, 1, 1, 0, 0, 0, 0]);
+    assert_eq!(valid(R0, R0, Register(5), 2), [0, 0, 0, 0, 1, 0, 0, 0, 0]);
+    assert_eq!(valid(Register(5), R0, R0, 2), [0; 9]);
+    assert_eq!(valid(R0, R0, R0, 1), [0, 0, 0, 0, 0, 0, 1, 0, 0]);
+    assert_eq!(valid(R0, R0, R0, 5), [0, 0, 0, 0, 0, 0, 1, 0, 0]);
+    assert_eq!(valid(R0, r3, R0, 2)[6], 0);
+    assert_eq!(valid(R0, R0, r3, 2)[6], 0);
+}
+
+#[test]
+fn an_instruction_tells_how_many_registers_it_sets() {
+    let widths = with_vectors(R0, R1, R2, 4).map(|it| it.result_width());
+    assert_eq!(widths, [4, 4, 4, 4, 4, 1, 3, 1, 1]);
+}
+
+#[test]
+fn the_listing_shows_vectors() {
+    let bytecode = program(5, &with_vectors(R0, R1, R2, 2));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let lines: Vec<_> = text.lines().skip(1).map(|it| &it[14..]).collect();
+    let expected = [
+        "add.2     r0 = r1 + r2",
+        "sub.2     r0 = r1 - r2",
+        "scale.2   r0 = r1 * r2",
+        "div.2     r0 = r1 / r2",
+        "neg.2     r0 = -r1",
+        "dot.2     r0 = r1 dot r2",
+        "cross     r0 = r1 cross r2",
+        "equal.2   r0 = r1 == r2",
+        "like.2    r0 = r1 ~== r2",
+    ];
+    assert_eq!(lines, expected);
+}
+
 #[test]
 fn the_listing_shows_rows() {
     let mut code = with_rows(R1, R2, R0, 3).to_vec();

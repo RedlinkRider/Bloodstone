@@ -291,6 +291,15 @@ none < 1                              // false
 none > 1                              // true
 ```
 
+### Vectors can be divided by 0
+
+A number that is divided by 0 ends the call with an error. A vector does not: its numbers become infinite, or no number if they were 0.
+
+```c
+(1, -1) / 0   // infinity and minus infinity
+1.0 / 0       // error
+```
+
 ### Nearly equal has a fixed tolerance
 
 `~==` holds if two numbers differ by less than 1/65536, no matter how large or small they are. It is an error between two `int`.

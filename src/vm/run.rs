@@ -8,6 +8,7 @@ use super::place::Place;
 use super::program::Program;
 use super::row::use_row;
 use super::session::{CallError, CallErrorKind};
+use super::vector::use_vector;
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
 use crate::integer;
@@ -755,6 +756,15 @@ fn run_function(
                     return Ok(step);
                 }
             }
+            Instruction::AddVector { .. }
+            | Instruction::SubVector { .. }
+            | Instruction::ScaleVector { .. }
+            | Instruction::DivideVector { .. }
+            | Instruction::NegVector { .. }
+            | Instruction::Dot { .. }
+            | Instruction::Cross { .. }
+            | Instruction::EqualVector { .. }
+            | Instruction::LikeVector { .. } => use_vector(*instruction, registers)?,
             Instruction::Jump { target } => *next = target as usize,
             Instruction::JumpIfZero { value, target } => {
                 if int(registers, value) == 0 {

@@ -64,7 +64,53 @@ impl Bytecode {
                 Instruction::LoadDouble { to, index } => {
                     exists(to) && (index as usize) < code.doubles.len()
                 }
-                Instruction::MoveRow { to, from, width } => row(to, width) && row(from, width),
+                Instruction::MoveRow { to, from, width }
+                | Instruction::NegVector { to, from, width } => row(to, width) && row(from, width),
+                Instruction::AddVector {
+                    to,
+                    left,
+                    right,
+                    width,
+                }
+                | Instruction::SubVector {
+                    to,
+                    left,
+                    right,
+                    width,
+                } => row(to, width) && row(left, width) && row(right, width),
+                Instruction::ScaleVector {
+                    to,
+                    from,
+                    by,
+                    width,
+                }
+                | Instruction::DivideVector {
+                    to,
+                    from,
+                    by,
+                    width,
+                } => row(to, width) && row(from, width) && exists(by),
+                Instruction::Dot {
+                    to,
+                    left,
+                    right,
+                    width,
+                }
+                | Instruction::EqualVector {
+                    to,
+                    left,
+                    right,
+                    width,
+                }
+                | Instruction::LikeVector {
+                    to,
+                    left,
+                    right,
+                    width,
+                } => exists(to) && row(left, width) && row(right, width),
+                Instruction::Cross { to, left, right } => {
+                    row(to, 3) && row(left, 3) && row(right, 3)
+                }
                 Instruction::Move { to, from }
                 | Instruction::NegDouble { to, from }
                 | Instruction::Maths { to, from, .. }
