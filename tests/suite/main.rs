@@ -13,3 +13,4 @@ mod objects;
 mod out;
 mod running;
 mod scripts;
+mod vectors;

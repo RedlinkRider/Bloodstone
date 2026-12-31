@@ -12,7 +12,7 @@ mod run;
 mod session;
 mod vector;
 
-pub use convert::{Arguments, Parameters, Returned, Value};
+pub use convert::{Arguments, Parameters, Quat, Returned, Value};
 pub use natives::{Call, LinkError, NativeFunction, Natives};
 pub use objects::Object;
 pub use out::Out;

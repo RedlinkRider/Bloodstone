@@ -5,7 +5,7 @@ use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
 use super::convert::private::Values;
-use super::convert::{Arguments, MAX_VALUES, Parameters, Returned, native_signature};
+use super::convert::{Arguments, Parameters, Returned, native_signature};
 use super::objects::Object;
 use super::out::NativeCall;
 use super::program::{FunctionHandle, Loaded, described};
@@ -58,10 +58,9 @@ struct Offer<H> {
     run: Run<H>,
 }
 
-/// A native function without its Rust types. It leaves its results in the place
-/// of its arguments and gives their number.
-pub(super) type Run<H> =
-    Arc<dyn Fn(&mut Call<'_, H>, &mut [u64; MAX_VALUES]) -> Result<usize, CallError> + Send + Sync>;
+/// A native function without its Rust types. Its arguments stand where the registers
+/// of the next script function start, and it leaves its results there.
+pub(super) type Run<H> = Arc<dyn Fn(&mut Call<'_, H>) -> Result<(), CallError> + Send + Sync>;
 
 impl<H> Natives<H> {
     /// Creates an empty list, for scripts that declare nothing `native`.
@@ -88,17 +87,18 @@ impl<H> Natives<H> {
             class: class.to_owned(),
             name: name.to_owned(),
             signature: native_signature::<A, R>(),
-            run: Arc::new(move |call, bits| {
+            run: Arc::new(move |call| {
+                let (registers, objects) = call.machine.registers_from(call.base);
+                // All are taken before the host runs, which may change the registers.
                 let arguments = A::take(&mut Values {
-                    bits,
-                    next: 0,
-                    objects: call.machine.objects(),
+                    registers,
+                    taken: 0,
+                    objects,
                     call: call.native,
                 });
                 let results = function.run(call, arguments)?;
-                let placed = results.put_bits(bits, call.machine.objects());
-                placed.map_err(CallError::of)?;
-                Ok(R::TYPES.len())
+                let (registers, objects) = call.machine.registers_from(call.base);
+                results.write(registers, objects).map_err(CallError::of)
             }),
         });
         self
@@ -234,21 +234,21 @@ impl<H> Call<'_, H> {
         }
         let (id, base) = (function.id, self.base);
         let machine = &mut self.machine;
-        let bits = arguments
-            .to_bits(machine.objects())
-            .map_err(CallError::of)?;
-        let bits = bits.as_ref();
         let bytecode = &program.loaded().bytecode;
+        let located = |failure| CallError::located(program.loaded(), failure);
+        machine.make_room(base).map_err(located)?;
+        let (registers, objects) = machine.registers_from(base);
+        arguments.write(registers, objects).map_err(CallError::of)?;
         let signature = bytecode.function(id).map(|it| &it.signature);
         let types = signature.map_or(&[][..], |it| &it.parameters);
         let types = types.iter().map(|it| it.needed);
         machine
-            .expect(bytecode, types, bits)
+            .expect(bytecode, types, base)
             .map_err(CallError::of)?;
-        let result = machine.call(self.linked, id, base, bits, self.host);
-        result
-            .map(|bits| R::from_bits(&bits, machine.objects()))
-            .map_err(|failure| CallError::located(program.loaded(), failure))
+        let result = machine.call(self.linked, id, base, self.host);
+        result.map_err(located)?;
+        let (registers, objects) = machine.registers_from(base);
+        Ok(R::read(registers, objects))
     }
 }
 

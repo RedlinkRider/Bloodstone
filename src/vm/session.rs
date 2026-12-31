@@ -161,7 +161,15 @@ impl<H> Session<H> {
         } = self.start_call(host);
         while let Some(number) = dying.pop() {
             // Nothing happens if another `OnDestroy` has destroyed it since.
-            if let Err(failure) = machine.call(linked, destroy, 0, &[number.into()], host) {
+            let called = machine.make_room(0).and_then(|()| {
+                let (registers, _) = machine.registers_from(0);
+                registers
+                    .iter_mut()
+                    .take(1)
+                    .for_each(|it| *it = number.into());
+                machine.call(linked, destroy, 0, host)
+            });
+            if let Err(failure) = called {
                 let objects = machine.objects_mut();
                 objects.set_destroyed(number);
                 objects.is_unfinished = true;

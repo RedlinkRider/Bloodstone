@@ -1,20 +1,44 @@
 //! Which Rust types stand for which types of ZScript.
 
+use std::mem;
+
 use super::objects::{Object, Objects};
 use super::out::NativeCall;
 use super::run::{int_from_bits, int_to_bits};
 use super::session::CallErrorKind;
 use crate::types::{Parameter, Signature, Type};
 
-/// How many arguments and how many results a call between scripts and the host
-/// can have.
-pub(super) const MAX_VALUES: usize = 8;
-
 /// One value that scripts and the host exchange.
 ///
-/// An `int` of ZScript is an [`i32`], a `uint` is a [`u32`], a `double` is an [`f64`],
-/// and a `bool` is a [`bool`]. An object of any class is an `Option<Object>`, which
-/// is `None` for `null`. Only Bloodstone can implement this trait.
+/// | ZScript | Rust |
+/// |---|---|
+/// | `int` | [`i32`] |
+/// | `uint` | [`u32`] |
+/// | `double` | [`f64`] |
+/// | `bool` | [`bool`] |
+/// | `Vector2`, `Vector3`, `Vector4` | `[f64; 2]`, `[f64; 3]`, `[f64; 4]` |
+/// | `Quat` | [`Quat`] |
+/// | an object of any class | `Option<Object>`, which is `None` for `null` |
+///
+/// ```
+/// use bloodstone::{Call, Limits, Natives, Package, Program, Session};
+///
+/// let script = "class World {
+///     native static Vector3 Wind(Vector3 at);
+///     static double Drift(Vector3 at) { return Wind(at).Length(); }
+/// }";
+/// let program = Program::load(&[Package::new("world.zs", script)])?;
+/// let drift = program.function::<([f64; 3],), f64>("World", "Drift")?;
+///
+/// let mut natives = Natives::new();
+/// natives.add("World", "Wind", |_: &mut Call<()>, [_, y, _]: [f64; 3]| Ok([y, 0.0, 0.0]));
+///
+/// let mut session = Session::start(&program, &natives, Limits::default())?;
+/// assert_eq!(session.call(&drift, ([1.0, -2.0, 3.0],), &mut ())?, 2.0);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+///
+/// Only Bloodstone can implement this trait.
 pub trait Value: private::Value {}
 
 /// The arguments for a script function, as a tuple of up to eight
@@ -35,24 +59,40 @@ pub trait Parameters: private::Parameters {}
 /// Only Bloodstone can implement this trait.
 pub trait Returned: private::Returned {}
 
+/// A `Quat` of a script, which turns a `Vector3` in space.
+///
+/// It is a type of its own, because `[f64; 4]` stands for a `Vector4`. The default
+/// has only zeros, as in a script, and turns nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Quat {
+    /// The first number of the axis.
+    pub x: f64,
+    /// The second number of the axis.
+    pub y: f64,
+    /// The third number of the axis.
+    pub z: f64,
+    /// The cosine of half the angle, if the length is 1.
+    pub w: f64,
+}
+
 /// What the traits do, hidden so that it can change.
 pub(super) mod private {
-    use super::{MAX_VALUES, NativeCall};
+    use super::NativeCall;
     use crate::types::{self, Type};
     use crate::vm::objects::Objects;
     use crate::vm::session::CallErrorKind;
 
     pub trait Value {
         const TYPE: Type;
-        /// Fails for an object of another session.
-        fn to_bits(self, objects: &Objects) -> Result<u64, CallErrorKind>;
-        fn from_bits(bits: u64, objects: &Objects) -> Self;
+        /// Sets the registers of the value. Fails for an object of another session.
+        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
+        fn read(from: &[u64], objects: &Objects) -> Self;
     }
 
     pub trait Arguments {
         const TYPES: &'static [Type];
-        type Bits: AsRef<[u64]>;
-        fn to_bits(self, objects: &Objects) -> Result<Self::Bits, CallErrorKind>;
+        /// Leaves the values in the first registers.
+        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
     }
 
     pub trait Parameter {
@@ -65,32 +105,29 @@ pub(super) mod private {
         fn take(values: &mut Values<'_>) -> Self;
     }
 
-    /// The values that a native function gets, taken one after another.
+    /// The registers with what a native function gets, taken one after another.
     #[derive(Debug)]
     pub struct Values<'a> {
-        pub(in crate::vm) bits: &'a [u64; MAX_VALUES],
-        pub(in crate::vm) next: usize,
+        pub(in crate::vm) registers: &'a [u64],
+        /// How many parameters have been taken.
+        pub(in crate::vm) taken: usize,
         pub(in crate::vm) objects: &'a Objects,
         pub(in crate::vm) call: Option<NativeCall>,
     }
 
     impl Values<'_> {
-        pub(in crate::vm) fn take(&mut self) -> u64 {
-            let bits = self.bits.get(self.next).copied().unwrap_or(0);
-            self.next += 1;
-            bits
+        /// The registers of the next parameter.
+        pub(in crate::vm) fn take(&mut self, width: usize) -> &[u64] {
+            self.taken += 1;
+            super::next(&mut self.registers, width)
         }
     }
 
     pub trait Returned {
         const TYPES: &'static [Type];
-        fn from_bits(bits: &[u64; MAX_VALUES], objects: &Objects) -> Self;
-        /// Leaves the values in the first places.
-        fn put_bits(
-            self,
-            bits: &mut [u64; MAX_VALUES],
-            objects: &Objects,
-        ) -> Result<(), CallErrorKind>;
+        fn read(from: &[u64], objects: &Objects) -> Self;
+        /// Leaves the values in the first registers.
+        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
     }
 }
 
@@ -110,51 +147,79 @@ pub(super) fn native_signature<A: Parameters, R: Returned>() -> Signature {
     }
 }
 
+/// Splits off the registers of a value. There are always enough.
+fn next<'a>(registers: &mut &'a [u64], width: usize) -> &'a [u64] {
+    let (value, rest) = registers.split_at_checked(width).unwrap_or_default();
+    *registers = rest;
+    value
+}
+
+fn next_mut<'a>(registers: &mut &'a mut [u64], width: usize) -> &'a mut [u64] {
+    let all = mem::take(registers);
+    let (value, rest) = all.split_at_mut_checked(width).unwrap_or_default();
+    *registers = rest;
+    value
+}
+
+fn first(registers: &[u64]) -> u64 {
+    registers.first().copied().unwrap_or(0)
+}
+
+fn set_first(registers: &mut [u64], bits: u64) {
+    if let Some(register) = registers.first_mut() {
+        *register = bits;
+    }
+}
+
 impl private::Value for i32 {
     const TYPE: Type = Type::Int;
 
-    fn to_bits(self, _: &Objects) -> Result<u64, CallErrorKind> {
-        Ok(int_to_bits(self))
+    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+        set_first(to, int_to_bits(self));
+        Ok(())
     }
 
-    fn from_bits(bits: u64, _: &Objects) -> Self {
-        int_from_bits(bits)
+    fn read(from: &[u64], _: &Objects) -> Self {
+        int_from_bits(first(from))
     }
 }
 
 impl private::Value for u32 {
     const TYPE: Type = Type::Uint;
 
-    fn to_bits(self, _: &Objects) -> Result<u64, CallErrorKind> {
-        Ok(self.into())
+    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+        set_first(to, self.into());
+        Ok(())
     }
 
-    fn from_bits(bits: u64, _: &Objects) -> Self {
-        int_from_bits(bits).cast_unsigned()
+    fn read(from: &[u64], _: &Objects) -> Self {
+        int_from_bits(first(from)).cast_unsigned()
     }
 }
 
 impl private::Value for f64 {
     const TYPE: Type = Type::Double;
 
-    fn to_bits(self, _: &Objects) -> Result<u64, CallErrorKind> {
-        Ok(Self::to_bits(self))
+    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+        set_first(to, self.to_bits());
+        Ok(())
     }
 
-    fn from_bits(bits: u64, _: &Objects) -> Self {
-        Self::from_bits(bits)
+    fn read(from: &[u64], _: &Objects) -> Self {
+        Self::from_bits(first(from))
     }
 }
 
 impl private::Value for bool {
     const TYPE: Type = Type::Bool;
 
-    fn to_bits(self, _: &Objects) -> Result<u64, CallErrorKind> {
-        Ok(self.into())
+    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+        set_first(to, self.into());
+        Ok(())
     }
 
-    fn from_bits(bits: u64, _: &Objects) -> Self {
-        bits != 0
+    fn read(from: &[u64], _: &Objects) -> Self {
+        first(from) != 0
     }
 }
 
@@ -162,12 +227,52 @@ impl private::Value for Option<Object> {
     // It stands for every class. Which one is asked at each call.
     const TYPE: Type = Type::Null;
 
-    fn to_bits(self, objects: &Objects) -> Result<u64, CallErrorKind> {
-        self.map_or(Ok(0), |it| Ok(objects.number(it)?.into()))
+    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+        let number = self.map_or(Ok(0), |it| objects.number(it))?;
+        set_first(to, number.into());
+        Ok(())
     }
 
-    fn from_bits(bits: u64, objects: &Objects) -> Self {
-        objects.object(int_from_bits(bits).cast_unsigned())
+    fn read(from: &[u64], objects: &Objects) -> Self {
+        objects.object(int_from_bits(first(from)).cast_unsigned())
+    }
+}
+
+macro_rules! vectors {
+    ($($width:literal $kind:ident),*) => {
+        $(
+            impl private::Value for [f64; $width] {
+                const TYPE: Type = Type::$kind;
+
+                fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+                    to.iter_mut().zip(self).for_each(|(to, it)| *to = it.to_bits());
+                    Ok(())
+                }
+
+                fn read(from: &[u64], _: &Objects) -> Self {
+                    let bits = from.first_chunk().copied().unwrap_or([0; $width]);
+                    bits.map(f64::from_bits)
+                }
+            }
+
+            impl Returned for [f64; $width] {}
+        )*
+    };
+}
+
+vectors!(2 Vector2, 3 Vector3, 4 Vector4);
+
+impl private::Value for Quat {
+    const TYPE: Type = Type::Quat;
+
+    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+        let Self { x, y, z, w } = self;
+        private::Value::write([x, y, z, w], to, objects)
+    }
+
+    fn read(from: &[u64], objects: &Objects) -> Self {
+        let [x, y, z, w] = private::Value::read(from, objects);
+        Self { x, y, z, w }
     }
 }
 
@@ -177,7 +282,8 @@ impl<T: Value> private::Parameter for T {
     const TYPE: Parameter = Parameter::of(T::TYPE);
 
     fn take(values: &mut private::Values<'_>) -> Self {
-        Self::from_bits(values.take(), values.objects)
+        let objects = values.objects;
+        Self::read(values.take(T::TYPE.width()), objects)
     }
 }
 
@@ -186,21 +292,17 @@ impl Returned for i32 {}
 impl Returned for u32 {}
 impl Returned for f64 {}
 impl Returned for bool {}
+impl Returned for Quat {}
 
 impl<T: private::Value> private::Returned for T {
     const TYPES: &'static [Type] = &[T::TYPE];
 
-    fn from_bits([bits, ..]: &[u64; MAX_VALUES], objects: &Objects) -> Self {
-        T::from_bits(*bits, objects)
+    fn read(from: &[u64], objects: &Objects) -> Self {
+        T::read(from, objects)
     }
 
-    fn put_bits(
-        self,
-        [bits, ..]: &mut [u64; MAX_VALUES],
-        objects: &Objects,
-    ) -> Result<(), CallErrorKind> {
-        *bits = self.to_bits(objects)?;
-        Ok(())
+    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+        private::Value::write(self, to, objects)
     }
 }
 
@@ -209,9 +311,9 @@ impl Returned for () {}
 impl private::Returned for () {
     const TYPES: &'static [Type] = &[];
 
-    fn from_bits(_: &[u64; MAX_VALUES], _: &Objects) -> Self {}
+    fn read(_: &[u64], _: &Objects) -> Self {}
 
-    fn put_bits(self, _: &mut [u64; MAX_VALUES], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, _: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
         Ok(())
     }
 }
@@ -220,10 +322,9 @@ impl Arguments for () {}
 
 impl private::Arguments for () {
     const TYPES: &'static [Type] = &[];
-    type Bits = [u64; 0];
 
-    fn to_bits(self, _: &Objects) -> Result<Self::Bits, CallErrorKind> {
-        Ok([])
+    fn write(self, _: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+        Ok(())
     }
 }
 
@@ -236,16 +337,16 @@ impl private::Parameters for () {
 }
 
 macro_rules! arguments {
-    ($count:literal: $($name:ident $value:ident),*) => {
+    ($($name:ident $value:ident),*) => {
         impl<$($name: Value),*> Arguments for ($($name,)*) {}
 
         impl<$($name: Value),*> private::Arguments for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
-            type Bits = [u64; $count];
 
-            fn to_bits(self, objects: &Objects) -> Result<Self::Bits, CallErrorKind> {
+            fn write(self, mut to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
                 let ($($value,)*) = self;
-                Ok([$($value.to_bits(objects)?),*])
+                $($value.write(next_mut(&mut to, $name::TYPE.width()), objects)?;)*
+                Ok(())
             }
         }
 
@@ -261,45 +362,39 @@ macro_rules! arguments {
     };
 }
 
-arguments!(1: A a);
-arguments!(2: A a, B b);
-arguments!(3: A a, B b, C c);
-arguments!(4: A a, B b, C c, D d);
-arguments!(5: A a, B b, C c, D d, E e);
-arguments!(6: A a, B b, C c, D d, E e, F f);
-arguments!(7: A a, B b, C c, D d, E e, F f, G g);
-arguments!(8: A a, B b, C c, D d, E e, F f, G g, H h);
+arguments!(A a);
+arguments!(A a, B b);
+arguments!(A a, B b, C c);
+arguments!(A a, B b, C c, D d);
+arguments!(A a, B b, C c, D d, E e);
+arguments!(A a, B b, C c, D d, E e, F f);
+arguments!(A a, B b, C c, D d, E e, F f, G g);
+arguments!(A a, B b, C c, D d, E e, F f, G g, H h);
 
 macro_rules! returned {
-    ($($name:ident $value:ident $place:ident),*) => {
+    ($($name:ident $value:ident),*) => {
         impl<$($name: Value),*> Returned for ($($name,)*) {}
 
         impl<$($name: Value),*> private::Returned for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
 
-            fn from_bits(bits: &[u64; MAX_VALUES], objects: &Objects) -> Self {
-                let [$($value,)* ..] = *bits;
-                ($($name::from_bits($value, objects),)*)
+            fn read(mut from: &[u64], objects: &Objects) -> Self {
+                ($($name::read(next(&mut from, $name::TYPE.width()), objects),)*)
             }
 
-            fn put_bits(
-                self,
-                bits: &mut [u64; MAX_VALUES],
-                objects: &Objects,
-            ) -> Result<(), CallErrorKind> {
+            fn write(self, mut to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
                 let ($($value,)*) = self;
-                let [$($place,)* ..] = bits;
-                $(*$place = $value.to_bits(objects)?;)*
+                $($value.write(next_mut(&mut to, $name::TYPE.width()), objects)?;)*
                 Ok(())
             }
         }
     };
 }
 
-returned!(A a to_a, B b to_b);
-returned!(A a to_a, B b to_b, C c to_c);
-returned!(A a to_a, B b to_b, C c to_c, D d to_d);
-returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e);
-returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f);
-returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f, G g to_g);
-returned!(A a to_a, B b to_b, C c to_c, D d to_d, E e to_e, F f to_f, G g to_g, H h to_h);
+returned!(A a, B b);
+returned!(A a, B b, C c);
+returned!(A a, B b, C c, D d);
+returned!(A a, B b, C c, D d, E e);
+returned!(A a, B b, C c, D d, E e, F f);
+returned!(A a, B b, C c, D d, E e, F f, G g);
+returned!(A a, B b, C c, D d, E e, F f, G g, H h);

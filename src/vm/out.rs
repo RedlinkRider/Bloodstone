@@ -7,7 +7,7 @@ use super::convert::{Value, private};
 use super::natives::Call;
 use super::place::Place;
 use super::session::{CallError, CallErrorKind};
-use crate::types::{FunctionId, Parameter, Type};
+use crate::types::{FunctionId, MAX_WIDTH, Parameter, Type};
 
 /// An `out` parameter of a [native function](crate::Natives::add): a variable or
 /// field of the script that calls it.
@@ -92,12 +92,19 @@ impl<T: Value> private::Parameter for Out<T> {
 
     fn take(values: &mut private::Values<'_>) -> Self {
         Self {
-            index: values.next,
-            place: Place::from_bits(values.take()),
+            index: values.taken,
+            place: Place::from_bits(values.take(1).first().copied().unwrap_or(0)),
             call: values.call,
             value: PhantomData,
         }
     }
+}
+
+/// The places of all numbers of the value that a parameter stands for.
+fn places<T: Value>(out: Out<T>) -> impl Iterator<Item = Result<Place, CallError>> {
+    let place = move |index| out.place.field(index).ok_or(CallErrorKind::Internal);
+    let fields = (0..).take(T::TYPE.width());
+    fields.map(move |index| place(index).map_err(CallError::of))
 }
 
 impl<H> Call<'_, H> {
@@ -110,15 +117,15 @@ impl<H> Call<'_, H> {
     /// call.
     pub fn get<T: Value>(&self, out: Out<T>) -> Result<T, CallError> {
         self.check(out)?;
-        let bits = self.machine.at(out.place).map_err(CallError::of)?;
+        let mut bits = [0; MAX_WIDTH];
+        for (bits, place) in bits.iter_mut().zip(places::<T>(out)) {
+            *bits = self.machine.at(place?).map_err(CallError::of)?;
+        }
         let objects = self.machine.objects();
-        let is_object = T::TYPE == Type::Null;
-        let bits = if is_object {
-            objects.living(bits)
-        } else {
-            bits
-        };
-        Ok(T::from_bits(bits, objects))
+        if let (Type::Null, [object, ..]) = (T::TYPE, &mut bits) {
+            *object = objects.living(*object);
+        }
+        Ok(T::read(&bits, objects))
     }
 
     /// Sets what an `out` parameter stands for.
@@ -129,15 +136,22 @@ impl<H> Call<'_, H> {
     /// call, or if an object is of another class or session.
     pub fn set<T: Value>(&mut self, out: Out<T>, value: T) -> Result<(), CallError> {
         self.check(out)?;
-        let bits = value.to_bits(self.machine.objects());
-        let bits = bits.map_err(CallError::of)?;
+        let mut bits = [0; MAX_WIDTH];
+        let written = value.write(&mut bits, self.machine.objects());
+        written.map_err(CallError::of)?;
         let bytecode = &self.linked.program.loaded().bytecode;
         let declared = self.native.and_then(|it| bytecode.function(it.function));
         let parameter = declared.and_then(|it| it.signature.parameters.get(out.index));
-        let needed = parameter.map(|it| it.needed).into_iter();
-        let fits = self.machine.expect(bytecode, needed, &[bits]);
-        fits.and_then(|()| self.machine.set_at(out.place, bits))
-            .map_err(CallError::of)
+        if let (Some(parameter), [object, ..]) = (parameter, bits) {
+            let fits = self
+                .machine
+                .expect_object(bytecode, parameter.needed, object);
+            fits.map_err(CallError::of)?;
+        }
+        for (bits, place) in bits.into_iter().zip(places::<T>(out)) {
+            self.machine.set_at(place?, bits).map_err(CallError::of)?;
+        }
+        Ok(())
     }
 
     fn check<T>(&self, out: Out<T>) -> Result<(), CallError> {

@@ -1,6 +1,5 @@
 //! The loop that carries out instructions.
 
-use super::convert::MAX_VALUES;
 use super::natives::{Call, Run};
 use super::objects::Objects;
 use super::out::NativeCall;
@@ -150,39 +149,54 @@ impl Machine {
         found.ok_or(CallErrorKind::Internal)
     }
 
-    /// Checks that objects from the host have the classes that a script expects.
+    /// The registers from `base` on, and the objects.
+    // The program of the host is compiled with a copy of its own.
+    #[inline]
+    pub(super) fn registers_from(&mut self, base: usize) -> (&mut [u64], &Objects) {
+        let registers = self.registers.get_mut(base..).unwrap_or_default();
+        (registers, &self.shared.objects)
+    }
+
+    /// Checks that objects from the host, in the registers from `base` on, have the
+    /// classes that a script expects.
     pub(super) fn expect(
         &self,
         bytecode: &Bytecode,
         types: impl Iterator<Item = Type>,
-        values: &[u64],
+        base: usize,
     ) -> Result<(), CallErrorKind> {
-        let mut values = values.iter();
+        let mut place = base;
         for needed in types {
-            let Some(value) = values.next() else {
-                break;
-            };
-            // Only one register can hold an object.
-            for _ in 1..needed.width() {
-                values.next();
+            if let (Type::Object(_), Some(value)) = (needed, self.registers.get(place)) {
+                self.expect_object(bytecode, needed, *value)?;
             }
-            let object = int_from_bits(*value).cast_unsigned();
-            if let Type::Object(needed) = needed
-                && object != 0
-            {
-                let class = self.objects().class(object);
-                if !class.is_ok_and(|it| bytecode.is_kind_of(it, needed)) {
-                    return Err(CallErrorKind::OtherClass);
-                }
+            place += needed.width();
+        }
+        Ok(())
+    }
+
+    /// The same for one value, if it is an object.
+    pub(super) fn expect_object(
+        &self,
+        bytecode: &Bytecode,
+        needed: Type,
+        value: u64,
+    ) -> Result<(), CallErrorKind> {
+        let object = int_from_bits(value).cast_unsigned();
+        if let Type::Object(needed) = needed
+            && object != 0
+        {
+            let class = self.objects().class(object);
+            if !class.is_ok_and(|it| bytecode.is_kind_of(it, needed)) {
+                return Err(CallErrorKind::OtherClass);
             }
         }
         Ok(())
     }
 
-    /// Runs a function until it returns, and gives its results in the first
-    /// places. If it is virtual, the first argument decides which one runs. The
-    /// arguments have to fit its parameters. Its registers start at `base`; what
-    /// stands there and behind is lost.
+    /// Runs a function until it returns, and leaves its results in the registers
+    /// from `base` on. If it is virtual, the first argument decides which one runs. Its
+    /// arguments stand there too and have to fit. What stands behind them is lost.
     ///
     /// Afterwards only the calls from before are running, even if it failed.
     pub(super) fn call<H>(
@@ -190,27 +204,17 @@ impl Machine {
         linked: Linked<'_, H>,
         function: FunctionId,
         base: usize,
-        arguments: &[u64],
         host: &mut H,
-    ) -> Result<[u64; MAX_VALUES], Failure> {
+    ) -> Result<(), Failure> {
         let before = self.frames.len();
         let bytecode = &linked.program.loaded().bytecode;
         let slot = bytecode.function(function).and_then(|it| it.slot);
-        let function = match (slot, arguments.first()) {
+        let function = match (slot, self.registers.get(base)) {
             (Some(slot), Some(object)) => self.virtual_function(bytecode, slot, *object),
             _ => Ok(function),
         };
         let entered = function.and_then(|it| self.enter(it, base));
-        let result = entered.and_then(|()| {
-            let places = self.registers.iter_mut().skip(base);
-            places.zip(arguments).for_each(|(to, from)| *to = *from);
-            self.run(linked, before, host)
-        });
-        let result = result.and_then(|()| {
-            let results = self.registers.get(base..);
-            let results = results.and_then(<[u64]>::first_chunk);
-            results.copied().ok_or(Stop::Broken)
-        });
+        let result = entered.and_then(|()| self.run(linked, before, host));
         result.map_err(|stop| self.abandon(stop, before))
     }
 
@@ -234,6 +238,18 @@ impl Machine {
         if self.frames.len() >= self.max_depth {
             return Err(Stop::Depth);
         }
+        self.add_registers(base)?;
+        self.frames.push(Frame {
+            function,
+            next: 0,
+            base,
+        });
+        Ok(())
+    }
+
+    /// Makes sure that a function has all its registers from `base` on.
+    #[inline]
+    fn add_registers(&mut self, base: usize) -> Result<(), Stop> {
         let end = base + MAX_REGISTERS;
         if self.registers.len() < end {
             let available = self.max_memory.saturating_sub(self.shared.objects.bytes());
@@ -242,12 +258,15 @@ impl Machine {
             }
             self.registers.resize(end, 0);
         }
-        self.frames.push(Frame {
-            function,
-            next: 0,
-            base,
-        });
         Ok(())
+    }
+
+    /// The same for the arguments of the next [`Self::call`].
+    #[inline]
+    pub(super) fn make_room(&mut self, base: usize) -> Result<(), Failure> {
+        let before = self.frames.len();
+        let added = self.add_registers(base);
+        added.map_err(|stop| self.abandon(stop, before))
     }
 
     /// Runs until only the first `before` calls are left. The results of the
@@ -397,13 +416,8 @@ impl Machine {
         let declared = bytecode.function(function).ok_or(Stop::Broken)?;
         let native = linked.natives.get(function.index());
         let native = native.and_then(Option::as_ref).ok_or(Stop::Broken)?;
-        // A copy, because the registers may change while the host runs.
-        let mut values = [0; MAX_VALUES];
-        let registers = self.registers.iter().skip(base);
-        let places = values.iter_mut();
-        places.zip(registers).for_each(|(to, from)| *to = *from);
         // Seen in UZDoom 5.0.4: only a function of a script starts without its object.
-        if declared.is_method && values.first() == Some(&0) {
+        if declared.is_method && self.registers.get(base) == Some(&0) {
             return Err(Stop::NullObject);
         }
         if self.host_depth >= self.max_host_depth {
@@ -424,21 +438,15 @@ impl Machine {
             host,
             native: Some(native_call),
         };
-        let result = native(&mut call, &mut values);
+        let result = native(&mut call);
         // More are left if the host caught its own panic.
         self.frames.truncate(running);
         self.host_depth = host_depth;
         let of_host = |error| Stop::Host(Box::new(error));
-        let count = result.map_err(of_host)?;
-        self.expect(
-            bytecode,
-            declared.signature.results.iter().copied(),
-            &values,
-        )
-        .map_err(|kind| of_host(CallError::of(kind)))?;
-        let places = self.registers.iter_mut().skip(base).take(count);
-        places.zip(values).for_each(|(to, from)| *to = from);
-        Ok(())
+        result.map_err(of_host)?;
+        let results = declared.signature.results.iter().copied();
+        self.expect(bytecode, results, base)
+            .map_err(|kind| of_host(CallError::of(kind)))
     }
 }
 

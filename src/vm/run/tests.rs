@@ -96,7 +96,11 @@ fn run_all(
         program,
         natives: &[],
     };
-    machine.call(linked, FunctionId::new(0), 0, arguments, &mut ())
+    machine.make_room(0)?;
+    let places = machine.registers.iter_mut();
+    places.zip(arguments).for_each(|(to, from)| *to = *from);
+    machine.call(linked, FunctionId::new(0), 0, &mut ())?;
+    Ok(*machine.registers.first_chunk().unwrap())
 }
 
 /// The same with numbers.
