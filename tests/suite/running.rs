@@ -25,6 +25,16 @@ fn add_gives_5() {
     assert_eq!(session.call(&add, (i32::MAX, 1), &mut ()), Ok(i32::MIN));
 }
 
+/// UZDoom 5.0.4 gives the same number.
+#[test]
+fn the_sample_with_structs_ends_as_in_uzdoom() {
+    let program = load(&[("armor.zs", include_str!("../../samples/armor.zs"))]).unwrap();
+    let whole = program.function::<(), i32>("Arena", "Whole").unwrap();
+    let mut session = started(&program, Limits::default());
+
+    assert_eq!(session.call(&whole, (), &mut ()), Ok(601_021));
+}
+
 #[test]
 fn functions_of_all_sizes_and_packages_can_be_called() {
     let program = load(&[

@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers and for classes with fields, methods and virtual functions. Structs work as fields and variables, but cannot be passed to functions yet. Scripts and the host can call each other and pass objects. Vectors, text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, and for structs and `out` parameters. Scripts and the host can call each other and pass objects, but not structs. Vectors, text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -139,7 +139,7 @@ Players download mods from strangers, and each mod is a program that runs on the
 
 ## The core
 
-Of this, the [bytecode](#bytecode) for numbers and objects is built, and a program and a session with objects that only scripts know. The [places](#three-parts) of structs and `out` parameters, native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
+Of this, the [bytecode](#bytecode) for numbers and objects is built, a program and a session with objects that only scripts know, and the [places](#three-parts) of structs and `out` parameters. Native fields and saving are missing. The main points are [decided](#decided), and the details may change as the work teaches us better. What is built must not block the rest.
 
 ### Three parts
 
@@ -152,7 +152,7 @@ Of this, the [bytecode](#bytecode) for numbers and objects is built, and a progr
 One program can serve several sessions, and a saved game holds a session, never a program. Because calls nest, a native function receives more than the game: it also gets a way to call scripts again. See the sketch under [What the host does](#what-the-host-does).
 
 * **Packages keep their order.** UZDoom compiles each package's scripts in load order, each with its own ZScript version, and stops at the first package with errors. Loading takes a list of packages, not a heap of files.
-* **Writable references are descriptions.** For `out int x`, the virtual machine stores which place is meant, such as "field 3 of object 12", never a Rust reference.
+* **Writable references are descriptions.** For `out int x`, the virtual machine stores which place is meant, such as "field 3 of object 12", never a Rust reference. A struct that is passed to a function is such a [place](glossary.md#terms-of-bloodstone) too. It stays right for the whole call, because objects are freed only between calls. A host gets an `out` parameter as an `Out`, which stops working when its function returns.
 
 ### Bytecode
 

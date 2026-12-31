@@ -4,9 +4,9 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 ## Now
 
-The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`. Classes have fields, methods, inheritance and virtual functions, and unused objects are freed.
+The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`. Classes have fields, methods, inheritance and virtual functions, and unused objects are freed. Structs and `out` parameters work, as do `mixin class` and `extend class`: see [armor.zs](../samples/armor.zs).
 
-- [ ] **Structs and places.** `struct`, `out` parameters, `mixin` and `extend class`. The first two need references to a place, such as a field of an object. See [Three parts](architecture.md#three-parts).
+- [ ] **Vectors and maths.** `Vector2`, `Vector3`, and functions such as `sin`, `cos`, `sqrt` and `min`. With this step, the language is ready for `v0.1.0`.
 
 ## Goal for `v0.1.0`
 
@@ -25,7 +25,6 @@ Not needed: text and collections, scripts of others, actors, scopes and versions
 
 Each step widens the path and brings the syntax it needs to the parser.
 
-- [ ] **Vectors and maths.** `Vector2`, `Vector3`, and functions such as `sin`, `cos` and `sqrt`. With this step, the language is ready for `v0.1.0`.
 - [ ] **Text and collections.** Strings, names, arrays and maps. First settle [what is built in](architecture.md#what-is-built-in).
 - [ ] **The first real library.** Load the quaternions of [Gutamatics](https://gitlab.com/Gutawer/uzdoom-gutamatics), a maths library that mods use, and give the same results as UZDoom. Then its matrices and its hash map. They need no actors. The library stays outside this repository.
 - [ ] **Actor syntax.** `Default` blocks, properties, flags and state labels, handed to the host as data. Code inside states is compiled like any function.
