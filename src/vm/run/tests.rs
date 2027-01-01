@@ -43,6 +43,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
             targets: vec![(i32::MIN, 3), (-1, 1), (4, 3), (i32::MAX, 1)],
             otherwise: 5,
         }],
+        ..Code::default()
     };
     let function = Function {
         class: "T".into(),

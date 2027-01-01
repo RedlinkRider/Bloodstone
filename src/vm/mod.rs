@@ -2,6 +2,7 @@
 
 mod collect;
 mod convert;
+mod format;
 mod natives;
 mod objects;
 mod out;

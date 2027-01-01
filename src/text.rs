@@ -57,6 +57,18 @@ pub(crate) enum Joined {
     Object,
 }
 
+impl Joined {
+    /// How many registers it takes.
+    pub(crate) const fn width(self) -> usize {
+        match self {
+            Self::Vector2 => 2,
+            Self::Vector3 => 3,
+            Self::Vector4 => 4,
+            Self::Text | Self::NewText | Self::Int | Self::Uint | Self::Double | Self::Object => 1,
+        }
+    }
+}
+
 /// The bytes that stand for a text in a script, whose escape sequences start
 /// with `\`. They are never more than in the script.
 pub(crate) fn unescaped(mut rest: &[u8], text: &mut Vec<u8>) {

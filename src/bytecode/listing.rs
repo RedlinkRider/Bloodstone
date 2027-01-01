@@ -174,6 +174,19 @@ impl Bytecode {
                 let name = function.name();
                 writeln!(out, "text      r{} = {name} r{}", to.0, from.0)
             }
+            Instruction::Format { to, from, index } => {
+                write!(out, "format    r{} = r{}", to.0, from.0)?;
+                let Some(kinds) = code.formats.get(index as usize) else {
+                    return writeln!(out, " with missing values");
+                };
+                let mut next = usize::from(from.0) + 1;
+                for kind in kinds {
+                    let value = Register(u8::try_from(next).unwrap_or(u8::MAX));
+                    write!(out, ", {}", joined(value, *kind))?;
+                    next += kind.width();
+                }
+                writeln!(out)
+            }
             Instruction::LoadDouble { to, index } => {
                 let value = code.doubles.get(index as usize).copied();
                 writeln!(out, "load.dbl  r{} = {:?}", to.0, value.unwrap_or(f64::NAN))

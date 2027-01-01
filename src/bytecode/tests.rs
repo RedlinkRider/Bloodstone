@@ -1343,3 +1343,40 @@ fn a_function_of_a_text_has_its_arguments() {
     bytecode.list(function, &sources, &mut text).unwrap();
     assert!(text.contains("  text      r2 = Mid r0\n"), "{text}");
 }
+
+/// A function with these kinds of values for the first format.
+fn with_format(registers: usize, kinds: &[Joined], format: Instruction) -> Bytecode {
+    let end = Instruction::ReturnValue { from: R0 };
+    let mut bytecode = program(registers, &[format, end]);
+    let code = bytecode.functions[2].code.as_mut().unwrap();
+    code.formats.push(kinds.to_vec());
+    bytecode
+}
+
+#[test]
+fn a_format_has_its_values() {
+    let format = |to, from, index| Instruction::Format { to, from, index };
+    let is_valid = |kinds: &[Joined], it| with_format(3, kinds, it).verify().is_ok();
+    assert!(is_valid(&[Joined::Int, Joined::Text], format(R2, R0, 0)));
+    assert!(!is_valid(&[Joined::Int, Joined::Text], format(R2, R1, 0)));
+    assert!(is_valid(&[Joined::Vector2], format(R0, R0, 0)));
+    assert!(!is_valid(&[Joined::Vector3], format(R0, R0, 0)));
+    assert!(is_valid(&[], format(R0, R2, 0)));
+    assert!(!is_valid(&[], format(Register(3), R0, 0)));
+    assert!(!is_valid(&[], format(R0, R0, 1)));
+    assert!(!is_valid(&[Joined::Int; 300], format(R0, R0, 0)));
+}
+
+#[test]
+fn the_listing_shows_the_values_of_a_format() {
+    let kinds = [Joined::Vector2, Joined::Text, Joined::Int];
+    let (to, from, index) = (R2, R0, 0);
+    let bytecode = with_format(5, &kinds, Instruction::Format { to, from, index });
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "  format    r2 = r0, r1:vec2, r3, r4:int\n";
+    assert!(text.contains(expected), "{text}");
+}

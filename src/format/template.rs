@@ -2,6 +2,7 @@
 
 use super::style::{Shown, fixed, hexadecimal, shortest, with_power};
 use crate::double;
+use crate::error::quoted;
 use crate::text::{encoded, number};
 
 /// A value that takes the place of a part of a format.
@@ -62,10 +63,16 @@ impl Limited<'_> {
         Ok(())
     }
 
-    fn grow(&self, by: usize) -> Result<(), Mistake> {
-        let left = self.most.saturating_sub(self.text.len());
-        if by > left {
+    fn grow(&mut self, by: usize) -> Result<(), Mistake> {
+        let length = self.text.len();
+        if by > self.most.saturating_sub(length) {
             return Err(Mistake::TooLong);
+        }
+        let capacity = self.text.capacity();
+        if length + by > capacity {
+            // As always, but never more than allowed.
+            let capacity = capacity.saturating_mul(2).max(length + by).max(32);
+            self.text.reserve_exact(capacity.min(self.most) - length);
         }
         Ok(())
     }
@@ -165,7 +172,7 @@ impl<'text> Order<'_, 'text> {
         let chosen = number::is_int(options).then(|| number::to_long(options, 0));
         let index = chosen.and_then(|it| usize::try_from(it).ok()?.checked_sub(1));
         let Some(index) = index.filter(|it| *it < self.values.len()) else {
-            let number = String::from_utf8_lossy(options);
+            let number = quoted(&String::from_utf8_lossy(options));
             let count = self.values.len();
             let message = format!("the format asks for value {number}, but has {count}");
             return Err(Mistake::InScript(message));

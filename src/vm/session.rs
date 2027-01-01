@@ -277,7 +277,7 @@ impl Default for Limits {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CallError {
     kind: CallErrorKind,
-    /// Only if the host gave the error.
+    /// Only for a wrong format, or if the host gave the error.
     message: String,
     trace: Vec<CallPlace>,
     left_out: usize,
@@ -312,6 +312,9 @@ pub enum CallErrorKind {
     OtherCall,
     /// The script divided a number by 0, or asked what is left of that.
     DivisionByZero,
+    /// The values of a format such as `"%s has %d lives"` are too few or of other
+    /// kinds.
+    WrongFormat,
     /// A function of the host gave an error, made by [`CallError::new`].
     Host,
     /// A fault in Bloodstone.
@@ -358,6 +361,10 @@ impl CallError {
             Stop::NullObject => Self::of(CallErrorKind::NullObject),
             Stop::OwnStruct => Self::of(CallErrorKind::OwnStruct),
             Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
+            Stop::Format(message) => Self {
+                message: escaped(message.chars()),
+                ..Self::of(CallErrorKind::WrongFormat)
+            },
             Stop::Host(error) => *error,
             Stop::Broken => Self::of(CallErrorKind::Internal),
         };
@@ -439,7 +446,7 @@ impl Display for CallError {
             CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::OtherCall => "the host uses an `Out` of another call",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
-            CallErrorKind::Host => &self.message,
+            CallErrorKind::WrongFormat | CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",
         };
         match self.trace.first() {

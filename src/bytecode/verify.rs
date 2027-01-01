@@ -94,6 +94,12 @@ impl Bytecode {
                     let last = usize::from(to.0) + results;
                     last <= code.registers && end <= code.registers
                 }
+                Instruction::Format { to, from, index } => {
+                    let kinds = code.formats.get(index as usize);
+                    let width = kinds.map(|it| it.iter().map(|it| it.width()).sum::<usize>());
+                    let end = width.map(|it| usize::from(from.0) + 1 + it);
+                    exists(to) && end.is_some_and(|it| it <= code.registers)
+                }
                 Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
                 Instruction::MoveRow { to, from, width }
                 | Instruction::NegVector { to, from, width } => row(to, width) && row(from, width),

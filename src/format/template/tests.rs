@@ -135,9 +135,15 @@ fn a_place_can_choose_its_value() {
     }
     for number in ["0", "3", "-1", "", "+ 1", "99999999999999999999"] {
         let message = mistake(&format!("%{number}$d"), values);
-        let expected = format!("the format asks for value {number}, but has 2");
+        let expected = format!("the format asks for value `{number}`, but has 2");
         assert_eq!(message, expected);
     }
+}
+
+#[test]
+fn a_mistake_shows_only_a_part_of_a_long_number() {
+    let message = mistake(&format!("%{}$d", "0".repeat(5000)), &[Int(1)]);
+    assert!(message.len() < 200, "{message}");
 }
 
 #[test]

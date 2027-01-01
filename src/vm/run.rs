@@ -33,6 +33,8 @@ pub(super) enum Stop {
     NullObject,
     /// A function returned a struct in one of its own variables.
     OwnStruct,
+    /// A format does not fit its values, for this reason.
+    Format(Box<str>),
     /// A function of the host gave this error.
     Host(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
@@ -678,6 +680,14 @@ fn run_function(
                     *next -= 1;
                     return Ok(Step::FreeTexts);
                 }
+            }
+            Instruction::Format { to, from, index } => {
+                let values = code.formats.get(index as usize).ok_or(Stop::Broken)?;
+                let Some(number) = shared.format(registers, from, values)? else {
+                    *next -= 1;
+                    return Ok(Step::FreeTexts);
+                };
+                set(registers, to, number.into());
             }
             Instruction::AddDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));

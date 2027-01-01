@@ -68,6 +68,8 @@ pub(crate) struct Code {
     pub(crate) doubles: Vec<f64>,
     /// Where each [`Instruction::Switch`] leads.
     pub(crate) switches: Vec<Cases>,
+    /// What each [`Instruction::Format`] finds behind the format.
+    pub(crate) formats: Vec<Vec<Joined>>,
     pub(crate) instructions: Vec<Instruction>,
     /// Where each instruction comes from.
     pub(crate) spans: Vec<Span>,
@@ -275,6 +277,14 @@ pub(crate) enum Instruction {
         to: Register,
         from: Register,
         function: TextFunction,
+    },
+    /// Makes a text with the format in `from` and the values behind it, whose kinds
+    /// have this index.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    Format {
+        to: Register,
+        from: Register,
+        index: u32,
     },
     // These calculate with `double`.
     AddDouble {
@@ -709,6 +719,7 @@ impl Instruction {
             | Self::CompareText { to, .. }
             | Self::JoinText { to, .. }
             | Self::Text { to, .. }
+            | Self::Format { to, .. }
             | Self::AddDouble { to, .. }
             | Self::SubDouble { to, .. }
             | Self::MulDouble { to, .. }
