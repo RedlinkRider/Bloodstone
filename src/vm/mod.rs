@@ -10,6 +10,7 @@ mod program;
 mod row;
 mod run;
 mod session;
+mod text_function;
 mod texts;
 mod vector;
 

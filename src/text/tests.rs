@@ -1,4 +1,5 @@
 use super::*;
+use crate::types::Type;
 
 fn read(written: &str) -> Vec<u8> {
     let mut text = Vec::new();
@@ -89,4 +90,44 @@ fn texts_are_compared_by_their_bytes() {
             );
         }
     }
+}
+
+#[test]
+fn characters_are_counted() {
+    for (text, count) in [
+        (&b""[..], 0),
+        (b"abc", 3),
+        ("a\u{e9}\u{20ac}\u{1f600}".as_bytes(), 4),
+        (b"\xe9\xe9", 2),
+        (b"\xe2\x82", 2),
+    ] {
+        assert_eq!(count_characters(text), count, "{text:?}");
+    }
+}
+
+#[test]
+fn a_part_stays_inside_the_text() {
+    assert_eq!(part(b"abc", 1, 1), b"b");
+    assert_eq!(part(b"abc", 1, usize::MAX), b"bc");
+    assert_eq!(part(b"abc", 3, 1), b"");
+    assert_eq!(part(b"abc", usize::MAX, usize::MAX), b"");
+}
+
+#[test]
+fn the_first_bytes_that_differ_count() {
+    assert_eq!(difference(b"abc", b"abc", u8::clone), 0);
+    assert_eq!(difference(b"axz", b"aza", u8::clone), -2);
+    assert_eq!(difference(b"ab", b"a", u8::clone), 98);
+    assert_eq!(difference(b"", b"\xff", u8::clone), -255);
+    assert_eq!(difference(b"AB", b"ac", u8::to_ascii_lowercase), -1);
+}
+
+#[test]
+fn functions_are_found_by_their_names() {
+    let found = TextFunction::find("codepointCOUNT");
+    assert_eq!(found, Some(TextFunction::CodePointCount));
+    assert_eq!(TextFunction::find("Len"), None);
+    assert_eq!(TextFunction::Mid.name(), "Mid");
+    assert_eq!(TextFunction::Mid.result(), Type::String);
+    assert_eq!(TextFunction::Mid.width(), 3);
 }

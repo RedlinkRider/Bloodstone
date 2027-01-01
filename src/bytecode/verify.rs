@@ -87,6 +87,10 @@ impl Bytecode {
                     };
                     exists(to) && is_there(left, left_kind) && is_there(right, right_kind)
                 }
+                Instruction::Text { to, from, function } => {
+                    let end = usize::from(from.0) + function.width();
+                    exists(to) && end <= code.registers
+                }
                 Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
                 Instruction::MoveRow { to, from, width }
                 | Instruction::NegVector { to, from, width } => row(to, width) && row(from, width),

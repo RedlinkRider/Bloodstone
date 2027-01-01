@@ -76,7 +76,7 @@ impl Texts {
     }
 
     /// Gives a new text a number.
-    fn add(&mut self, text: Vec<u8>) -> Result<u32, Stop> {
+    pub(super) fn add(&mut self, text: Vec<u8>) -> Result<u32, Stop> {
         if text.is_empty() {
             return Ok(0);
         }
@@ -189,6 +189,24 @@ impl Shared {
         Ok(())
     }
 
+    /// Whether another text of this length can be made. If not, unused texts have to
+    /// be freed first.
+    pub(super) fn has_room(&self, length: usize) -> Result<bool, Stop> {
+        let available = self.available();
+        if self.texts.is_due(length, available) {
+            return Ok(false);
+        }
+        if length.saturating_add(TEXT_BYTES) > available {
+            return Err(Stop::Memory);
+        }
+        Ok(true)
+    }
+
+    /// Counts the work of making a text of this length.
+    pub(super) fn count_new(&mut self, length: usize) -> Result<(), Stop> {
+        self.count_work(length + WORK_OF_TEXT)
+    }
+
     /// Makes a text of two values and gives its number. Without one, unused texts
     /// have to be freed first.
     fn join(
@@ -202,14 +220,10 @@ impl Shared {
             _ => 16,
         };
         let [left, right] = parts.map(length);
-        let available = self.available();
-        if self.texts.is_due(left + right, available) {
+        if !self.has_room(left + right)? {
             return Ok(None);
         }
-        if left + right + TEXT_BYTES > available {
-            return Err(Stop::Memory);
-        }
-        self.count_work(left + right + WORK_OF_TEXT)?;
+        self.count_new(left + right)?;
         // Nothing else has a new one, so it can grow.
         let (mut text, rest) = match parts {
             [(from, Joined::NewText), rest] => {
@@ -294,6 +308,12 @@ pub(super) fn use_text(
                 return Ok(false);
             };
             set(registers, to, number.into());
+        }
+        Instruction::Text { to, from, function } => {
+            let Some(bits) = shared.call_text(function, registers, from)? else {
+                return Ok(false);
+            };
+            set(registers, to, bits);
         }
         _ => return Err(Stop::Broken),
     }

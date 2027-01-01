@@ -4,7 +4,7 @@ use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
-use crate::text::{Joined, TextRelation};
+use crate::text::{Joined, TextFunction, TextRelation};
 use crate::types::{ClassId, FunctionId, Parameter, References, Signature, TextId, Type};
 
 const R0: Register = Register(0);
@@ -1312,4 +1312,23 @@ fn faulty_instructions_for_text_are_refused() {
     let mut bytecode = program(1, &[end]);
     bytecode.texts = Arc::new(vec![b"a"[..].into()]);
     assert!(bytecode.verify().is_err());
+}
+
+#[test]
+fn a_function_of_a_text_has_its_arguments() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let call = |to, from, function| Instruction::Text { to, from, function };
+    let is_valid = |instruction| program(3, &[instruction, end]).verify().is_ok();
+    assert!(is_valid(call(R2, R0, TextFunction::Mid)));
+    assert!(!is_valid(call(R0, R1, TextFunction::Mid)));
+    assert!(is_valid(call(R0, R2, TextFunction::Length)));
+    assert!(!is_valid(call(Register(3), R0, TextFunction::Length)));
+
+    let bytecode = program(3, &[call(R2, R0, TextFunction::Mid), end]);
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    assert!(text.contains("  text      r2 = Mid r0\n"), "{text}");
 }

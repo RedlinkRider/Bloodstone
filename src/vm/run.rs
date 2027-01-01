@@ -671,7 +671,9 @@ fn run_function(
                 set_double(registers, to, *value.ok_or(Stop::Broken)?);
             }
             Instruction::LoadText { to, text } => set(registers, to, text.0.into()),
-            Instruction::CompareText { .. } | Instruction::JoinText { .. } => {
+            Instruction::CompareText { .. }
+            | Instruction::JoinText { .. }
+            | Instruction::Text { .. } => {
                 if !use_text(*instruction, registers, shared)? {
                     *next -= 1;
                     return Ok(Step::FreeTexts);

@@ -4,6 +4,10 @@
 //! A text is a row of bytes, which scripts usually mean as UTF-8. Nothing
 //! makes sure that it is.
 
+mod function;
+
+pub(crate) use function::TextFunction;
+
 /// How two texts are compared.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum TextRelation {
@@ -127,6 +131,32 @@ pub(crate) fn first_character(text: &[u8]) -> Option<(i32, usize)> {
 pub(crate) fn only_character(text: &[u8]) -> Option<i32> {
     let (character, length) = first_character(text)?;
     (length == text.len()).then_some(character)
+}
+
+/// How many characters a text has. Bytes that are no UTF-8 count as one each.
+pub(crate) fn count_characters(mut text: &[u8]) -> i32 {
+    let mut count = 0_i32;
+    while let Some((_, length)) = first_character(text) {
+        text = text.get(length..).unwrap_or_default();
+        count = count.saturating_add(1);
+    }
+    count
+}
+
+/// Up to `length` bytes from a position on, as far as they exist.
+pub(crate) fn part(text: &[u8], start: usize, length: usize) -> &[u8] {
+    let rest = text.get(start..).unwrap_or_default();
+    rest.get(..length).unwrap_or(rest)
+}
+
+/// 0 if two texts are the same. Otherwise the difference between the first two bytes
+/// that differ, after something is done to each. The end counts as 0.
+// QUIRK(compare-tells-how-much-texts-differ): seen in UZDoom 5.0.4.
+pub(crate) fn difference(left: &[u8], right: &[u8], of: impl Fn(&u8) -> u8) -> i32 {
+    let length = left.len().max(right.len());
+    let byte = |text: &[u8], index| i32::from(text.get(index).map_or(0, &of));
+    let differences = (0..length).map(|it| byte(left, it) - byte(right, it));
+    differences.into_iter().find(|it| *it != 0).unwrap_or(0)
 }
 
 #[cfg(test)]

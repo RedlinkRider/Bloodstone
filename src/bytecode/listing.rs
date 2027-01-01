@@ -170,6 +170,10 @@ impl Bytecode {
                 let (left, right) = (joined(left, left_kind), joined(right, right_kind));
                 writeln!(out, "join.text r{} = {left} .. {right}", to.0)
             }
+            Instruction::Text { to, from, function } => {
+                let name = function.name();
+                writeln!(out, "text      r{} = {name} r{}", to.0, from.0)
+            }
             Instruction::LoadDouble { to, index } => {
                 let value = code.doubles.get(index as usize).copied();
                 writeln!(out, "load.dbl  r{} = {:?}", to.0, value.unwrap_or(f64::NAN))

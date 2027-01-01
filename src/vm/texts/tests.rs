@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::super::run::int_to_bits;
 use super::*;
 use crate::bytecode::MAX_REGISTERS;
+use crate::text::TextFunction;
 use crate::types::ClassId;
 
 const R0: Register = Register(0);
@@ -203,4 +204,38 @@ fn it_is_time_to_free_texts_once_as_much_is_new_as_was_in_use() {
     assert!(!texts.is_due(length, plenty));
     texts.add(vec![b'x'; length * 8]).unwrap();
     assert!(texts.is_due(length, plenty));
+}
+
+#[test]
+fn a_part_is_a_new_text() {
+    let mut shared = shared();
+    let registers = window(&[2, 1, 9]);
+    let mid = |shared: &mut Shared| shared.call_text(TextFunction::Mid, &registers, R0);
+    assert_eq!(mid(&mut shared), Ok(Some(3)));
+    assert_eq!(shared.texts.get(3), b"wo");
+    assert_eq!(shared.texts.get(2), b"two");
+    // Nothing is made for an empty part, and there has to be room for the others.
+    let nothing = shared.call_text(TextFunction::Left, &window(&[2, 0]), R0);
+    assert_eq!(nothing, Ok(Some(0)));
+    shared.max_memory = 1;
+    shared.texts.has_new = false;
+    assert_eq!(mid(&mut shared), Err(Stop::Memory));
+}
+
+#[test]
+fn looking_at_a_text_is_work() {
+    let mut shared = shared();
+    let left = shared.instructions_left;
+    let long = shared.texts.add(vec![b'x'; 3200]).unwrap().into();
+    let registers = window(&[long, long]);
+    for (function, work) in [
+        (TextFunction::Length, 0),
+        (TextFunction::ByteAt, 0),
+        (TextFunction::CodePointCount, 100),
+        (TextFunction::Compare, 100),
+    ] {
+        shared.instructions_left = left;
+        shared.call_text(function, &registers, R0).unwrap();
+        assert_eq!(left - shared.instructions_left, work, "{function:?}");
+    }
 }

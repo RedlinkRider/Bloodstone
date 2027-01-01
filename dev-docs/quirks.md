@@ -552,6 +552,22 @@ if ("abc") { }                        // false
 
 `<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.
 
+### The length of a text has no sign
+
+`text.Length()` is a `uint`. So `text.Length() - 7` is a very large number for a shorter text, unlike `text.CodePointCount() - 7`.
+
+### Negative positions in a text
+
+They count as very large numbers. `text.Left(-1)` is therefore the whole text, and `text.Mid(-1)` is empty.
+
+### CharCodeAt can be negative
+
+It gives a byte as a number from -128 to 127, and so -23 for `"\xe9"`. `ByteAt` gives 233.
+
+### Compare tells how much texts differ
+
+`Compare` gives the difference between the first two bytes that differ, and not only its sign: `"a"` and `"c"` give -2. Behind the end of a text, the byte counts as 0. `CompareNoCase` does the same, with the letters A to Z as small ones.
+
 ### A number in a text has 19 digits at most
 
 A fraction that becomes a part of a text has five digits behind the point, and a half goes up: `0.015625` becomes `0.01563`. Behind 18 or 19 digits in all, only zeros follow, so a third of `1e18` ends in zeros instead of its real digits. In rare cases the last digit before those zeros is off by one in UZDoom, which Bloodstone does not copy. What is not a number is always `NaN` in Bloodstone, and sometimes `-NaN` in UZDoom.
