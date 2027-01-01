@@ -310,10 +310,13 @@ pub(super) fn use_text(
             set(registers, to, number.into());
         }
         Instruction::Text { to, from, function } => {
-            let Some(bits) = shared.call_text(function, registers, from)? else {
+            let Some((bits, second)) = shared.call_text(function, registers, from)? else {
                 return Ok(false);
             };
             set(registers, to, bits);
+            if let Some(bits) = second {
+                set(registers, Register(to.0.saturating_add(1)), bits);
+            }
         }
         _ => return Err(Stop::Broken),
     }

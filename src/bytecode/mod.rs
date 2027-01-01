@@ -775,6 +775,7 @@ impl Instruction {
             | Self::NegVector { width, .. }
             | Self::LoadFields { width, .. }
             | Self::LoadPlaces { width, .. } => (*width).into(),
+            Self::Text { function, .. } => function.results().len().max(1),
             _ => 1,
         }
     }

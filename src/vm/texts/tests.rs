@@ -211,12 +211,12 @@ fn a_part_is_a_new_text() {
     let mut shared = shared();
     let registers = window(&[2, 1, 9]);
     let mid = |shared: &mut Shared| shared.call_text(TextFunction::Mid, &registers, R0);
-    assert_eq!(mid(&mut shared), Ok(Some(3)));
+    assert_eq!(mid(&mut shared), Ok(Some((3, None))));
     assert_eq!(shared.texts.get(3), b"wo");
     assert_eq!(shared.texts.get(2), b"two");
     // Nothing is made for an empty part.
     let nothing = shared.call_text(TextFunction::Left, &window(&[2, 0]), R0);
-    assert_eq!(nothing, Ok(Some(0)));
+    assert_eq!(nothing, Ok(Some((0, None))));
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn a_text_that_grows_needs_room() {
     shared.instructions_left = 10_000;
     shared.texts.has_new = false;
     let result = shared.call_text(TextFunction::Replace, &registers, R0);
-    let number = u32::try_from(result.unwrap().unwrap()).unwrap();
+    let number = u32::try_from(result.unwrap().unwrap().0).unwrap();
     assert_eq!(shared.texts.get(number).len(), 40_000);
     shared.max_memory = 50_000;
     shared.texts.has_new = false;
@@ -291,5 +291,5 @@ fn a_text_that_grows_needs_room() {
     // What changes nothing makes no new text.
     let registers = window(&[long.into(), 1, 1]);
     let result = shared.call_text(TextFunction::Replace, &registers, R0);
-    assert_eq!(result, Ok(Some(long.into())));
+    assert_eq!(result, Ok(Some((long.into(), None))));
 }

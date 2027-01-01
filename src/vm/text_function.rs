@@ -13,6 +13,8 @@ use crate::types::Type;
 enum Made<'text> {
     /// The bits of a number.
     Number(u64),
+    /// Those of two numbers.
+    Two(u64, u64),
     /// A part of the text.
     Part(&'text [u8]),
     /// A part of the text and what comes behind it.
@@ -24,13 +26,14 @@ enum Made<'text> {
 
 impl Shared {
     /// Calls a function whose text and arguments stand from a register on. Gives
-    /// the bits of the result. Without them, unused texts have to be freed first.
+    /// the bits of its results, usually of one. Without them, unused texts have to be
+    /// freed first.
     pub(super) fn call_text(
         &mut self,
         function: TextFunction,
         registers: &Window,
         from: Register,
-    ) -> Result<Option<u64>, Stop> {
+    ) -> Result<Option<(u64, Option<u64>)>, Stop> {
         let at = |index: u8| Register(from.0.saturating_add(index));
         let length = self.texts.get(uint(registers, from)).len();
         // The most bytes that it looks at. A few are no work.
@@ -49,7 +52,8 @@ impl Shared {
             | TextFunction::Remove
             | TextFunction::AppendCharacter
             | TextFunction::CharUpper
-            | TextFunction::CharLower => 0,
+            | TextFunction::CharLower
+            | TextFunction::GetNextCodePoint => 0,
             TextFunction::CodePointCount
             | TextFunction::IndexOf
             | TextFunction::LastIndexOf
@@ -89,10 +93,11 @@ impl Shared {
         }
         let made = self.made(function, registers, at);
         let most = match &made {
-            Made::Number(bits) => return Ok(Some(*bits)),
+            Made::Number(bits) => return Ok(Some((*bits, None))),
+            Made::Two(first, second) => return Ok(Some((*first, Some(*second)))),
             // Nothing is left out.
             Made::Part(part) if part.len() == length => {
-                return Ok(Some(uint(registers, from).into()));
+                return Ok(Some((uint(registers, from).into(), None)));
             }
             Made::Part(part) => part.len(),
             Made::Joined(first, second) => first.len() + second.len(),
@@ -104,7 +109,7 @@ impl Shared {
         }
         let mut text = Vec::with_capacity(most);
         match made {
-            Made::Number(_) => {}
+            Made::Number(_) | Made::Two(..) => {}
             Made::Part(part) => text.extend_from_slice(part),
             Made::Joined(first, second) => {
                 text.extend_from_slice(first);
@@ -114,7 +119,7 @@ impl Shared {
             Made::Replaced(it) => it.write(&mut text),
         }
         self.count_new(text.len())?;
-        self.texts.add(text).map(|it| Some(it.into()))
+        self.texts.add(text).map(|it| Some((it.into(), None)))
     }
 
     fn made(
@@ -163,6 +168,15 @@ impl Shared {
             }
             TextFunction::CharUpper => Case::Upper.of(int(registers, at(0))),
             TextFunction::CharLower => Case::Lower.of(int(registers, at(0))),
+            TextFunction::GetNextCodePoint => {
+                let position = int(registers, at(1));
+                let start = usize::try_from(position).ok();
+                let next = start.and_then(|it| text::first_character(text.get(it..)?));
+                let (character, length) = next.unwrap_or((0, 1));
+                let length = i32::try_from(length).unwrap_or(1);
+                let next = position.saturating_add(length);
+                return Made::Two(int_to_bits(character), int_to_bits(next));
+            }
             TextFunction::MakeUpper => {
                 let length = Case::Upper.length(text);
                 return Made::Written(length, |text, to| Case::Upper.write(text, to));

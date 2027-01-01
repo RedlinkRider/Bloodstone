@@ -816,6 +816,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 
 With Turkish as the language of the game, UZDoom gives `i` the capital `İ`, and `I` the small letter `ı`. In Bloodstone, the results never depend on a setting.
 
+### GetNextCodePoint outside of a text
+
+UZDoom reads what stands in memory there. Bloodstone gives 0, and the next position.
+
 ### IndexOf with a negative start
 
 UZDoom reads what stands in memory before the text. Bloodstone starts at 0.

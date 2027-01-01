@@ -89,7 +89,10 @@ impl Bytecode {
                 }
                 Instruction::Text { to, from, function } => {
                     let end = usize::from(from.0) + function.width();
-                    exists(to) && end <= code.registers
+                    // A second result goes behind the first one.
+                    let results = function.results().len().max(1);
+                    let last = usize::from(to.0) + results;
+                    last <= code.registers && end <= code.registers
                 }
                 Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
                 Instruction::MoveRow { to, from, width }

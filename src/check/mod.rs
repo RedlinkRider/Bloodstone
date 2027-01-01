@@ -464,17 +464,22 @@ impl<'all, 'text> Checker<'all, 'text> {
     ) -> Option<(Root, &'all [Type])> {
         let call = self.evaluated(value)?;
         let kind = self.checked.expressions.get(call.id.0).map(|it| &it.kind);
-        let Some(&(ExpressionKind::Call(function, _) | ExpressionKind::CallVirtual(function, _))) =
-            kind
-        else {
-            let message = "only a call of a function can set several variables";
-            self.errors.report(self.span(value.id), message);
-            return None;
+        let (name, results) = match kind {
+            Some(ExpressionKind::Call(function, _) | ExpressionKind::CallVirtual(function, _)) => {
+                let function = self.program.functions.get(function.index())?;
+                (function.name.text, &function.signature.results[..])
+            }
+            Some(ExpressionKind::TextFunction(function, _)) => {
+                (function.name(), function.results())
+            }
+            _ => {
+                let message = "only a call of a function can set several variables";
+                self.errors.report(self.span(value.id), message);
+                return None;
+            }
         };
-        let function = self.program.functions.get(function.index())?;
-        let results = &function.signature.results;
         if results.len() < count {
-            let (name, given) = (quoted(function.name.text), results.len());
+            let (name, given) = (quoted(name), results.len());
             let plural = if given == 1 { "" } else { "s" };
             let message = format!("{name} gives {given} result{plural}, not {count}");
             self.errors.report(span, message);

@@ -1031,6 +1031,14 @@ fn quaternions_past_the_registers_are_refused() {
 fn an_instruction_tells_how_many_registers_it_sets() {
     let widths = with_vectors(R0, R1, R2, 4).map(|it| it.result_width());
     assert_eq!(widths, [4, 4, 4, 4, 4, 1, 3, 1, 1, 4, 3]);
+    let text = |function| Instruction::Text {
+        to: R0,
+        from: R0,
+        function,
+    };
+    assert_eq!(text(TextFunction::GetNextCodePoint).result_width(), 2);
+    assert_eq!(text(TextFunction::Left).result_width(), 1);
+    assert_eq!(text(TextFunction::Replace).result_width(), 1);
 }
 
 #[test]
@@ -1323,6 +1331,9 @@ fn a_function_of_a_text_has_its_arguments() {
     assert!(!is_valid(call(R0, R1, TextFunction::Mid)));
     assert!(is_valid(call(R0, R2, TextFunction::Length)));
     assert!(!is_valid(call(Register(3), R0, TextFunction::Length)));
+    // It has two results.
+    assert!(is_valid(call(R1, R0, TextFunction::GetNextCodePoint)));
+    assert!(!is_valid(call(R2, R0, TextFunction::GetNextCodePoint)));
 
     let bytecode = program(3, &[call(R2, R0, TextFunction::Mid), end]);
     let mut sources = Sources::default();

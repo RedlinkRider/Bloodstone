@@ -40,6 +40,7 @@ pub(crate) enum TextFunction {
     ToLower,
     CharUpper,
     CharLower,
+    GetNextCodePoint,
 }
 
 /// The name and type of a parameter, and its value if a call leaves it out. For a
@@ -227,6 +228,12 @@ const ALL: &[Entry] = &[
     change(TextFunction::ToLower, "ToLower", &[]),
     of_character(TextFunction::CharUpper, "CharUpper"),
     of_character(TextFunction::CharLower, "CharLower"),
+    entry(
+        TextFunction::GetNextCodePoint,
+        "GetNextCodePoint",
+        &[("position", Type::Int, None)],
+        Type::Int,
+    ),
 ];
 
 impl TextFunction {
@@ -250,6 +257,10 @@ impl TextFunction {
 
     /// What a call gives to the script, if anything.
     pub(crate) fn results(self) -> &'static [Type] {
+        if self == Self::GetNextCodePoint {
+            // The character and where the one behind it begins.
+            return &[Type::Int, Type::Int];
+        }
         let entry = self.entry().filter(|it| it.kind != Kind::Changes);
         entry.map_or(&[], |it| slice::from_ref(&it.result))
     }
