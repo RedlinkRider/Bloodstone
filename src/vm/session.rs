@@ -108,7 +108,7 @@ impl<H> Session<H> {
     }
 
     /// Destroys the objects that nothing needs any more, and frees the memory of
-    /// those destroyed before.
+    /// those destroyed before, and of text.
     ///
     /// Call this regularly, for example once for each frame of the game. It does
     /// nothing until scripts have created about as much as is in use. Without it,
@@ -144,12 +144,21 @@ impl<H> Session<H> {
     /// and the next call goes on with the others. The [limits](Limits) hold for
     /// all of them together.
     pub fn collect(&mut self, host: &mut H) -> Result<(), CallError> {
-        if !self.machine.objects().is_due(self.limits.memory) {
+        let texts = self.machine.shared.texts.bytes();
+        if !self.machine.objects().is_due(texts, self.limits.memory) {
             return Ok(());
         }
         let program = self.program.clone();
         let loaded = program.loaded();
         let mut dying = self.machine.objects_mut().sweep(&loaded.bytecode);
+        self.machine.free_texts(&loaded.bytecode, 0);
+        let shared = &mut self.machine.shared;
+        let fields = shared
+            .objects
+            .text_fields(&loaded.bytecode, dying.iter().copied());
+        // These go together with the objects that die now.
+        let unused = fields.map(|it| shared.texts.bytes_of(it)).sum();
+        shared.objects.used += shared.texts.bytes().saturating_sub(unused);
         let class = loaded.index.find_class(ROOT);
         let destroy = class.and_then(|it| loaded.index.find_function(it, "Destroy"));
         let Some(destroy) = destroy else {
@@ -163,7 +172,7 @@ impl<H> Session<H> {
         } = self.start_call(host);
         while let Some(number) = dying.pop() {
             // Nothing happens if another `OnDestroy` has destroyed it since.
-            let called = machine.make_room(0).and_then(|()| {
+            let called = machine.make_room(&loaded.bytecode, 0).and_then(|()| {
                 let (registers, _) = machine.registers_from(0);
                 registers
                     .iter_mut()

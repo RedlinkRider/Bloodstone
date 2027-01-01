@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text can be passed on, compared and joined, but its functions are missing, and what a script joins stays until the session ends. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text can be passed on, compared and joined, but its functions are missing. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -162,7 +162,7 @@ No standard exists that would fit: each virtual machine has its own, and one fro
 * **Registers instead of a stack.** Each call has numbered places for its values, which usually takes fewer instructions than moving everything on and off a stack.
 * **Calls share registers.** The caller puts the arguments into its last registers, and the called function sees the same places as its first ones, so nothing is copied. The results are left there too.
 * **Types are settled before running.** Each instruction is made for one type, so the virtual machine never asks what a register holds. This also keeps [a just-in-time compiler](#do-we-need-a-just-in-time-compiler) possible.
-* **Two kinds of register:** 64 plain bits for numbers, names and object IDs, and one for text. A vector takes a [row](glossary.md#terms-of-bloodstone) of 2 to 4 registers, and one instruction handles all of them. Safe Rust can do this.
+* **One kind of register:** 64 plain bits for numbers, names, objects and texts. An object or text is the number of a place in a table of the session. An earlier plan had a second kind for text, which would have needed a second version of every instruction that moves, loads or stores a value. A vector takes a [row](glossary.md#terms-of-bloodstone) of 2 to 4 registers, and one instruction handles all of them. Safe Rust can do this.
 * **Every instruction knows its source line**, kept beside the bytecode rather than in it.
 * **Register numbers, calls and jumps are checked once**, before the bytecode first runs. A failure there is a fault in Bloodstone, not in a script.
 
@@ -194,6 +194,7 @@ void Rules.Attack(int r0, int r1)
 * **Destroying and freeing are two steps**, as scripts can tell them apart. After `Destroy()`, a reference read from a field or an array is null. A local variable still reaches the object, as seen in UZDoom 5.0.4. `Destroy()` therefore only marks the object, and its place is freed later.
 * **A garbage collector is needed**, because scripts create objects with `new` and never have to free them. Counting references is not enough: two objects that refer to each other would stay forever.
 * **It runs only between calls**, when the host calls `Session::collect`. UZDoom also collects between frames and tics, never inside a script. No registers have to be searched then, which removes a large source of mistakes. Within one call, the host's memory limit applies.
+* **Text is freed during a call too**, since every `..` leaves old text behind, and a loop would fill the memory. It happens once as much is new as was in use, or when memory runs short. A register does not tell what it holds, so any number in it that could be a text keeps that text. At worst one stays too long, and none is freed that is needed. That would not work for objects, whose `OnDestroy` has to run at the same time on every computer and in every version.
 * **It is the simplest kind:** it marks everything that can be reached, then frees the rest. That took about 100 lines. Spreading the work over several frames is a far larger step, taken only if measured pauses ask for it.
 * **The collector can run scripts.** UZDoom destroys an unreachable object before freeing it, and that calls its `OnDestroy`. Which objects die is settled first, then the scripts run, the oldest object first, and the memory is freed in the next round. An `OnDestroy` can fail. The host gets that error, the object counts as destroyed, and the others follow in the next round.
 * **The host names the objects it refers to** with `Session::keep`, or they would be freed. A forgotten one is a bug, but it gives a null reference and never damaged memory.

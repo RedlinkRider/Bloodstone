@@ -1,16 +1,18 @@
 //! The garbage collector: which objects nothing needs any more.
 //!
 //! It runs only between calls. No register holds an object then, so all that
-//! are needed can be reached from those that the host keeps.
+//! are needed can be reached from those that the host keeps. Only
+//! [texts](super::texts) are freed during a call too.
 
 use std::cmp::Reverse;
+use std::iter::once;
 
 use super::objects::{Object, Objects};
 use super::session::CallErrorKind;
 use crate::bytecode::Bytecode;
 
 /// How many bytes have to be new at least before it is worth to look again.
-const LEAST_NEW: usize = 64 * 1024;
+pub(super) const LEAST_NEW: usize = 64 * 1024;
 
 impl Objects {
     /// Keeps an object until it is released as often.
@@ -34,12 +36,12 @@ impl Objects {
     }
 
     /// Whether so much is new that it is worth to look for unused objects.
-    /// `memory` is what all may take.
-    pub(super) fn is_due(&self, memory: usize) -> bool {
+    /// `texts` is what all texts take, and `memory` what everything may take.
+    pub(super) fn is_due(&self, texts: usize, memory: usize) -> bool {
         let threshold = self.used + self.used.max(LEAST_NEW);
         // Otherwise a script would run out of memory before.
         let threshold = threshold.min(self.used + memory.saturating_sub(self.used) / 2);
-        self.is_unfinished || self.bytes() >= threshold
+        self.is_unfinished || self.bytes() + texts >= threshold
     }
 
     /// Frees all objects that are destroyed and that nothing can reach. Gives
@@ -67,6 +69,31 @@ impl Objects {
             }
         }
         dying
+    }
+
+    /// The numbers of all objects.
+    pub(super) fn numbers(&self) -> impl Iterator<Item = u32> {
+        let numbers = (0..).take(self.places.len());
+        numbers.filter(|it| self.born(*it) != 0)
+    }
+
+    /// The values of all fields of some objects that hold texts. For each class of
+    /// an object there is also a 0, so that the number of values tells how much work
+    /// it was.
+    pub(super) fn text_fields(
+        &self,
+        bytecode: &Bytecode,
+        objects: impl Iterator<Item = u32>,
+    ) -> impl Iterator<Item = u64> {
+        objects.flat_map(move |number| {
+            let class = self.class(number).ok();
+            let classes = class.into_iter().flat_map(|it| bytecode.lineage(it));
+            let classes = classes.filter_map(|it| bytecode.classes.get(it.index()));
+            classes.flat_map(move |it| {
+                let fields = it.references.texts.iter();
+                once(0).chain(fields.filter_map(move |it| self.field(number, *it).ok()))
+            })
+        })
     }
 
     /// Marks these objects and all that can be reached from them. A field whose

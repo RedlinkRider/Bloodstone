@@ -1,6 +1,6 @@
 //! Text in scripts, as far as a script cannot test it itself.
 
-use bloodstone::{CallErrorKind, Limits, Natives, Program, Session};
+use bloodstone::{CallErrorKind, Limits, Natives, Object, Program, Session};
 
 use crate::interface::load;
 
@@ -70,6 +70,145 @@ fn a_text_cannot_grow_beyond_the_limit() {
 
     let error = session.call(&function, (), &mut ()).unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+}
+
+/// What keeps some texts and makes many that nothing needs.
+const KEEPER: &str = "class Keeper {
+    string Kept; Keeper Next;
+    static Keeper Make(string kept, int size) {
+        Keeper it = new(); it.Kept = kept .. kept;
+        while (it.Kept != \"\" && size-- > 0) it.Kept = it.Kept .. it.Kept;
+        return it;
+    }
+    static int Waste(int rounds) {
+        string first = \"first\" .. rounds, last;
+        for (int i = 0; i < rounds; i++) last = first .. i;
+        return first == \"first\" .. rounds && last == first .. rounds - 1;
+    }
+    static Keeper Fill(int count, int size) {
+        Keeper all;
+        while (count-- > 0) { let it = Make(\"0123456789abcdef\", size); it.Next = all; all = it; }
+        return all;
+    }
+    static int Objects(int count) {
+        string wide = \"0123456789abcdef\"; for (int i = 0; i < 15; i++) wide = wide .. wide;
+        wide = \"\";
+        while (count-- > 0) new(\"Keeper\");
+        return wide == \"\";
+    }
+    static int IsThere(Keeper it) { return it != null; }
+    static int Deep(int depth) {
+        string own = \"own\" .. depth;
+        int below = depth > 0 ? Deep(depth - 1) : Waste(1000);
+        return below && own == \"own\" .. depth;
+    }
+}";
+
+fn keepers(limits: Limits) -> (Program, Session<()>) {
+    let program = load(&[("text.zs", KEEPER)]).unwrap();
+    let session = Session::start(&program, &Natives::new(), limits).unwrap();
+    (program, session)
+}
+
+#[test]
+fn texts_that_nothing_needs_are_freed_during_a_call() {
+    let limits = Limits::default().with_memory(1 << 20);
+    let (program, mut session) = keepers(limits);
+    let waste = program.function::<(i32,), i32>("Keeper", "Waste").unwrap();
+    assert_eq!(session.call(&waste, (200_000,), &mut ()), Ok(1));
+    // Those of all running functions are still needed.
+    let deep = program.function::<(i32,), i32>("Keeper", "Deep").unwrap();
+    assert_eq!(session.call(&deep, (1_000,), &mut ()), Ok(1));
+}
+
+#[test]
+fn unused_texts_make_room_for_objects() {
+    // The text takes more than half of it, and so do the objects.
+    let limits = Limits::default().with_memory(1 << 20);
+    let (program, mut session) = keepers(limits);
+    let objects = program
+        .function::<(i32,), i32>("Keeper", "Objects")
+        .unwrap();
+    assert_eq!(session.call(&objects, (9_000,), &mut ()), Ok(1));
+}
+
+#[test]
+fn the_texts_of_objects_are_freed_with_them() {
+    let limits = Limits::default().with_memory(4 << 20);
+    let (program, mut session) = keepers(limits);
+    let fill = program
+        .function::<(i32, i32), Option<Object>>("Keeper", "Fill")
+        .unwrap();
+    // Each object has a text of 1 MiB.
+    for _ in 0..20 {
+        session.call(&fill, (1, 15), &mut ()).unwrap();
+        session.collect(&mut ()).unwrap();
+        session.collect(&mut ()).unwrap();
+    }
+    let all = session.call(&fill, (3, 15), &mut ()).unwrap();
+    session.keep(all).unwrap();
+    session.collect(&mut ()).unwrap();
+    session.collect(&mut ()).unwrap();
+    let error = session.call(&fill, (1, 15), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+}
+
+#[test]
+fn texts_in_use_make_the_next_round_come_later() {
+    let (program, mut session) = keepers(Limits::default());
+    let fill = program
+        .function::<(i32, i32), Option<Object>>("Keeper", "Fill")
+        .unwrap();
+    let is_there = program
+        .function::<(Option<Object>,), i32>("Keeper", "IsThere")
+        .unwrap();
+    let all = session.call(&fill, (1, 15), &mut ()).unwrap();
+    session.keep(all).unwrap();
+    session.collect(&mut ()).unwrap();
+    // Compared with the text that is in use, it is little.
+    let small = session.call(&fill, (1, 12), &mut ()).unwrap();
+    for _ in 0..3 {
+        session.collect(&mut ()).unwrap();
+    }
+    assert_eq!(session.call(&is_there, (small,), &mut ()), Ok(1));
+    let large = session.call(&fill, (1, 15), &mut ()).unwrap();
+    for _ in 0..3 {
+        session.collect(&mut ()).unwrap();
+    }
+    assert_eq!(session.call(&is_there, (small,), &mut ()), Ok(0));
+    assert_eq!(session.call(&is_there, (large,), &mut ()), Ok(0));
+    assert_eq!(session.call(&is_there, (all,), &mut ()), Ok(1));
+}
+
+// Almost no memory is left, so each new text lets all values be looked at.
+#[test]
+fn looking_for_unused_texts_counts_as_work() {
+    let limits = Limits::default()
+        .with_memory(1 << 20)
+        .with_instructions(1_000_000);
+    let (program, mut session) = keepers(limits);
+    let fill = program
+        .function::<(i32, i32), Option<Object>>("Keeper", "Fill")
+        .unwrap();
+    let waste = program.function::<(i32,), i32>("Keeper", "Waste").unwrap();
+    let fits = |count: i32| {
+        let mut session = Session::start(&program, &Natives::new(), limits).unwrap();
+        session.call(&fill, (count, 0), &mut ()).is_ok()
+    };
+    let (mut most, mut too_many) = (0, 1 << 16);
+    while too_many - most > 1 {
+        let middle = (most + too_many) / 2;
+        if fits(middle) {
+            most = middle;
+        } else {
+            too_many = middle;
+        }
+    }
+    assert_eq!(session.call(&waste, (5_000,), &mut ()), Ok(1));
+    session.call(&fill, (most - 5, 0), &mut ()).unwrap();
+    assert_eq!(session.call(&waste, (100,), &mut ()), Ok(1));
+    let error = session.call(&waste, (5_000,), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
 }
 
 #[test]

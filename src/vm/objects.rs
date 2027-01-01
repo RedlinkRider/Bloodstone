@@ -65,7 +65,8 @@ pub struct Objects {
     created: u64,
     /// The objects that the host keeps, and how often.
     pub(super) kept: BTreeMap<u32, usize>,
-    /// How much memory those take that were in use at the last collection.
+    /// How much memory those take that were in use at the last collection,
+    /// together with the texts.
     pub(super) used: usize,
     /// Whether some unused objects were not destroyed then.
     pub(super) is_unfinished: bool,
@@ -107,7 +108,7 @@ const OBJECT_BYTES: usize = size_of::<Entry>() + 16;
 const IS_DESTROYED: usize = 0;
 
 /// The memory of an object with this many fields.
-const fn bytes(fields: usize) -> usize {
+pub(super) const fn bytes(fields: usize) -> usize {
     fields.saturating_mul(size_of::<u64>()) + OBJECT_BYTES
 }
 
@@ -136,18 +137,8 @@ impl Objects {
         Ok(if is_there { object.number } else { 0 })
     }
 
-    /// Creates an object with this many fields, unless it takes more memory
-    /// than is `available`.
-    pub(super) fn create(
-        &mut self,
-        class: ClassId,
-        fields: usize,
-        available: usize,
-    ) -> Result<i32, Stop> {
-        let bytes = bytes(fields);
-        if bytes > available {
-            return Err(Stop::Memory);
-        }
+    /// Creates an object with this many fields. There has to be memory for it.
+    pub(super) fn create(&mut self, class: ClassId, fields: usize) -> Result<i32, Stop> {
         if self.places.is_empty() {
             self.places.push(Entry {
                 class,
@@ -168,7 +159,7 @@ impl Objects {
             Some(place) => *place = entry,
             None => self.places.push(entry),
         }
-        self.bytes += bytes;
+        self.bytes += bytes(fields);
         Ok(result)
     }
 

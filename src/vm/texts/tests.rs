@@ -25,10 +25,13 @@ fn window(values: &[u64]) -> Window {
     window
 }
 
-/// Joins the texts with these numbers.
+/// Joins the texts with these numbers, without freeing any.
 fn join(shared: &mut Shared, left: (u32, Joined), right: (u32, Joined)) -> Result<u32, Stop> {
     let registers = window(&[left.0.into(), right.0.into()]);
-    shared.join(&registers, [(R0, left.1), (R1, right.1)])
+    // As if it had just been looked for unused ones.
+    shared.texts.has_new = false;
+    let number = shared.join(&registers, [(R0, left.1), (R1, right.1)])?;
+    Ok(number.expect("nothing is new"))
 }
 
 const fn old(number: u32) -> (u32, Joined) {
@@ -117,9 +120,9 @@ fn all_values_can_be_joined() {
         let mut shared = shared();
         let registers = window(values);
         let parts = [(Register(9), Joined::Text), (R0, kind)];
-        let number = shared.join(&registers, parts).unwrap();
+        let number = shared.join(&registers, parts).unwrap().unwrap();
         assert_eq!(shared.texts.get(number), expected.as_bytes());
-        let number = shared.join(&registers, [(R0, kind); 2]).unwrap();
+        let number = shared.join(&registers, [(R0, kind); 2]).unwrap().unwrap();
         let twice = [expected, expected].concat();
         assert_eq!(shared.texts.get(number), twice.as_bytes());
     }
@@ -142,8 +145,7 @@ fn texts_count_as_memory_and_work() {
 
     // Objects and texts share it.
     let available = shared.available();
-    let object = shared.objects.create(ClassId::new(0), 0, available);
-    object.unwrap();
+    shared.objects.create(ClassId::new(0), 0).unwrap();
     assert!(shared.available() < available);
 
     shared.max_memory = 1 << 20;
@@ -157,4 +159,48 @@ fn texts_count_as_memory_and_work() {
     assert!(join(&mut shared, old(0), old(1)).is_ok());
     assert_eq!(shared.instructions_left, 0);
     assert_eq!(join(&mut shared, old(0), old(1)), Err(Stop::Instructions));
+}
+
+#[test]
+fn only_texts_that_are_needed_stay() {
+    let mut shared = shared();
+    let numbers = [1, 2, 1, 2].map(|it| join(&mut shared, old(it), old(it)).unwrap());
+    assert_eq!(numbers, [3, 4, 5, 6]);
+    let bytes = shared.texts.bytes();
+    let values = [0, 1, 2, 4, 6, 7, 1 << 32 | 3, u64::MAX];
+    assert_eq!(shared.texts.sweep(values.into_iter()), 4 + 8);
+    let left = numbers.map(|it| shared.texts.get(it).len());
+    assert_eq!(left, [0, 6, 0, 6]);
+    assert_eq!(shared.texts.bytes(), bytes / 2);
+    assert_eq!(shared.texts.get(1), b"one");
+
+    shared.texts.sweep([6].into_iter());
+    assert_eq!(shared.texts.get(6), b"twotwo");
+    let numbers = [1, 2, 1, 2].map(|it| join(&mut shared, old(it), old(it)).unwrap());
+    let mut places = numbers.to_vec();
+    places.sort_unstable();
+    assert_eq!(places, [3, 4, 5, 7]);
+}
+
+#[test]
+fn it_is_time_to_free_texts_once_as_much_is_new_as_was_in_use() {
+    let mut texts = Texts::default();
+    let plenty = usize::MAX;
+    let length = LEAST_NEW - TEXT_BYTES;
+    assert!(!texts.is_due(plenty / 2, 0), "nothing is new");
+    let first = texts.add(vec![b'x'; length]).unwrap();
+    assert!(texts.is_due(0, plenty));
+    texts.sweep([first.into()].into_iter());
+    assert!(!texts.is_due(length, 0), "nothing is new");
+    texts.add(vec![b'x'; length / 2]).unwrap();
+    assert!(!texts.is_due(length / 2 - TEXT_BYTES, plenty));
+    assert!(texts.is_due(length / 2 + 1, plenty));
+    assert!(texts.is_due(length / 2 - TEXT_BYTES, 100));
+
+    // Many values make it longer.
+    texts.sweep((0..100_000).map(|_| 0));
+    texts.add(vec![b'x'; length * 5]).unwrap();
+    assert!(!texts.is_due(length, plenty));
+    texts.add(vec![b'x'; length * 8]).unwrap();
+    assert!(texts.is_due(length, plenty));
 }

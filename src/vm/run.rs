@@ -1,7 +1,7 @@
 //! The loop that carries out instructions.
 
 use super::natives::{Call, Run};
-use super::objects::Objects;
+use super::objects::{Objects, bytes as object_bytes};
 use super::out::NativeCall;
 use super::place::Place;
 use super::program::Program;
@@ -236,7 +236,7 @@ impl Machine {
             (Some(slot), Some(object)) => self.virtual_function(bytecode, slot, *object),
             _ => Ok(function),
         };
-        let entered = function.and_then(|it| self.enter(it, base));
+        let entered = function.and_then(|it| self.enter(bytecode, it, base));
         let result = entered.and_then(|()| self.run(linked, before, host));
         result.map_err(|stop| self.abandon(stop, before))
     }
@@ -257,11 +257,16 @@ impl Machine {
     }
 
     /// Starts a function whose arguments stand at `base` already.
-    fn enter(&mut self, function: FunctionId, base: usize) -> Result<(), Stop> {
+    fn enter(
+        &mut self,
+        bytecode: &Bytecode,
+        function: FunctionId,
+        base: usize,
+    ) -> Result<(), Stop> {
         if self.frames.len() >= self.max_depth {
             return Err(Stop::Depth);
         }
-        self.add_registers(base)?;
+        self.add_registers(bytecode, base)?;
         self.frames.push(Frame {
             function,
             next: 0,
@@ -272,24 +277,60 @@ impl Machine {
 
     /// Makes sure that a function has all its registers from `base` on.
     #[inline]
-    fn add_registers(&mut self, base: usize) -> Result<(), Stop> {
+    fn add_registers(&mut self, bytecode: &Bytecode, base: usize) -> Result<(), Stop> {
         let end = base + MAX_REGISTERS;
         if self.registers.len() < end {
             let bytes = (end - self.registers.len()) * size_of::<u64>();
-            if bytes > self.shared.available() {
-                return Err(Stop::Memory);
-            }
+            self.make_available(bytecode, bytes, end)?;
             self.registers.resize(end, 0);
             self.shared.register_bytes += bytes;
         }
         Ok(())
     }
 
+    /// Makes sure that so many bytes may be used, if need be by freeing texts that
+    /// none of the first `end` registers has.
+    #[inline]
+    fn make_available(
+        &mut self,
+        bytecode: &Bytecode,
+        bytes: usize,
+        end: usize,
+    ) -> Result<(), Stop> {
+        if bytes > self.shared.available() {
+            self.look_for_texts(bytecode, end)?;
+            if bytes > self.shared.available() {
+                return Err(Stop::Memory);
+            }
+        }
+        Ok(())
+    }
+
+    /// Frees the texts that nothing needs any more, unless none is new. The running
+    /// functions have only the first `end` registers.
+    #[cold]
+    fn look_for_texts(&mut self, bytecode: &Bytecode, end: usize) -> Result<(), Stop> {
+        if !self.shared.texts.has_new() {
+            return Ok(());
+        }
+        let count = self.free_texts(bytecode, end);
+        self.shared.count_work(count * size_of::<u64>())
+    }
+
+    /// Frees all texts that no object and none of the first `end` registers has.
+    /// Gives how many values it had to look at.
+    pub(super) fn free_texts(&mut self, bytecode: &Bytecode, end: usize) -> usize {
+        let registers = self.registers.iter().take(end).copied();
+        let objects = &self.shared.objects;
+        let fields = objects.text_fields(bytecode, objects.numbers());
+        self.shared.texts.sweep(registers.chain(fields))
+    }
+
     /// The same for the arguments of the next [`Self::call`].
     #[inline]
-    pub(super) fn make_room(&mut self, base: usize) -> Result<(), Failure> {
+    pub(super) fn make_room(&mut self, bytecode: &Bytecode, base: usize) -> Result<(), Failure> {
         let before = self.frames.len();
-        let added = self.add_registers(base);
+        let added = self.add_registers(bytecode, base);
         added.map_err(|stop| self.abandon(stop, before))
     }
 
@@ -314,7 +355,14 @@ impl Machine {
                 Step::New(class, to) => {
                     let place = frame.base + usize::from(to.0);
                     let class_found = bytecode.classes.get(class.index());
-                    self.create(class, class_found.ok_or(Stop::Broken)?, place)?;
+                    let class_found = class_found.ok_or(Stop::Broken)?;
+                    let end = frame.base + MAX_REGISTERS;
+                    self.make_available(bytecode, object_bytes(class_found.fields), end)?;
+                    self.create(class, class_found, place)?;
+                }
+                Step::FreeTexts => {
+                    let end = frame.base + MAX_REGISTERS;
+                    self.look_for_texts(bytecode, end)?;
                 }
                 Step::IsClass(object, class, to) => {
                     let base = frame.base;
@@ -372,13 +420,13 @@ impl Machine {
                 }
                 Step::Call(function, first) => {
                     let base = frame.base + usize::from(first.0);
-                    self.enter(function, base)?;
+                    self.enter(bytecode, function, base)?;
                 }
                 Step::CallVirtual(slot, first) => {
                     let base = frame.base + usize::from(first.0);
                     let object = self.registers.get(base).ok_or(Stop::Broken)?;
                     let function = self.virtual_function(bytecode, slot, *object)?;
-                    self.enter(function, base)?;
+                    self.enter(bytecode, function, base)?;
                 }
                 Step::CallNative(function, first) => {
                     let base = frame.base + usize::from(first.0);
@@ -420,8 +468,7 @@ impl Machine {
 
     /// Creates an object and puts its number at `place`.
     fn create(&mut self, id: ClassId, class: &Class, place: usize) -> Result<(), Stop> {
-        let available = self.shared.available();
-        let object = self.shared.objects.create(id, class.fields, available)?;
+        let object = self.shared.objects.create(id, class.fields)?;
         *self.registers.get_mut(place).ok_or(Stop::Broken)? = int_to_bits(object);
         Ok(())
     }
@@ -476,6 +523,8 @@ impl Machine {
 /// What the machine does between the instructions of a function.
 pub(super) enum Step {
     New(ClassId, Register),
+    /// Frees unused texts, so that the instruction can run again.
+    FreeTexts,
     /// Whether an object is one of the class, with the register for the answer.
     IsClass(Register, ClassId, Register),
     /// The same, but the object itself or `null` is the answer.
@@ -623,7 +672,10 @@ fn run_function(
             }
             Instruction::LoadText { to, text } => set(registers, to, text.0.into()),
             Instruction::CompareText { .. } | Instruction::JoinText { .. } => {
-                use_text(*instruction, registers, shared)?;
+                if !use_text(*instruction, registers, shared)? {
+                    *next -= 1;
+                    return Ok(Step::FreeTexts);
+                }
             }
             Instruction::AddDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));

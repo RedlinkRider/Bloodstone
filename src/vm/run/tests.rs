@@ -1,6 +1,9 @@
 use std::sync::Arc;
 
+use super::super::natives::{Call, Natives};
 use super::super::program::Program;
+use super::super::session::{Limits, Session};
+use super::super::texts::ALWAYS_DUE;
 use super::{Failure, Linked, Machine, Shared, Stop, int_from_bits, int_to_bits};
 use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::check::check;
@@ -13,11 +16,14 @@ use crate::source::{Sources, Span};
 use crate::types::{ClassId, FunctionId, Parameter, References, Signature, Type};
 
 fn compiled(functions: &str) -> Program {
-    let text = format!("class T {{ {functions} }}");
+    of_script(&format!("class T {{ {functions} }}"))
+}
+
+fn of_script(text: &str) -> Program {
     let mut sources = Sources::default();
-    let whole = sources.add("a.zs", &text).unwrap();
+    let whole = sources.add("a.zs", text).unwrap();
     let mut errors = Errors::default();
-    let trees = vec![parse(&text, whole.start, &mut errors)];
+    let trees = vec![parse(text, whole.start, &mut errors)];
     let resolved = resolve(trees, &mut errors);
     let checked = check(&resolved, &mut errors);
     let bytecode = compile(&resolved, &checked, &mut errors);
@@ -97,7 +103,7 @@ fn run_all(
         program,
         natives: &[],
     };
-    machine.make_room(0)?;
+    machine.make_room(&program.loaded().bytecode, 0)?;
     let places = machine.registers.iter_mut();
     places.zip(arguments).for_each(|(to, from)| *to = *from);
     machine.call(linked, FunctionId::new(0), 0, &mut ())?;
@@ -1096,5 +1102,39 @@ fn rows_behind_a_place_can_be_registers() {
             value: 1_000_000 << 2 | 1,
         };
         assert_eq!(rows(&[faulty, instruction]), Err(Stop::Broken));
+    }
+}
+
+/// The scripts that test themselves do so here while every unused text is freed
+/// at once, which shows if one of them was still needed.
+#[test]
+fn no_text_is_freed_too_early() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/scripts/run/text");
+    let mut natives = Natives::new();
+    natives.add(
+        "Test",
+        "Equal",
+        |call: &mut Call<(i32, i32)>, a: i32, b: i32| {
+            let differs = i32::from(a != b);
+            let (count, differing) = *call.host();
+            *call.host() = (count + 1, differing + differs);
+            Ok(())
+        },
+    );
+    for file in std::fs::read_dir(folder).unwrap() {
+        let path = file.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let program = of_script(&format!(
+            "class Test {{ native static void Equal(int a, int b); }} {text}"
+        ));
+        let limits = Limits::default();
+        let mut session = Session::start(&program, &natives, limits).unwrap();
+        let run = program.function::<(), ()>("Checks", "Run").unwrap();
+        let mut found = (0, 0);
+        ALWAYS_DUE.set(true);
+        let result = session.call(&run, (), &mut found);
+        ALWAYS_DUE.set(false);
+        result.unwrap();
+        assert!(found.0 > 5 && found.1 == 0, "{}: {found:?}", path.display());
     }
 }

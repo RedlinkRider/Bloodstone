@@ -4,6 +4,7 @@ use std::fmt::Arguments;
 use std::io::Write;
 use std::sync::Arc;
 
+use super::collect::LEAST_NEW;
 use super::run::{Shared, Stop, Window, double, get, int, set, uint};
 use crate::bytecode::{Instruction, Register};
 use crate::format::write_fixed;
@@ -22,6 +23,12 @@ pub(super) struct Texts {
     free: Vec<u32>,
     /// How much memory all that were made take.
     bytes: usize,
+    /// How much they took after the last search for unused ones.
+    used: usize,
+    /// How many values that search looked at.
+    looked_at: usize,
+    /// Whether any was made since then.
+    has_new: bool,
     /// Only for a moment: the numbers that become part of a text.
     written: Vec<u8>,
 }
@@ -51,6 +58,13 @@ impl Texts {
         text.map(|it| &**it).unwrap_or_default()
     }
 
+    /// How much memory a text takes, if a script has made it.
+    pub(super) fn bytes_of(&self, value: u64) -> usize {
+        let place = u32::try_from(value).ok().and_then(|it| self.place(it));
+        let text = place.and_then(|it| self.made.get(it));
+        text.map_or(0, |it| it.capacity() + TEXT_BYTES)
+    }
+
     /// The place of a text that a script has made.
     fn place(&self, number: u32) -> Option<usize> {
         (number as usize).checked_sub(self.first())
@@ -78,7 +92,50 @@ impl Texts {
             number
         };
         self.bytes += bytes;
+        self.has_new = true;
         Ok(number)
+    }
+
+    pub(super) const fn has_new(&self) -> bool {
+        self.has_new
+    }
+
+    /// Whether it is time to look for unused texts before another one of this
+    /// length is made. Right after a search it never is, as there is nothing new.
+    fn is_due(&self, length: usize, available: usize) -> bool {
+        #[cfg(test)]
+        if self.has_new && ALWAYS_DUE.get() {
+            return true;
+        }
+        // So that searching takes no more time than making them.
+        let worth = (self.looked_at * size_of::<u64>()).max(LEAST_NEW);
+        let bytes = length + TEXT_BYTES;
+        self.has_new && (self.bytes + bytes > self.used + self.used.max(worth) || bytes > available)
+    }
+
+    /// Frees all texts but those whose numbers are among the values. Gives how many
+    /// values there are, and how many places for texts.
+    // A value can be another number that only looks like that of a text. That one
+    // stays for now.
+    pub(super) fn sweep(&mut self, values: impl Iterator<Item = u64>) -> usize {
+        let mut are_needed = vec![false; self.made.len()];
+        self.looked_at = are_needed.len();
+        for value in values {
+            self.looked_at += 1;
+            let place = usize::try_from(value).ok();
+            let place = place.and_then(|it| it.checked_sub(self.first()));
+            if let Some(is_needed) = place.and_then(|it| are_needed.get_mut(it)) {
+                *is_needed = true;
+            }
+        }
+        for (place, is_needed) in are_needed.into_iter().enumerate() {
+            if !is_needed && let Ok(number) = u32::try_from(self.first() + place) {
+                self.take(number);
+            }
+        }
+        self.has_new = false;
+        self.used = self.bytes;
+        self.looked_at
     }
 
     /// Takes away a text that a script has made, and frees its number.
@@ -110,6 +167,12 @@ impl Texts {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Lets unused texts be freed before each new one.
+    pub(super) static ALWAYS_DUE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// How many bytes are as much work as one instruction.
 const BYTES_PER_INSTRUCTION: usize = 32;
 
@@ -119,22 +182,31 @@ const WORK_OF_TEXT: usize = 512;
 impl Shared {
     /// Counts the work with that many bytes as instructions, so that a script
     /// cannot run for ever with a few that take long.
-    fn count_work(&mut self, bytes: usize) -> Result<(), Stop> {
+    pub(super) fn count_work(&mut self, bytes: usize) -> Result<(), Stop> {
         let work = u64::try_from(bytes / BYTES_PER_INSTRUCTION).unwrap_or(u64::MAX);
         let left = self.instructions_left.checked_sub(work);
         self.instructions_left = left.ok_or(Stop::Instructions)?;
         Ok(())
     }
 
-    /// Makes a text of two values and gives its number.
-    fn join(&mut self, registers: &Window, parts: [(Register, Joined); 2]) -> Result<u32, Stop> {
+    /// Makes a text of two values and gives its number. Without one, unused texts
+    /// have to be freed first.
+    fn join(
+        &mut self,
+        registers: &Window,
+        parts: [(Register, Joined); 2],
+    ) -> Result<Option<u32>, Stop> {
         let length = |(from, kind): (Register, Joined)| match kind {
             Joined::Text | Joined::NewText => self.texts.get(uint(registers, from)).len(),
             // Most are shorter.
             _ => 16,
         };
         let [left, right] = parts.map(length);
-        if left + right + TEXT_BYTES > self.available() {
+        let available = self.available();
+        if self.texts.is_due(left + right, available) {
+            return Ok(None);
+        }
+        if left + right + TEXT_BYTES > available {
             return Err(Stop::Memory);
         }
         self.count_work(left + right + WORK_OF_TEXT)?;
@@ -150,7 +222,7 @@ impl Shared {
         for (from, kind) in rest {
             self.texts.append(registers, *from, *kind, &mut text);
         }
-        self.texts.add(text)
+        self.texts.add(text).map(Some)
     }
 }
 
@@ -188,14 +260,15 @@ fn append(text: &mut Vec<u8>, shown: Arguments<'_>) {
     let _written = text.write_fmt(shown);
 }
 
-/// Carries out an instruction that works with text.
+/// Carries out an instruction that works with text. Gives `false` if it did
+/// nothing, as unused texts have to be freed first.
 // On its own, so that the loop stays small for all other instructions.
 #[inline(never)]
 pub(super) fn use_text(
     instruction: Instruction,
     registers: &mut Window,
     shared: &mut Shared,
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
     match instruction {
         Instruction::CompareText {
             to,
@@ -216,12 +289,15 @@ pub(super) fn use_text(
             right,
             right_kind,
         } => {
-            let number = shared.join(registers, [(left, left_kind), (right, right_kind)])?;
+            let parts = [(left, left_kind), (right, right_kind)];
+            let Some(number) = shared.join(registers, parts)? else {
+                return Ok(false);
+            };
             set(registers, to, number.into());
         }
         _ => return Err(Stop::Broken),
     }
-    Ok(())
+    Ok(true)
 }
 
 #[cfg(test)]

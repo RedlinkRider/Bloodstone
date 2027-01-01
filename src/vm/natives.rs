@@ -236,7 +236,7 @@ impl<H> Call<'_, H> {
         let machine = &mut self.machine;
         let bytecode = &program.loaded().bytecode;
         let located = |failure| CallError::located(program.loaded(), failure);
-        machine.make_room(base).map_err(located)?;
+        machine.make_room(bytecode, base).map_err(located)?;
         let (registers, objects) = machine.registers_from(base);
         arguments.write(registers, objects).map_err(CallError::of)?;
         let signature = bytecode.function(id).map(|it| &it.signature);

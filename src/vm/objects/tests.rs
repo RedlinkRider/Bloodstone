@@ -4,7 +4,7 @@ use crate::types::ClassId;
 #[test]
 fn a_free_place_is_used_again() {
     let mut objects = Objects::default();
-    let create = |objects: &mut Objects| objects.create(ClassId::new(0), 1, 1_000);
+    let create = |objects: &mut Objects| objects.create(ClassId::new(0), 1);
     for number in 1..4 {
         assert_eq!(create(&mut objects), Ok(number));
     }
