@@ -14,4 +14,45 @@ class QuotedNames
 		b = 'a' == 5; // ERROR: a `name` cannot be compared with an `int`
 		i = b ? 'a' : 5; // ERROR: `?:` cannot give either a `name` or an `int`
 	}
+
+	static void Values(name n, int i, double d, bool b, Object o)
+	{
+		n = 5; // ERROR: expected a `name`, found an `int`
+		n = null; // ERROR: expected a `name`, found `null`
+		n = 1.5; // ERROR: expected a `name`, found a `double`
+		i = n; // ERROR: expected an `int`, found a `name`
+		d = n; // ERROR: expected a `double`, found a `name`
+		Vector2 v = n; // ERROR: expected a `Vector2`, found a `name`
+		o = n; // ERROR: expected an object of the class `Object`, found a `name`
+		switch (i) { case 1: n = b ? n : 5; } // ERROR: `?:` cannot give either a `name` or an `int`
+		n = b ? "a" : n; // ERROR: `?:` cannot give either a `string` or a `name`
+	}
+
+	static bool Operators(name n, int i, bool b, Object o)
+	{
+		i = n + 1; // ERROR: this operator needs a number, not a name
+		i = n & 1; // ERROR: this operator needs a number, not a name
+		i = -n; // ERROR: this operator needs a number, not a name
+		i = ~n; // ERROR: this operator needs a number, not a name
+		n += 'a'; // ERROR: this operator needs a number, not a name
+		i += n; // ERROR: this operator needs a number, not a name
+		n++; // ERROR: this operator needs a number, not a name
+		b = n < n; // ERROR: this operator needs a number, not a name
+		b = n ~== 'a'; // ERROR: this operator needs a number, not a name
+		b = n == 5; // ERROR: a `name` cannot be compared with an `int`
+		b = b == n; // ERROR: a `bool` cannot be compared with a `name`
+		b = n == null; // ERROR: a `name` cannot be compared with `null`
+		b = n != o; // ERROR: a `name` cannot be compared with an object of the class `Object`
+		i = abs(n); // ERROR: expected a `double`, found a `name`
+		i = max(n, 1); // ERROR: expected a `double`, found a `name`
+		i = n.Length(); // ERROR: a `name` has no function `Length`
+		return n is "Object"; // ERROR: expected an object, found a `name`
+	}
+
+	static void Passed(string s, name n)
+	{
+		Change(s); // ERROR: an `out` parameter needs exactly a `name`, found a `string`
+	}
+
+	static void Change(out name n) {}
 }

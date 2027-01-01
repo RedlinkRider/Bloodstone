@@ -127,8 +127,22 @@ class Checks
 		Test.Equal("\\" == " == "\x5c\" == ", 1);
 	}
 
+	static void QuotedNames()
+	{
+		name unset; name empty = '';
+		Test.Equal(unset ? 1 : 2, 2);
+		Test.Equal(empty ? 1 : 2, 1);
+		Test.Equal('' ? 1 : 2, 1);
+		Test.Equal('None' ? 1 : 2, 2);
+		Test.Equal('' == 'None', 0);
+		Test.Equal(empty == unset, 0);
+		Test.Equal(unset == 'None', 1);
+		if ('abc') Test.Equal(1, 1); else Test.Equal(1, 2);
+	}
+
 	static void Run()
 	{
+		QuotedNames();
 		Objects();
 		Order(); Constants(); Operators(); Numbers(); Results(); Names(); Texts();
 	}

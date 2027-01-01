@@ -5,6 +5,7 @@
 ### Features
 
 - **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()`, `text.IndexOf("a")` and `text.ToInt()`, and others change it, such as `text.Replace("a", "b")`. `String.Format("%s has %d lives", title, 3)` and `text.AppendFormat` fill a text with values. Also `text.MakeUpper()` and `String.CharUpper(97)` for the case of letters. A constant text with one character is a number beside one, as in `letter == "A"`.
+- **Names**: the type `name` for variables, fields, parameters and results, and names in quotes, such as `'Imp'`. They are compared without regard to case, and `kind == 'Imp'` is as fast as with numbers. An unset one is `'None'` and counts as false. They can be joined with `..` and used in a format. Names and texts do not convert into each other yet.
 
 ## v0.1.0
 
