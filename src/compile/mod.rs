@@ -7,6 +7,7 @@ mod maths;
 mod vector;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
@@ -62,6 +63,7 @@ pub(crate) fn compile(
     Bytecode {
         classes: classes.collect(),
         functions: functions.collect(),
+        texts: Arc::default(),
     }
 }
 

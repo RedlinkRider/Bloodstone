@@ -15,6 +15,7 @@ const SHARED: &[&str] = &[
     "names",
     "quaternion",
     "source",
+    "text",
     "types",
 ];
 

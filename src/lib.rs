@@ -38,6 +38,7 @@ mod parse;
 mod quaternion;
 mod resolve;
 mod source;
+mod text;
 mod types;
 mod vm;
 

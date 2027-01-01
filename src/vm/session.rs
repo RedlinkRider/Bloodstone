@@ -8,6 +8,7 @@ use super::natives::{Call, LinkError, Natives, Run};
 use super::objects::Object;
 use super::program::{FunctionHandle, Loaded, Program};
 use super::run::{Failure, Linked, MAX_TRACED, Machine, Stop};
+use super::texts::Texts;
 use crate::error::shown_place;
 use crate::escape::escaped;
 use crate::resolve::ROOT;
@@ -33,11 +34,12 @@ impl<H> Session<H> {
         natives: &Natives<H>,
         limits: Limits,
     ) -> Result<Self, LinkError> {
+        let texts = program.loaded().bytecode.texts.clone();
         Ok(Self {
             program: program.clone(),
             natives: natives.link(program.loaded())?,
             limits,
-            machine: Machine::default(),
+            machine: Machine::new(Texts::new(texts)),
         })
     }
 

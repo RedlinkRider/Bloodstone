@@ -54,6 +54,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
     let bytecode = Bytecode {
         classes: vec![class("Empty", 0), class("Pair", 2)],
         functions: vec![function],
+        texts: Arc::default(),
     };
     Program::new(Index::default(), bytecode, Sources::default())
 }

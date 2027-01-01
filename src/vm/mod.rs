@@ -10,6 +10,7 @@ mod program;
 mod row;
 mod run;
 mod session;
+mod texts;
 mod vector;
 
 pub use convert::{Arguments, Parameters, Quat, Returned, Value};

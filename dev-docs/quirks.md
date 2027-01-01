@@ -524,6 +524,10 @@ A written number that does not fit 32 bits is no error. It loses the bits above 
 
 `010` is 8, as in C. A digit that octal numbers do not have ends the number without an error, so `09` is 0 and `019` is 1.
 
+### Texts are ordered by their bytes
+
+`<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.
+
 ### An open comment reaches the end
 
 A `/*` that is never closed hides the rest of the file without an error.

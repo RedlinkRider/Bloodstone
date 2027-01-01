@@ -184,6 +184,16 @@ impl ClassId {
     }
 }
 
+/// The number of a text that is known while loading.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct TextId(pub(crate) u32);
+
+impl TextId {
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
 /// The place of a function among all functions of the program.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FunctionId(u32);

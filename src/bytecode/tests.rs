@@ -4,7 +4,8 @@ use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
-use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
+use crate::text::TextRelation;
+use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
 
 const R0: Register = Register(0);
 const R1: Register = Register(1);
@@ -67,6 +68,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
             function("Two", 2, true, code(2, &two)),
             function("One", 1, true, code(registers, instructions)),
         ],
+        texts: Arc::new(vec!["".as_bytes().into(), "a\nb".as_bytes().into()]),
     }
 }
 
@@ -1160,4 +1162,75 @@ fn a_call_needs_room_for_whole_vectors() {
         program.functions[2].signature.results = vec![Type::Vector3];
         assert_eq!(program.verify().is_ok(), is_valid, "{instruction:?}");
     }
+}
+
+/// The instructions for text, with these registers.
+fn with_text(to: Register, left: Register, right: Register) -> Vec<Instruction> {
+    let text = TextId(1);
+    let compared = [
+        TextRelation::Equal,
+        TextRelation::NotEqual,
+        TextRelation::Like,
+        TextRelation::Less,
+        TextRelation::LessEqual,
+        TextRelation::Greater,
+        TextRelation::GreaterEqual,
+    ];
+    let compared = compared.map(|relation| Instruction::CompareText {
+        to,
+        left,
+        right,
+        relation,
+    });
+    [&[Instruction::LoadText { to, text }], &compared[..]].concat()
+}
+
+#[test]
+fn the_listing_shows_text() {
+    let mut instructions = with_text(R2, R0, R1);
+    instructions.push(Instruction::ReturnValue { from: R2 });
+    let bytecode = program(3, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = r#"int T.One(int r0)
+   0  a.zs:1  load.text r2 = "a\nb"
+   1  a.zs:1  comp.text r2 = r0 == r1
+   2  a.zs:1  comp.text r2 = r0 != r1
+   3  a.zs:1  comp.text r2 = r0 ~== r1
+   4  a.zs:1  comp.text r2 = r0 < r1
+   5  a.zs:1  comp.text r2 = r0 <= r1
+   6  a.zs:1  comp.text r2 = r0 > r1
+   7  a.zs:1  comp.text r2 = r0 >= r1
+   8  a.zs:1  return    r2
+"#;
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_instructions_for_text_are_refused() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let is_valid = |instruction| program(2, &[instruction, end]).verify().is_ok();
+    assert!(with_text(R1, R0, R1).iter().all(|it| is_valid(*it)));
+    let missing = TextId(2);
+    let faulty = [
+        &with_text(R2, R0, R0)[..],
+        &with_text(R0, R2, R0)[1..],
+        &with_text(R0, R0, R2)[1..],
+        &[Instruction::LoadText {
+            to: R0,
+            text: missing,
+        }],
+    ];
+    for instruction in faulty.concat() {
+        assert!(!is_valid(instruction), "{instruction:?}");
+    }
+
+    // 0 has to be the empty one.
+    let mut bytecode = program(1, &[end]);
+    bytecode.texts = Arc::new(vec![b"a"[..].into()]);
+    assert!(bytecode.verify().is_err());
 }

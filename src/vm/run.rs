@@ -7,6 +7,7 @@ use super::place::Place;
 use super::program::Program;
 use super::row::use_row;
 use super::session::{CallError, CallErrorKind};
+use super::texts::{Texts, use_text};
 use super::vector::use_vector;
 use crate::bytecode::{Bytecode, Class, Code, Instruction, MAX_REGISTERS, Register};
 use crate::double;
@@ -96,6 +97,7 @@ pub(super) struct Shared {
     /// How many instructions may still run.
     pub(super) instructions_left: u64,
     pub(super) objects: Objects,
+    pub(super) texts: Texts,
 }
 
 #[derive(Debug)]
@@ -112,6 +114,17 @@ struct Frame {
 pub(super) type Window = [u64; MAX_REGISTERS];
 
 impl Machine {
+    pub(super) fn new(texts: Texts) -> Self {
+        let shared = Shared {
+            texts,
+            ..Shared::default()
+        };
+        Self {
+            shared,
+            ..Self::default()
+        }
+    }
+
     /// Forgets the calls that a panic of the host left running.
     pub(super) fn clear(&mut self) {
         self.frames.clear();
@@ -598,6 +611,8 @@ fn run_function(
                 let value = code.doubles.get(index as usize);
                 set_double(registers, to, *value.ok_or(Stop::Broken)?);
             }
+            Instruction::LoadText { to, text } => set(registers, to, text.0.into()),
+            Instruction::CompareText { .. } => use_text(*instruction, registers, shared)?,
             Instruction::AddDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));
                 set_double(registers, to, left + right);

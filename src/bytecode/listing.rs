@@ -3,9 +3,10 @@
 use std::fmt::{self, Write};
 
 use super::{Bytecode, Code, Function, Instruction};
-use crate::error::shown_place;
+use crate::error::{shortened, shown_place};
 use crate::maths::BuiltIn;
 use crate::source::Sources;
+use crate::text::TextRelation;
 use crate::types::{FunctionId, Type};
 
 impl Bytecode {
@@ -136,6 +137,28 @@ impl Bytecode {
             Instruction::IsZero { to, from } => writeln!(out, "not       r{} = !r{}", to.0, from.0),
             Instruction::IsNotZero { to, from } => {
                 writeln!(out, "bool      r{} = r{} != 0", to.0, from.0)
+            }
+            Instruction::LoadText { to, text } => {
+                let text = self.texts.get(text.index());
+                let text = String::from_utf8_lossy(text.map(|it| &**it).unwrap_or_default());
+                writeln!(out, "load.text r{} = \"{}\"", to.0, shortened(&text))
+            }
+            Instruction::CompareText {
+                to,
+                left,
+                right,
+                relation,
+            } => {
+                let sign = match relation {
+                    TextRelation::Equal => "==",
+                    TextRelation::NotEqual => "!=",
+                    TextRelation::Like => "~==",
+                    TextRelation::Less => "<",
+                    TextRelation::LessEqual => "<=",
+                    TextRelation::Greater => ">",
+                    TextRelation::GreaterEqual => ">=",
+                };
+                writeln!(out, "comp.text r{} = r{} {sign} r{}", to.0, left.0, right.0)
             }
             Instruction::LoadDouble { to, index } => {
                 let value = code.doubles.get(index as usize).copied();

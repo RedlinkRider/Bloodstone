@@ -11,6 +11,9 @@ impl Bytecode {
     ///
     /// Fails with the function and what is wrong with it.
     pub(crate) fn verify(&self) -> Result<(), (FunctionId, &'static str)> {
+        if self.texts.first().is_some_and(|it| !it.is_empty()) {
+            return Err((FunctionId::new(0), "the first text is not empty"));
+        }
         for id in self.classes.iter().flat_map(|it| it.virtuals.iter()) {
             if self.function(*id).is_none() {
                 return Err((*id, "a class has a function that does not exist"));
@@ -64,6 +67,7 @@ impl Bytecode {
                 Instruction::LoadDouble { to, index } => {
                     exists(to) && (index as usize) < code.doubles.len()
                 }
+                Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
                 Instruction::MoveRow { to, from, width }
                 | Instruction::NegVector { to, from, width } => row(to, width) && row(from, width),
                 Instruction::AddVector {
@@ -176,6 +180,9 @@ impl Bytecode {
                 | Instruction::OrderInt { to, left, right }
                 | Instruction::EqualInt { to, left, right }
                 | Instruction::EqualPlace { to, left, right }
+                | Instruction::CompareText {
+                    to, left, right, ..
+                }
                 | Instruction::NotEqualInt { to, left, right }
                 | Instruction::LessInt { to, left, right }
                 | Instruction::DivUint { to, left, right }

@@ -10,7 +10,8 @@ use crate::error::shortened;
 use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
-use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
+use crate::text::TextRelation;
+use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
 pub(crate) const MAX_REGISTERS: usize = 256;
@@ -21,6 +22,9 @@ pub(crate) const MAX_REGISTERS: usize = 256;
 pub(crate) struct Bytecode {
     pub(crate) classes: Vec<Class>,
     pub(crate) functions: Vec<Function>,
+    /// The constant texts, each at the place that its [`TextId`] names. The first
+    /// one is empty.
+    pub(crate) texts: Arc<Vec<Arc<[u8]>>>,
 }
 
 /// What the virtual machine has to know of a class.
@@ -93,6 +97,7 @@ pub(crate) struct Register(pub(crate) u8);
 /// One step of the virtual machine. The type of each value is settled, so
 /// nothing has to be asked while running.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts have no text yet"))]
 pub(crate) enum Instruction {
     LoadInt {
         to: Register,
@@ -245,6 +250,18 @@ pub(crate) enum Instruction {
     LoadDouble {
         to: Register,
         index: u32,
+    },
+    /// Loads the number of a constant text.
+    LoadText {
+        to: Register,
+        text: TextId,
+    },
+    /// Sets `to` to 1 if it is so for two texts, otherwise to 0.
+    CompareText {
+        to: Register,
+        left: Register,
+        right: Register,
+        relation: TextRelation,
     },
     // These calculate with `double`.
     AddDouble {
@@ -675,6 +692,8 @@ impl Instruction {
             | Self::IsZero { to, .. }
             | Self::IsNotZero { to, .. }
             | Self::LoadDouble { to, .. }
+            | Self::LoadText { to, .. }
+            | Self::CompareText { to, .. }
             | Self::AddDouble { to, .. }
             | Self::SubDouble { to, .. }
             | Self::MulDouble { to, .. }
