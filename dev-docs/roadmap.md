@@ -6,7 +6,7 @@ The aim is all of ZScript, reached in steps that each work. This is their order.
 
 The first thin path through every layer is finished: [add.zs](../samples/add.zs) and [rules.zs](../samples/rules.zs) run, scripts and the host call each other, and the command-line tool shows the bytecode and the errors of a script and runs its functions. Plain functions are complete for `int`, `uint`, `double` and `bool`. Classes have fields, methods, inheritance and virtual functions, and unused objects are freed. Structs and `out` parameters work, as do `mixin class` and `extend class`: see [armor.zs](../samples/armor.zs). So do vectors, quaternions and the functions of mathematics: see [missile.zs](../samples/missile.zs).
 
-The language has all that `v0.1.0` needs. What is left for that version is a trial in a real game, the safety and the workflow described below.
+The language has all that `v0.1.0` needs. What is left for that version is a trial in a real game and the workflow described below.
 
 ## Goal for `v0.1.0`
 
@@ -15,11 +15,15 @@ A small game can keep its rules in Bloodstone. The owner still decides [when a v
 - **The language:** classes, structs, vectors and the maths functions work. Each has test scripts that give the same results in UZDoom.
 - **One whole example:** a sample script written for Bloodstone, such as a duel between two monsters. It has classes that inherit from each other, creates and destroys objects, and keeps them from one call to the next. It gives the same results in UZDoom. [duel.zs](../samples/duel.zs) does all of this.
 - **A real game:** a small trial in Redlink, so that the interface for hosts has met one.
-- **Safety:** no known script crashes or hangs Bloodstone, or takes gigabytes of memory. The [bugs](#bugs) below that concern this are fixed.
+- **Safety:** no known script crashes or hangs Bloodstone. That the largest scripts take gigabytes of memory is a known fault, which waits for [`v0.2.0`](#goal-for-v020).
 
 Before the version is cut, a workflow on GitHub has to create the [Release](versioning/README.md#version-step) of each version when its tag is pushed: run the checks, take the text from the changelog and link the comparison. The version badge then returns to the README.
 
 Not needed: text and collections, scripts of others, actors, scopes and versions, more speed, and publishing on crates.io.
+
+## Goal for `v0.2.0`
+
+- **Memory:** no script takes gigabytes of memory while loading. See the first of the [bugs](#bugs).
 
 ## Then
 
