@@ -30,6 +30,7 @@ const BINARY_OPERATORS: &[(Sign, u8, BinaryOperator)] = &[
     (Sign::GreaterEqual, 6, BinaryOperator::GreaterEqual),
     (Sign::LessGreaterEqual, 6, BinaryOperator::Order),
     (Sign::LessEqualGreater, 6, BinaryOperator::Order),
+    (Sign::DotDot, 7, BinaryOperator::Join),
     (Sign::Or, 8, BinaryOperator::BitOr),
     (Sign::Xor, 9, BinaryOperator::BitXor),
     (Sign::And, 10, BinaryOperator::BitAnd),

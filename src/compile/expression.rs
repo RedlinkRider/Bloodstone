@@ -8,6 +8,7 @@ use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
 use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root, relation};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
+use crate::text::Joined;
 use crate::types::{FunctionId, Type};
 
 /// What the surroundings of an expression do with its value.
@@ -487,6 +488,19 @@ impl Compiler<'_> {
                 };
                 (to, instruction)
             }
+            ExpressionKind::Binary(BinaryOperator::Join, left, right) => {
+                let [left_kind, right_kind] = [left, right].map(|it| self.joined(it));
+                let (left, right) = self.operands(left, right);
+                let to = self.take()?;
+                let instruction = Instruction::JoinText {
+                    to,
+                    left,
+                    left_kind,
+                    right,
+                    right_kind,
+                };
+                (to, instruction)
+            }
             ExpressionKind::Binary(operator, left, right)
                 if self.is_vector(left) || self.is_vector(right) =>
             {
@@ -576,6 +590,18 @@ impl Compiler<'_> {
         };
         self.add(instruction, span);
         Ok(to)
+    }
+
+    /// What a value is that becomes a part of a text.
+    fn joined(&self, id: ExpressionId) -> Joined {
+        match self.body.expressions.get(id.0) {
+            Some(Expression {
+                kind: ExpressionKind::Binary(BinaryOperator::Join, ..),
+                ..
+            }) => Joined::NewText,
+            Some(it) => it.result.map_or(Joined::Int, Type::joined),
+            None => Joined::Int,
+        }
     }
 
     /// The new value of a variable or field that something is calculated with.
@@ -950,7 +976,8 @@ fn binary(operator: BinaryOperator, to: Register, left: Register, right: Registe
         | BinaryOperator::Like
         | BinaryOperator::Power
         | BinaryOperator::Dot
-        | BinaryOperator::Cross => Instruction::EqualInt { to, left, right },
+        | BinaryOperator::Cross
+        | BinaryOperator::Join => Instruction::EqualInt { to, left, right },
         BinaryOperator::NotEqual => Instruction::NotEqualInt { to, left, right },
         BinaryOperator::Less => Instruction::LessInt { to, left, right },
         BinaryOperator::LessEqual => Instruction::LessEqualInt { to, left, right },

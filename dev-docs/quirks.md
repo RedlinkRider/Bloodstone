@@ -544,6 +544,10 @@ if (text) { }                         // true
 if ("abc") { }                        // false
 ```
 
+### Only two texts join to a constant
+
+`"a" .. "b"` is a constant, but `"a" .. 1` is not, although both parts are. So it cannot be the value of a `const`, and in a condition it is true.
+
 ### Texts are ordered by their bytes
 
 `<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.

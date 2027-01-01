@@ -46,6 +46,33 @@ fn a_text_can_become_a_bool() {
 }
 
 #[test]
+fn constants_cannot_double_a_text_until_the_memory_is_full() {
+    let script = |count: usize| {
+        let doubled = (1..count).map(|it| format!("const C{it} = C{0} .. C{0};\n", it - 1));
+        let doubled: String = doubled.collect();
+        format!("class T {{ const C0 = \"0123456789abcdef\";\n{doubled} }}")
+    };
+    assert!(load(&[("text.zs", &script(20))]).is_ok());
+    let error = load(&[("text.zs", &script(21))]).unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "text.zs:21: the constant texts that are joined have more than 16 MiB together"
+    );
+}
+
+#[test]
+fn a_text_cannot_grow_beyond_the_limit() {
+    let script =
+        "class T { static int F() { string a = \"a\"; while (true) a = a .. a; return 0; } }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let function = program.function::<(), i32>("T", "F").unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+
+    let error = session.call(&function, (), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+}
+
+#[test]
 fn an_error_points_at_all_parts_of_a_text() {
     let script = "class T { static int F() { return \"ab\" \"cd\"; } }";
     let error = load(&[("text.zs", script)]).unwrap_err();

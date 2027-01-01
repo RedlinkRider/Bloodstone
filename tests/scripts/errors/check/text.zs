@@ -18,6 +18,9 @@ class Texts
 	static int Order(string a) { return a <>= a; } // ERROR: this operator needs a number, not a text
 	static void Change(string a) { a += "x"; } // ERROR: this operator needs a number, not a text
 	static void ChangeNumber(int a) { a += "A"; } // ERROR: this operator needs a number, not a text
+	static string Join(string a) { return "a" .. Step(a); } // ERROR: a call of a `void` function has no value
+	static int Joined(int a) { return a .. 5; } // ERROR: expected an `int`, found a `string`
+	const Mixed = "a" .. 1; // ERROR: this is not known while loading, so it cannot be a constant
 	static void Step(string a) { a++; } // ERROR: this operator needs a number, not a text
 	static bool Compare(string a) { return a == 5; } // ERROR: a `string` cannot be compared with an `int`
 	static bool CompareLong(int a) { return a == "ab"; } // ERROR: an `int` cannot be compared with a `string`

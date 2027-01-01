@@ -16,6 +16,8 @@ use crate::types::{TextId, Type};
 pub(super) struct Pool {
     texts: Vec<Arc<[u8]>>,
     numbers: BTreeMap<Arc<[u8]>, TextId>,
+    /// How many bytes were joined to constants.
+    joined: usize,
 }
 
 impl Default for Pool {
@@ -24,6 +26,7 @@ impl Default for Pool {
         Self {
             texts: vec![empty.clone()],
             numbers: BTreeMap::from([(empty, TextId::EMPTY)]),
+            joined: 0,
         }
     }
 }
@@ -41,6 +44,18 @@ impl Pool {
         id
     }
 
+    /// Adds the text that two others make together, unless it is too long.
+    fn join(&mut self, left: TextId, right: TextId) -> Option<TextId> {
+        let (left, right) = (self.get(left), self.get(right));
+        let joined = self.joined + left.len() + right.len();
+        if joined > MAX_JOINED {
+            return None;
+        }
+        let text = [left, right].concat();
+        self.joined = joined;
+        Some(self.add(text))
+    }
+
     fn get(&self, id: TextId) -> &[u8] {
         self.texts
             .get(id.index())
@@ -52,6 +67,10 @@ impl Pool {
         Arc::new(self.texts)
     }
 }
+
+/// How many bytes all constants can have that are joined from others. Otherwise a
+/// few lines could fill the memory, each with the text before it twice.
+const MAX_JOINED: usize = 16 * 1024 * 1024;
 
 impl Checker<'_, '_> {
     /// A text in quotes, which can have several parts.
@@ -109,6 +128,27 @@ impl Checker<'_, '_> {
         let message = format!("{first} cannot be compared with {second}");
         self.errors.report(span, message);
         None
+    }
+
+    /// Checks `..`, which makes a text of any two values.
+    pub(super) fn joined(
+        &mut self,
+        left: ExpressionId,
+        right: ExpressionId,
+        span: Span,
+    ) -> Option<(ExpressionKind, Type)> {
+        let constants = self.constant(left).zip(self.constant(right));
+        let Some((Constant::Text(first), Constant::Text(second))) = constants else {
+            let kind = ExpressionKind::Binary(BinaryOperator::Join, left, right);
+            return Some((kind, Type::String));
+        };
+        let Some(text) = self.shared.texts.join(first, second) else {
+            let message = "the constant texts that are joined have more than 16 MiB together";
+            self.errors.report(span, message);
+            return None;
+        };
+        self.checked.expressions.truncate(left.0);
+        Some((ExpressionKind::Text(text), Type::String))
     }
 
     /// Whether a comparison of two constant texts is true.

@@ -35,7 +35,6 @@ impl TextRelation {
 
 /// What one of two values is that are joined to a text.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot join texts yet"))]
 pub(crate) enum Joined {
     Text,
     /// A text that nothing else has, as it was only made to be joined.

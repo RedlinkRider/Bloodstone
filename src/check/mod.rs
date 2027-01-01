@@ -942,6 +942,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
+        if operator == BinaryOperator::Join {
+            return self.joined(left, right, span);
+        }
         let needs_vector = matches!(operator, BinaryOperator::Dot | BinaryOperator::Cross);
         if needs_vector || self.is_vector(left) || self.is_vector(right) {
             return self.calculated_vector(operator, left, right, span);

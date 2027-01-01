@@ -143,6 +143,9 @@ impl Checker<'_, '_> {
                 };
                 let (first, second) = (self.constant(left)?, self.constant(right)?);
                 let result = match (first, second) {
+                    // QUIRK(only-two-texts-join-to-a-constant): and the check of `..`
+                    // has joined those. Seen in UZDoom 5.0.4.
+                    _ if operator == BinaryOperator::Join => None,
                     (Constant::Text(first), Constant::Text(second)) => {
                         let is_so = self.compared_texts(operator, first, second);
                         is_so.map(|it| Constant::Int(it.into()))
@@ -263,6 +266,7 @@ const fn integers(operator: BinaryOperator, left: i32, right: i32) -> Option<i32
         | BinaryOperator::Power
         | BinaryOperator::Dot
         | BinaryOperator::Cross
+        | BinaryOperator::Join
         | BinaryOperator::Order => (left == right) as i32,
         BinaryOperator::NotEqual => (left != right) as i32,
         BinaryOperator::Less => (left < right) as i32,

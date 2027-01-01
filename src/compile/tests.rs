@@ -644,3 +644,17 @@ fn methods_of_vectors_read_before_they_set() {
     ];
     assert_eq!(words, expected);
 }
+
+#[test]
+fn a_row_of_texts_grows_in_one_place() {
+    let expected = [
+        "load.text r2 = \"xy\"",
+        "join.text r2 = r2 .. r0:int",
+        "load.text r3 = \"-\"",
+        "join.text r2 = r2:new .. r3",
+        "join.text r2 = r2:new .. r1:int",
+        "return r0",
+    ];
+    let body = "string s = \"x\" .. \"y\" .. a .. \"-\" .. b; return a;";
+    assert_eq!(instructions(body), expected);
+}

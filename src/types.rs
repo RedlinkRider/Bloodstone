@@ -1,5 +1,7 @@
 //! Types, and the numbers of classes and functions.
 
+use crate::text::Joined;
+
 /// The type of a value. It is `pub` only for the hidden half of public traits:
 /// hosts cannot reach this module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -64,6 +66,20 @@ impl Type {
     /// Whether it is one number.
     pub(crate) const fn is_number(self) -> bool {
         self.is_whole() || matches!(self, Self::Bool | Self::Double)
+    }
+
+    /// What a value is when it becomes a part of a text.
+    pub(crate) const fn joined(self) -> Joined {
+        match self {
+            Self::Bool | Self::Int => Joined::Int,
+            Self::Uint => Joined::Uint,
+            Self::Double => Joined::Double,
+            Self::Vector2 => Joined::Vector2,
+            Self::Vector3 => Joined::Vector3,
+            Self::Vector4 | Self::Quat => Joined::Vector4,
+            Self::String => Joined::Text,
+            Self::Object(_) | Self::Struct(_) | Self::Null => Joined::Object,
+        }
     }
 
     pub(crate) const fn is_object(self) -> bool {

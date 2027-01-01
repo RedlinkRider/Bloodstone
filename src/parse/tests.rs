@@ -103,6 +103,7 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
                 BinaryOperator::BitAnd => "&",
                 BinaryOperator::BitOr => "|",
                 BinaryOperator::BitXor => "^",
+                BinaryOperator::Join => "..",
                 BinaryOperator::Order => "<>=",
                 BinaryOperator::Equal => "==",
                 BinaryOperator::NotEqual => "!=",

@@ -395,6 +395,8 @@ pub(crate) enum BinaryOperator {
     BitAnd,
     BitOr,
     BitXor,
+    /// `..`, which makes a text of any two values
+    Join,
     /// `<=>`, or `<>=` in older scripts
     Order,
     Equal,

@@ -263,7 +263,6 @@ pub(crate) enum Instruction {
         relation: TextRelation,
     },
     /// Makes a text of two values in a row. One that is a new text is used up.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot join texts yet"))]
     JoinText {
         to: Register,
         left: Register,
