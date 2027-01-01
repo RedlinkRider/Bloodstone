@@ -46,6 +46,7 @@ pub(crate) enum Joined {
     Text,
     /// A text that nothing else has, as it was only made to be joined.
     NewText,
+    Name,
     /// Also a `bool`.
     Int,
     Uint,
@@ -64,7 +65,13 @@ impl Joined {
             Self::Vector2 => 2,
             Self::Vector3 => 3,
             Self::Vector4 => 4,
-            Self::Text | Self::NewText | Self::Int | Self::Uint | Self::Double | Self::Object => 1,
+            Self::Text
+            | Self::NewText
+            | Self::Name
+            | Self::Int
+            | Self::Uint
+            | Self::Double
+            | Self::Object => 1,
         }
     }
 }

@@ -20,6 +20,8 @@ pub enum Type {
     Quat,
     /// A row of bytes. A register holds its number, and 0 if it is empty.
     String,
+    /// A register holds its number, and 0 for `'None'`.
+    Name,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
@@ -78,6 +80,7 @@ impl Type {
             Self::Vector3 => Joined::Vector3,
             Self::Vector4 | Self::Quat => Joined::Vector4,
             Self::String => Joined::Text,
+            Self::Name => Joined::Name,
             Self::Object(_) | Self::Struct(_) | Self::Null => Joined::Object,
         }
     }
@@ -99,6 +102,7 @@ impl Type {
             Self::Vector4 => "Vector4",
             Self::Quat => "Quat",
             Self::String => "string",
+            Self::Name => "name",
             Self::Null => "null",
             Self::Object(_) | Self::Struct(_) => return None,
         })

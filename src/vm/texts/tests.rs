@@ -115,6 +115,7 @@ fn all_values_can_be_joined() {
             &[half, two, 0, half],
             "(0.50000, -2.00000, 0.00000, 0.50000)",
         ),
+        (Joined::Name, &[0], "None"),
         (Joined::Object, &[0], "null"),
         (Joined::Object, &[0x2a], "000000000000002a"),
     ] {

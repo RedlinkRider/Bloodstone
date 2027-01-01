@@ -144,8 +144,7 @@ impl Bytecode {
                 writeln!(out, "load.text r{} = \"{}\"", to.0, shortened(&text))
             }
             Instruction::LoadName { to, name } => {
-                let name = name.id().and_then(|it| self.names.text(it));
-                let name = String::from_utf8_lossy(name.unwrap_or(b"None"));
+                let name = String::from_utf8_lossy(self.names.spelling(name));
                 writeln!(out, "load.name r{} = '{}'", to.0, shortened(&name))
             }
             Instruction::TextToName { to, from } => {
@@ -578,6 +577,7 @@ fn joined(from: Register, kind: Joined) -> String {
     let kind = match kind {
         Joined::Text => return format!("r{}", from.0),
         Joined::NewText => "new",
+        Joined::Name => "name",
         Joined::Int => "int",
         Joined::Uint => "uint",
         Joined::Double => "dbl",

@@ -35,6 +35,10 @@ impl Shared {
                     values.push(Value::Text(self.texts.get(uint(registers, next))));
                     continue;
                 }
+                Joined::Name => {
+                    values.push(Value::Text(self.names.get(uint(registers, next))));
+                    continue;
+                }
                 // QUIRK(a-format-forgets-that-a-uint-has-no-sign): seen in UZDoom 5.0.4.
                 Joined::Int | Joined::Uint => {
                     values.push(Value::Int(int(registers, next)));

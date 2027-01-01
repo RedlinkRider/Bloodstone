@@ -29,11 +29,11 @@ fn fill(shared: &mut Shared, values: &[u64], kinds: &[Joined]) -> Result<Option<
 
 #[test]
 fn values_stand_behind_the_format() {
-    let mut shared = shared("%s %d %d %g %g %g %g %g %g %g %g %g %g %p");
+    let mut shared = shared("%s %d %d %g %g %g %g %g %g %g %g %g %g %p %s");
     let numbers: Vec<_> = (0..10).map(|it| f64::from(it).to_bits()).collect();
     let mut values = vec![2, int_to_bits(-5), u32::MAX.into()];
     values.extend(numbers);
-    values.push(0xAB);
+    values.extend([0xAB, 0]);
     let kinds = [
         Joined::Text,
         Joined::Int,
@@ -43,8 +43,9 @@ fn values_stand_behind_the_format() {
         Joined::Vector3,
         Joined::Vector4,
         Joined::Object,
+        Joined::Name,
     ];
-    let expected = "one -5 -1 0 1 2 3 4 5 6 7 8 9 00000000000000AB";
+    let expected = "one -5 -1 0 1 2 3 4 5 6 7 8 9 00000000000000AB None";
     let found = fill(&mut shared, &values, &kinds);
     assert_eq!(found, Ok(Some(expected.to_owned())));
 }

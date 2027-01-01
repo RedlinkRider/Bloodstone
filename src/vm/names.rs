@@ -35,14 +35,11 @@ impl SessionNames {
 
     /// The spelling of a name.
     pub(super) fn get(&self, number: u32) -> &[u8] {
-        let Some(id) = NameValue(number).id() else {
-            return b"None";
-        };
-        let made = || {
-            let number = number.checked_sub(u32::try_from(self.known.count()).ok()?)?;
-            self.made.text(NameValue(number).id()?)
-        };
-        self.known.text(id).or_else(made).unwrap_or_default()
+        let known = u32::try_from(self.known.count()).unwrap_or(u32::MAX);
+        match number.checked_sub(known) {
+            None | Some(0) => self.known.spelling(NameValue(number)),
+            Some(made) => self.made.spelling(NameValue(made)),
+        }
     }
 
     fn find(&self, name: &[u8]) -> Option<u32> {

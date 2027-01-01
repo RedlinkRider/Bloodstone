@@ -100,6 +100,14 @@ impl Names {
         self.entries.get(id.index()).map(|it| &*it.text)
     }
 
+    /// The same for a value of a script. It is empty for one that is not in the table.
+    pub(crate) fn spelling(&self, name: NameValue) -> &[u8] {
+        let Some(id) = name.id() else {
+            return b"None";
+        };
+        self.text(id).unwrap_or_default()
+    }
+
     pub(crate) const fn count(&self) -> usize {
         self.entries.len()
     }

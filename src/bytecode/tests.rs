@@ -1315,6 +1315,13 @@ fn names_are_listed_and_have_to_exist() {
         load(R1, 0),
         to_text(R1, R0),
         to_name(R0, R1),
+        Instruction::JoinText {
+            to: R1,
+            left: R0,
+            left_kind: Joined::Name,
+            right: R0,
+            right_kind: Joined::Name,
+        },
         end,
     ];
     let bytecode = program(2, &instructions);
@@ -1329,7 +1336,8 @@ fn names_are_listed_and_have_to_exist() {
    1  a.zs:1  load.name r1 = 'None'
    2  a.zs:1  to.text   r1 = r0
    3  a.zs:1  to.name   r0 = r1
-   4  a.zs:1  return    r0
+   4  a.zs:1  join.text r1 = r0:name .. r0:name
+   5  a.zs:1  return    r0
 ";
     assert_eq!(text, expected);
     for faulty in [

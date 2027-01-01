@@ -150,7 +150,7 @@ impl Texts {
         text
     }
 
-    /// Appends a value, which can be a text.
+    /// Appends a value, which can be a text but not a name.
     fn append(&mut self, registers: &Window, from: Register, kind: Joined, text: &mut Vec<u8>) {
         if matches!(kind, Joined::Text | Joined::NewText) {
             let number = uint(registers, from);
@@ -209,13 +209,14 @@ impl Shared {
 
     /// Makes a text of two values and gives its number. Without one, unused texts
     /// have to be freed first.
-    fn join(
+    pub(super) fn join(
         &mut self,
         registers: &Window,
         parts: [(Register, Joined); 2],
     ) -> Result<Option<u32>, Stop> {
         let length = |(from, kind): (Register, Joined)| match kind {
             Joined::Text | Joined::NewText => self.texts.get(uint(registers, from)).len(),
+            Joined::Name => self.names.get(uint(registers, from)).len(),
             // Most are shorter.
             _ => 16,
         };
@@ -234,13 +235,17 @@ impl Shared {
             _ => (Vec::with_capacity(left + right), &parts[..]),
         };
         for (from, kind) in rest {
-            self.texts.append(registers, *from, *kind, &mut text);
+            if *kind == Joined::Name {
+                text.extend(self.names.get(uint(registers, *from)));
+            } else {
+                self.texts.append(registers, *from, *kind, &mut text);
+            }
         }
         self.texts.add(text).map(Some)
     }
 }
 
-/// Writes a value that is no text.
+/// Writes a value that is neither text nor name.
 fn write_value(registers: &Window, from: Register, kind: Joined, text: &mut Vec<u8>) {
     let width = match kind {
         Joined::Vector2 => 2,
@@ -256,7 +261,7 @@ fn write_value(registers: &Window, from: Register, kind: Joined, text: &mut Vec<
                 number => append(text, format_args!("{number:016x}")),
             };
         }
-        Joined::Text | Joined::NewText => return,
+        Joined::Text | Joined::NewText | Joined::Name => return,
     };
     for index in 0..width {
         text.extend(if index == 0 { "(" } else { ", " }.bytes());

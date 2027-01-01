@@ -2,6 +2,8 @@ use std::sync::Arc;
 
 use super::super::texts::Texts;
 use super::*;
+use crate::bytecode::{MAX_REGISTERS, Register};
+use crate::text::Joined;
 
 /// What has the texts 1 to 4 and the name `Imp`, whose number is 1.
 fn shared() -> Shared {
@@ -70,4 +72,22 @@ fn unused_texts_are_freed_for_a_name() {
     shared.max_memory = shared.texts.bytes() + NAME_BYTES;
     assert_eq!(shared.name_of_text(2), Ok(None));
     assert_eq!(shared.text_of_name(1).unwrap(), Some(text + 1));
+}
+
+#[test]
+fn joined_names_need_room() {
+    let mut shared = shared();
+    let registers = [1; MAX_REGISTERS];
+    let twice = [(Register(0), Joined::Name); 2];
+    let joined = shared.join(&registers, twice).unwrap().unwrap();
+    assert_eq!(shared.texts.get(joined), b"ImpImp");
+
+    let mut shared = self::shared();
+    shared.join(&registers, twice).unwrap();
+    let bytes = shared.texts.bytes();
+    for (memory, has_room) in [(bytes, true), (bytes - 1, false)] {
+        let mut shared = self::shared();
+        shared.max_memory = memory;
+        assert_eq!(shared.join(&registers, twice).is_ok(), has_room);
+    }
 }
