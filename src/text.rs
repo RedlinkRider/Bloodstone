@@ -33,6 +33,24 @@ impl TextRelation {
     }
 }
 
+/// What one of two values is that are joined to a text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot join texts yet"))]
+pub(crate) enum Joined {
+    Text,
+    /// A text that nothing else has, as it was only made to be joined.
+    NewText,
+    /// Also a `bool`.
+    Int,
+    Uint,
+    Double,
+    Vector2,
+    Vector3,
+    /// Also a `Quat`.
+    Vector4,
+    Object,
+}
+
 /// The bytes that stand for a text in a script, whose escape sequences start
 /// with `\`.
 pub(crate) fn unescaped(written: &str, text: &mut Vec<u8>) {

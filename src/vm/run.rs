@@ -86,8 +86,6 @@ pub(super) struct Machine {
     /// How many times one was called.
     host_calls: u64,
     pub(super) max_host_depth: usize,
-    /// In bytes, for the registers of all running calls and the objects.
-    pub(super) max_memory: usize,
 }
 
 /// What the instructions of all functions use, besides their registers.
@@ -98,6 +96,18 @@ pub(super) struct Shared {
     pub(super) instructions_left: u64,
     pub(super) objects: Objects,
     pub(super) texts: Texts,
+    /// How many bytes the registers of all running calls take.
+    pub(super) register_bytes: usize,
+    /// The same for these and the objects and texts.
+    pub(super) max_memory: usize,
+}
+
+impl Shared {
+    /// How many more bytes may be used.
+    pub(super) const fn available(&self) -> usize {
+        let used = self.register_bytes + self.objects.bytes() + self.texts.bytes();
+        self.max_memory.saturating_sub(used)
+    }
 }
 
 #[derive(Debug)]
@@ -265,11 +275,12 @@ impl Machine {
     fn add_registers(&mut self, base: usize) -> Result<(), Stop> {
         let end = base + MAX_REGISTERS;
         if self.registers.len() < end {
-            let available = self.max_memory.saturating_sub(self.shared.objects.bytes());
-            if end > available / size_of::<u64>() {
+            let bytes = (end - self.registers.len()) * size_of::<u64>();
+            if bytes > self.shared.available() {
                 return Err(Stop::Memory);
             }
             self.registers.resize(end, 0);
+            self.shared.register_bytes += bytes;
         }
         Ok(())
     }
@@ -409,8 +420,7 @@ impl Machine {
 
     /// Creates an object and puts its number at `place`.
     fn create(&mut self, id: ClassId, class: &Class, place: usize) -> Result<(), Stop> {
-        let used = self.registers.len() * size_of::<u64>() + self.shared.objects.bytes();
-        let available = self.max_memory.saturating_sub(used);
+        let available = self.shared.available();
         let object = self.shared.objects.create(id, class.fields, available)?;
         *self.registers.get_mut(place).ok_or(Stop::Broken)? = int_to_bits(object);
         Ok(())
@@ -612,7 +622,9 @@ fn run_function(
                 set_double(registers, to, *value.ok_or(Stop::Broken)?);
             }
             Instruction::LoadText { to, text } => set(registers, to, text.0.into()),
-            Instruction::CompareText { .. } => use_text(*instruction, registers, shared)?,
+            Instruction::CompareText { .. } | Instruction::JoinText { .. } => {
+                use_text(*instruction, registers, shared)?;
+            }
             Instruction::AddDouble { to, left, right } => {
                 let (left, right) = (double(registers, left), double(registers, right));
                 set_double(registers, to, left + right);
@@ -951,7 +963,7 @@ pub(super) fn set(registers: &mut Window, to: Register, value: u64) {
     }
 }
 
-fn int(registers: &Window, from: Register) -> i32 {
+pub(super) fn int(registers: &Window, from: Register) -> i32 {
     int_from_bits(get(registers, from))
 }
 
@@ -963,7 +975,7 @@ fn set_int(registers: &mut Window, to: Register, value: i32) {
     set(registers, to, int_to_bits(value));
 }
 
-fn double(registers: &Window, from: Register) -> f64 {
+pub(super) fn double(registers: &Window, from: Register) -> f64 {
     f64::from_bits(get(registers, from))
 }
 

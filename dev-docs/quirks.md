@@ -548,6 +548,14 @@ if ("abc") { }                        // false
 
 `<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.
 
+### A number in a text has 19 digits at most
+
+A fraction that becomes a part of a text has five digits behind the point, and a half goes up: `0.015625` becomes `0.01563`. Behind 18 or 19 digits in all, only zeros follow, so a third of `1e18` ends in zeros instead of its real digits. In rare cases the last digit before those zeros is off by one in UZDoom, which Bloodstone does not copy. What is not a number is always `NaN` in Bloodstone, and sometimes `-NaN` in UZDoom.
+
+### An object in a text is a number
+
+`"" .. monster` is a number with 16 digits that tells objects apart, and `null` if there is none. UZDoom shows where the object lies in memory, so it is another one each time. Bloodstone shows a number that counts up.
+
 ### Unknown escape sequences lose their backslash
 
 `"\q"` is `q`, without an error. That also holds for `\u`, which other languages have: `"\u2026"` is `u2026`.

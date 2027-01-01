@@ -70,7 +70,7 @@ impl<H> Session<H> {
         self.machine.shared.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
         self.machine.max_host_depth = self.limits.nested_host_calls;
-        self.machine.max_memory = self.limits.memory;
+        self.machine.shared.max_memory = self.limits.memory;
         Call {
             machine: &mut self.machine,
             linked: Linked {
@@ -244,8 +244,8 @@ impl Limits {
         }
     }
 
-    /// How many bytes the values of all running functions and the objects of the
-    /// scripts may take together. The default is 64 MiB. Nothing runs with less
+    /// How many bytes the values of all running functions and the objects and
+    /// texts of the scripts may take together. The default is 64 MiB. Nothing runs with less
     /// than 2 KiB.
     #[must_use]
     pub const fn with_memory(self, memory: usize) -> Self {
@@ -287,7 +287,7 @@ pub enum CallErrorKind {
     /// More functions of the host called each other through scripts than the
     /// [limits](Limits) allow.
     TooManyNestedHostCalls,
-    /// The values of the functions and the objects took more memory than the
+    /// The values of the functions, the objects and the texts took more memory than the
     /// [limits](Limits) allow.
     TooMuchMemory,
     /// The script used a variable of `null` instead of an object.

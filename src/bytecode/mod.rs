@@ -10,7 +10,7 @@ use crate::error::shortened;
 use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
-use crate::text::TextRelation;
+use crate::text::{Joined, TextRelation};
 use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
@@ -261,6 +261,15 @@ pub(crate) enum Instruction {
         left: Register,
         right: Register,
         relation: TextRelation,
+    },
+    /// Makes a text of two values in a row. One that is a new text is used up.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot join texts yet"))]
+    JoinText {
+        to: Register,
+        left: Register,
+        left_kind: Joined,
+        right: Register,
+        right_kind: Joined,
     },
     // These calculate with `double`.
     AddDouble {
@@ -693,6 +702,7 @@ impl Instruction {
             | Self::LoadDouble { to, .. }
             | Self::LoadText { to, .. }
             | Self::CompareText { to, .. }
+            | Self::JoinText { to, .. }
             | Self::AddDouble { to, .. }
             | Self::SubDouble { to, .. }
             | Self::MulDouble { to, .. }

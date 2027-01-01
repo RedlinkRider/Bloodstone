@@ -10,6 +10,7 @@ const SHARED: &[&str] = &[
     "double",
     "error",
     "escape",
+    "format",
     "integer",
     "maths",
     "names",

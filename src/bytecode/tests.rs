@@ -4,7 +4,7 @@ use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
-use crate::text::TextRelation;
+use crate::text::{Joined, TextRelation};
 use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
 
 const R0: Register = Register(0);
@@ -1182,7 +1182,20 @@ fn with_text(to: Register, left: Register, right: Register) -> Vec<Instruction> 
         right,
         relation,
     });
-    [&[Instruction::LoadText { to, text }], &compared[..]].concat()
+    let [left_kind, right_kind] = [Joined::NewText, Joined::Text];
+    let joined = Instruction::JoinText {
+        to,
+        left,
+        left_kind,
+        right,
+        right_kind,
+    };
+    [
+        &[Instruction::LoadText { to, text }],
+        &compared[..],
+        &[joined],
+    ]
+    .concat()
 }
 
 #[test]
@@ -1205,9 +1218,68 @@ fn the_listing_shows_text() {
    5  a.zs:1  comp.text r2 = r0 <= r1
    6  a.zs:1  comp.text r2 = r0 > r1
    7  a.zs:1  comp.text r2 = r0 >= r1
-   8  a.zs:1  return    r2
+   8  a.zs:1  join.text r2 = r0:new .. r1
+   9  a.zs:1  return    r2
 "#;
     assert_eq!(text, expected);
+}
+
+/// A value of each kind on both sides of a text.
+fn joined(from: Register) -> impl Iterator<Item = Instruction> {
+    let kinds = [
+        Joined::Int,
+        Joined::Uint,
+        Joined::Double,
+        Joined::Object,
+        Joined::Vector2,
+        Joined::Vector3,
+        Joined::Vector4,
+    ];
+    let join = |left, left_kind, right, right_kind| Instruction::JoinText {
+        to: R0,
+        left,
+        left_kind,
+        right,
+        right_kind,
+    };
+    let joined = kinds.map(|kind| {
+        [
+            join(from, kind, R0, Joined::Text),
+            join(R0, Joined::Text, from, kind),
+        ]
+    });
+    joined.into_iter().flatten()
+}
+
+#[test]
+fn the_listing_shows_what_is_joined() {
+    let mut instructions: Vec<_> = joined(R1).collect();
+    instructions.push(Instruction::ReturnValue { from: R0 });
+    let bytecode = program(5, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    bytecode.list(function, &sources, &mut text).unwrap();
+    for kind in ["int", "uint", "dbl", "obj", "vec2", "vec3", "vec4"] {
+        for line in [
+            format!("r0 = r1:{kind} .. r0\n"),
+            format!("r0 = r0 .. r1:{kind}\n"),
+        ] {
+            assert!(text.contains(&line), "{line}{text}");
+        }
+    }
+}
+
+#[test]
+fn what_is_joined_has_all_its_registers() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let widths = [1, 1, 1, 1, 2, 3, 4].into_iter().flat_map(|it| [it, it]);
+    for (instruction, width) in joined(R1).zip(widths) {
+        assert!(program(1 + width, &[instruction, end]).verify().is_ok());
+        assert!(program(width, &[instruction, end]).verify().is_err());
+    }
 }
 
 #[test]

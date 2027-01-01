@@ -74,10 +74,10 @@ fn machine() -> Machine {
     Machine {
         shared: Shared {
             instructions_left: 1_000_000,
+            max_memory: 1 << 20,
             ..Shared::default()
         },
         max_depth: 100,
-        max_memory: 1 << 20,
         ..Machine::default()
     }
 }
@@ -185,10 +185,10 @@ fn exactly_as_many_calls_and_instructions_run_as_allowed() {
         let mut machine = Machine {
             shared: Shared {
                 instructions_left,
+                max_memory: 1 << 20,
                 ..Shared::default()
             },
             max_depth,
-            max_memory: 1 << 20,
             ..Machine::default()
         };
         call(&mut machine, &bytecode, &[])
@@ -207,13 +207,14 @@ fn the_values_of_all_calls_have_a_limit() {
     let mut machine = machine();
     // One function has room for 256 values. Each further call takes one more
     // here, because it starts at the argument of the one before.
-    machine.max_memory = (256 + 50) * 8;
+    machine.shared.max_memory = (256 + 50) * 8;
 
     assert_eq!(call(&mut machine, &endless, &[0]), Err(Stop::Memory));
-    machine.max_memory += 50 * 8;
+    machine.shared.max_memory += 50 * 8;
     assert_eq!(call(&mut machine, &endless, &[0]), Err(Stop::Depth));
-    machine.max_memory = 255 * 8;
+    machine.shared.max_memory = 255 * 8;
     machine.registers.clear();
+    machine.shared.register_bytes = 0;
     assert_eq!(call(&mut machine, &endless, &[0]), Err(Stop::Memory));
 }
 
@@ -744,14 +745,18 @@ fn objects_count_as_memory() {
     );
     let one = size_of::<u64>() * 2;
     let used = machine.shared.objects.bytes() + machine.registers.len() * size_of::<u64>();
-    assert!(used <= machine.max_memory);
-    assert!(machine.shared.objects.bytes() > machine.max_memory / 2 && one < machine.max_memory);
+    assert!(used <= machine.shared.max_memory);
+    assert!(
+        machine.shared.objects.bytes() > machine.shared.max_memory / 2
+            && one < machine.shared.max_memory
+    );
     // They stay after the call, so there is no room for the registers either.
     machine.registers.clear();
-    machine.max_memory = machine.shared.objects.bytes() + 255 * 8;
+    machine.shared.register_bytes = 0;
+    machine.shared.max_memory = machine.shared.objects.bytes() + 255 * 8;
     let add = compiled("static int Add(int a, int b) { return a + b; }");
     assert_eq!(call(&mut machine, &add, &[2, 3]), Err(Stop::Memory));
-    machine.max_memory += 8;
+    machine.shared.max_memory += 8;
     assert_eq!(call(&mut machine, &add, &[2, 3]), Ok(5));
 }
 

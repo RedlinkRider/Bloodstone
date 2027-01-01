@@ -2,11 +2,11 @@
 
 use std::fmt::{self, Write};
 
-use super::{Bytecode, Code, Function, Instruction};
+use super::{Bytecode, Code, Function, Instruction, Register};
 use crate::error::{shortened, shown_place};
 use crate::maths::BuiltIn;
 use crate::source::Sources;
-use crate::text::TextRelation;
+use crate::text::{Joined, TextRelation};
 use crate::types::{FunctionId, Type};
 
 impl Bytecode {
@@ -159,6 +159,16 @@ impl Bytecode {
                     TextRelation::GreaterEqual => ">=",
                 };
                 writeln!(out, "comp.text r{} = r{} {sign} r{}", to.0, left.0, right.0)
+            }
+            Instruction::JoinText {
+                to,
+                left,
+                left_kind,
+                right,
+                right_kind,
+            } => {
+                let (left, right) = (joined(left, left_kind), joined(right, right_kind));
+                writeln!(out, "join.text r{} = {left} .. {right}", to.0)
             }
             Instruction::LoadDouble { to, index } => {
                 let value = code.doubles.get(index as usize).copied();
@@ -533,4 +543,20 @@ fn registers(first: u8, count: usize, out: &mut impl Write) -> fmt::Result {
         write!(out, "{separator}r{}", usize::from(first) + index)?;
     }
     Ok(())
+}
+
+/// A value that becomes a part of a text, with its type unless it is one.
+fn joined(from: Register, kind: Joined) -> String {
+    let kind = match kind {
+        Joined::Text => return format!("r{}", from.0),
+        Joined::NewText => "new",
+        Joined::Int => "int",
+        Joined::Uint => "uint",
+        Joined::Double => "dbl",
+        Joined::Vector2 => "vec2",
+        Joined::Vector3 => "vec3",
+        Joined::Vector4 => "vec4",
+        Joined::Object => "obj",
+    };
+    format!("r{}:{kind}", from.0)
 }

@@ -2,6 +2,7 @@
 //! bytecode. A failure is a fault in Bloodstone, never in a script.
 
 use super::{Bytecode, Code, Function, Instruction, MAX_REGISTERS, Register, call_width};
+use crate::text::Joined;
 use crate::types::{ClassId, FunctionId, MAX_WIDTH, Signature};
 
 impl Bytecode {
@@ -66,6 +67,21 @@ impl Bytecode {
                 Instruction::LoadInt { to, .. } => exists(to),
                 Instruction::LoadDouble { to, index } => {
                     exists(to) && (index as usize) < code.doubles.len()
+                }
+                Instruction::JoinText {
+                    to,
+                    left,
+                    left_kind,
+                    right,
+                    right_kind,
+                } => {
+                    let is_there = |first, kind| match kind {
+                        Joined::Vector2 => row(first, 2),
+                        Joined::Vector3 => row(first, 3),
+                        Joined::Vector4 => row(first, 4),
+                        _ => exists(first),
+                    };
+                    exists(to) && is_there(left, left_kind) && is_there(right, right_kind)
                 }
                 Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
                 Instruction::MoveRow { to, from, width }

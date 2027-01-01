@@ -30,6 +30,7 @@ mod double;
 mod error;
 mod escape;
 mod excerpt;
+mod format;
 mod integer;
 mod load;
 mod maths;
