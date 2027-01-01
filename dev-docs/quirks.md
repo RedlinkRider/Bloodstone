@@ -558,6 +558,19 @@ unset == 'None'                       // true
 if ('abc') { }                        // true, but "abc" is false
 ```
 
+An empty text becomes `'None'` and not `''`, so `'' == ""` is false and `'None' == ""` is true.
+
+### A text beside a name can count as a name
+
+With `==` and `!=`, the text becomes a name, so upper and lower case are the same. With `<`, `<=`, `>` and `>=`, the name becomes a text instead, so they are not. Two names cannot be ordered, and `~==` takes no names.
+
+```c
+name kind = 'Imp';
+string text = "IMP";
+kind == text                          // true
+kind <= text                          // false
+```
+
 ### Only two texts join to a constant
 
 `"a" .. "b"` is a constant, but `"a" .. 1` is not, although both parts are. So it cannot be the value of a `const`, and in a condition it is true. Names count as texts here: `'a' .. 'b'` is a constant text.
@@ -893,6 +906,10 @@ Whether `"0b11"` gives 3 or 0 depends on the C library that UZDoom was built wit
 ### The spelling of a name
 
 Names ignore case, so only one spelling of each is kept. UZDoom shows the one that it saw first anywhere, even as the name of a variable or in its own scripts, where `'x'` becomes `X`. Bloodstone shows a class or struct as it was declared, and any other name as it was first written in quotes.
+
+### The number of a name
+
+`int(kind)` gives the number that UZDoom uses for a name inside. It depends on all names that were used before, so Bloodstone reports an error.
 
 ### Text that is set twice
 

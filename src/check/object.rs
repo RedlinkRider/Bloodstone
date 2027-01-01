@@ -26,7 +26,7 @@ impl Checker<'_, '_> {
                 self.program.index.is_kind_of(found, needed)
             }
             (Type::Struct(found), Type::Struct(needed)) => found == needed,
-            (Type::String, Type::String) | (Type::Name, Type::Name) => true,
+            (Type::String | Type::Name, Type::String | Type::Name) => true,
             (Type::Struct(_) | Type::String | Type::Name, _)
             | (_, Type::Struct(_) | Type::String | Type::Name) => false,
             _ if found.is_vector() || needed.is_vector() => found == needed,

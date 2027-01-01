@@ -25,6 +25,9 @@ class QuotedNames
 		Vector2 v = n; // ERROR: expected a `Vector2`, found a `name`
 		o = n; // ERROR: expected an object of the class `Object`, found a `name`
 		switch (i) { case 1: n = b ? n : 5; } // ERROR: `?:` cannot give either a `name` or an `int`
+		n = name(5); // ERROR: expected a `name`, found an `int`
+		n = name(null); // ERROR: expected a `name`, found `null`
+		n = name(); // ERROR: `name` takes 1 argument, found 0
 		n = b ? "a" : n; // ERROR: `?:` cannot give either a `string` or a `name`
 	}
 
@@ -35,10 +38,13 @@ class QuotedNames
 		i = -n; // ERROR: this operator needs a number, not a name
 		i = ~n; // ERROR: this operator needs a number, not a name
 		n += 'a'; // ERROR: this operator needs a number, not a name
+		n += 1; // ERROR: this operator needs a number, not a name
 		i += n; // ERROR: this operator needs a number, not a name
 		n++; // ERROR: this operator needs a number, not a name
 		b = n < n; // ERROR: this operator needs a number, not a name
 		b = n ~== 'a'; // ERROR: this operator needs a number, not a name
+		b = n ~== "a"; // ERROR: this operator needs a number, not a name
+		n += "a"; // ERROR: this operator needs a number, not a text
 		b = n == 5; // ERROR: a `name` cannot be compared with an `int`
 		b = b == n; // ERROR: a `bool` cannot be compared with a `name`
 		b = n == null; // ERROR: a `name` cannot be compared with `null`
@@ -51,8 +57,13 @@ class QuotedNames
 
 	static void Passed(string s, name n)
 	{
+		switch (n) {} // ERROR: expected an `int`, found a `name`
+		s += n; // ERROR: this operator needs a number, not a text
+		Count(n); // ERROR: expected an `int`, found a `name`
 		Change(s); // ERROR: an `out` parameter needs exactly a `name`, found a `string`
 	}
 
+	const MADE = name("a"); // ERROR: a constant has to be a number or text
 	static void Change(out name n) {}
+	static void Count(int i) {}
 }

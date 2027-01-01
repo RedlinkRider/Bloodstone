@@ -266,13 +266,11 @@ pub(crate) enum Instruction {
         name: NameValue,
     },
     /// Finds the name with that text, or adds it.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     TextToName {
         to: Register,
         from: Register,
     },
     /// Makes a text of a name.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     NameToText {
         to: Register,
         from: Register,

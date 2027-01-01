@@ -7,6 +7,7 @@ mod collect;
 mod damaged;
 mod duel;
 mod interface;
+mod names;
 mod natives;
 mod nested;
 mod objects;

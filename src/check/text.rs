@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use super::constant::Constant;
 use super::tree::{ExpressionId, ExpressionKind, relation};
-use super::{Checker, Found};
+use super::{Checker, Found, Shared};
+use crate::names::NameValue;
 use crate::parse::tree::BinaryOperator;
 use crate::source::Span;
 use crate::text::{only_character, unescaped};
@@ -100,6 +101,22 @@ impl Checker<'_, '_> {
         true
     }
 
+    /// Makes a constant text of a name if a text is needed, or the other way round. Any
+    /// other constant stays as it is.
+    pub(super) fn renamed(&mut self, constant: Constant, needed: Type) -> Constant {
+        let Shared { texts, names, .. } = &mut *self.shared;
+        match (constant, needed) {
+            (Constant::Name(name), Type::String) => {
+                Constant::Text(texts.add(names.spelling(name).to_vec()))
+            }
+            // QUIRK(a-name-can-be-empty): but not one that was a text. Seen in UZDoom
+            // 5.0.4.
+            (Constant::Text(TextId::EMPTY), Type::Name) => Constant::Name(NameValue::NONE),
+            (Constant::Text(text), Type::Name) => Constant::Name(names.value(texts.get(text))),
+            _ => constant,
+        }
+    }
+
     /// Checks an operator with at least one text.
     pub(super) fn with_text(
         &mut self,
@@ -137,14 +154,12 @@ impl Checker<'_, '_> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
-        let constants = [left, right].map(|it| match self.constant(it)? {
-            Constant::Text(text) => Some(text),
-            Constant::Name(name) => Some(
-                self.shared
-                    .texts
-                    .add(self.shared.names.spelling(name).to_vec()),
-            ),
-            _ => None,
+        let constants = [left, right].map(|it| {
+            let constant = self.constant(it)?;
+            match self.renamed(constant, Type::String) {
+                Constant::Text(text) => Some(text),
+                _ => None,
+            }
         });
         let [Some(first), Some(second)] = constants else {
             let kind = ExpressionKind::Binary(BinaryOperator::Join, left, right);

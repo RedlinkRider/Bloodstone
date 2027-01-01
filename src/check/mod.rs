@@ -645,7 +645,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         if !self.expect(id, needed) {
             return;
         }
-        let constant = self.constant(id);
+        let constant = self.constant(id).map(|it| self.renamed(it, needed));
         let Some(expression) = self.checked.expressions.get_mut(id.0) else {
             return;
         };

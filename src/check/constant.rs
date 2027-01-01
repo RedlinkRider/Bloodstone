@@ -75,7 +75,7 @@ impl Constant {
             (Type::Double, _) => ExpressionKind::Double(self.double()),
             (Type::String, Self::Text(text)) => ExpressionKind::Text(text),
             (Type::Name, Self::Name(name)) => ExpressionKind::Name(name),
-            // Only `null` fits any of these.
+            // Only `null` fits any of these, as `renamed` comes first.
             _ => ExpressionKind::Null,
         }
     }

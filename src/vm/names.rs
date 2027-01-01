@@ -59,7 +59,7 @@ impl SessionNames {
 impl Shared {
     /// The number of the name with this text. Without one, unused texts have to be
     /// freed first.
-    // Seen in UZDoom 5.0.4: no text becomes a name that is empty itself.
+    // QUIRK(a-name-can-be-empty): but not one that was a text. Seen in UZDoom 5.0.4.
     pub(super) fn name_of_text(&mut self, text: u32) -> Result<Option<u32>, Stop> {
         let length = self.texts.get(text).len();
         if length == 0 {

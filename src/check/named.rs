@@ -129,7 +129,10 @@ pub(super) fn defaults(
                 let message = "the default value of a `uint` has to be a whole number";
                 checker.errors.report(checker.span(value.id), message);
             }
-            Some(constant)
+            Some(match constant {
+                DefaultValue::Single(it) => DefaultValue::Single(checker.renamed(it, needed)),
+                DefaultValue::Vector(..) => constant,
+            })
         });
         values.collect()
     });

@@ -21,16 +21,31 @@ impl Checker<'_, '_> {
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
         let (first, second) = (self.type_of(left)?, self.type_of(right)?);
-        if !matches!(operator, BinaryOperator::Equal | BinaryOperator::NotEqual) {
-            self.errors.report(span, NO_NAME);
-            return None;
-        }
-        if first != second {
+        let is_beside_text = [first, second].contains(&Type::String);
+        // QUIRK(a-text-beside-a-name-can-count-as-a-name): seen in UZDoom 5.0.4.
+        let needed = match operator {
+            BinaryOperator::Equal | BinaryOperator::NotEqual => Type::Name,
+            BinaryOperator::Less
+            | BinaryOperator::LessEqual
+            | BinaryOperator::Greater
+            | BinaryOperator::GreaterEqual
+                if is_beside_text =>
+            {
+                Type::String
+            }
+            _ => {
+                self.errors.report(span, NO_NAME);
+                return None;
+            }
+        };
+        if first != second && !is_beside_text {
             let (first, second) = (self.described(first), self.described(second));
             let message = format!("{first} cannot be compared with {second}");
             self.errors.report(span, message);
             return None;
         }
+        self.convert(left, needed);
+        self.convert(right, needed);
         let are_known = self.constant(left).and(self.constant(right)).is_some();
         // QUIRK(a-constant-cannot-be-a-bool): as with numbers.
         let result = if are_known { Type::Int } else { Type::Bool };

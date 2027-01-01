@@ -208,7 +208,7 @@ impl Compiler<'_> {
                 if let Some(relation) = Relation::of(operator)
                     && !self.is_double(left)
                     && !self.is_vector(left)
-                    && self.type_of(left) != Some(Type::String)
+                    && !self.is_text(left)
                     && !self.is_struct(left)
                     && !self.is_struct(right) =>
             {
@@ -539,7 +539,7 @@ impl Compiler<'_> {
                 return self.vectors(id, operator, (left, right), span);
             }
             ExpressionKind::Binary(operator, left, right)
-                if self.type_of(left) == Some(Type::String)
+                if self.is_text(left)
                     && let Some(relation) = relation(operator) =>
             {
                 let (left, right) = self.operands(left, right);
@@ -738,6 +738,8 @@ impl Compiler<'_> {
                 | Type::Null,
                 Type::Bool,
             ) => |to, from| Instruction::IsNotZero { to, from },
+            (Type::String, Type::Name) => |to, from| Instruction::TextToName { to, from },
+            (Type::Name, Type::String) => |to, from| Instruction::NameToText { to, from },
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },
             (Type::Double, Type::Int) => |to, from| Instruction::DoubleToInt { to, from },
             (Type::Double, Type::Uint) => |to, from| Instruction::DoubleToUint { to, from },
@@ -800,8 +802,18 @@ impl Compiler<'_> {
 
     /// Whether an expression gives a `double` to the one around it.
     fn is_double(&self, id: ExpressionId) -> bool {
-        let expression = self.body.expressions.get(id.0);
-        expression.and_then(|it| it.converted.or(it.result)) == Some(Type::Double)
+        self.given(id) == Some(Type::Double)
+    }
+
+    /// Whether an expression gives a text to the one around it.
+    fn is_text(&self, id: ExpressionId) -> bool {
+        self.given(id) == Some(Type::String)
+    }
+
+    /// The type of what an expression gives to the one around it.
+    fn given(&self, id: ExpressionId) -> Option<Type> {
+        let expression = self.body.expressions.get(id.0)?;
+        expression.converted.or(expression.result)
     }
 
     pub(super) fn is_struct(&self, id: ExpressionId) -> bool {
