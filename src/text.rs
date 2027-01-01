@@ -5,6 +5,7 @@
 //! makes sure that it is.
 
 mod function;
+pub(crate) mod search;
 
 pub(crate) use function::{TextFunction, TextParameter};
 
@@ -55,15 +56,16 @@ pub(crate) enum Joined {
 }
 
 /// The bytes that stand for a text in a script, whose escape sequences start
-/// with `\`.
-pub(crate) fn unescaped(written: &str, text: &mut Vec<u8>) {
-    let mut rest = written.as_bytes();
+/// with `\`. They are never more than in the script.
+pub(crate) fn unescaped(mut rest: &[u8], text: &mut Vec<u8>) {
     while let [first, after @ ..] = rest {
         rest = after;
-        let (b'\\', [code, after @ ..]) = (*first, after) else {
+        if *first != b'\\' {
             text.push(*first);
             continue;
-        };
+        }
+        // One at the very end stands for nothing.
+        let [code, after @ ..] = after else { break };
         rest = after;
         let byte = match code {
             b'\n' => continue,
@@ -153,9 +155,9 @@ pub(crate) fn part(text: &[u8], start: usize, length: usize) -> &[u8] {
 /// that differ, after something is done to each. The end counts as 0.
 // QUIRK(compare-tells-how-much-texts-differ): seen in UZDoom 5.0.4.
 pub(crate) fn difference(left: &[u8], right: &[u8], of: impl Fn(&u8) -> u8) -> i32 {
-    let length = left.len().max(right.len());
+    let length = left.len().min(right.len());
     let byte = |text: &[u8], index| i32::from(text.get(index).map_or(0, &of));
-    let differences = (0..length).map(|it| byte(left, it) - byte(right, it));
+    let differences = (0..=length).map(|it| byte(left, it) - byte(right, it));
     differences.into_iter().find(|it| *it != 0).unwrap_or(0)
 }
 

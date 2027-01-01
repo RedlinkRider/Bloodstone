@@ -1,8 +1,8 @@
 //! Calls of the functions that every text has.
 
-use super::run::{Shared, Stop, Window, int_to_bits, uint};
+use super::run::{Shared, Stop, Window, int, int_to_bits, uint};
 use crate::bytecode::Register;
-use crate::text::{self, TextFunction};
+use crate::text::{self, TextFunction, search};
 use crate::types::Type;
 
 /// What a function of a text gives.
@@ -11,6 +11,8 @@ enum Made<'text> {
     Number(u64),
     /// A part of the text.
     Part(&'text [u8]),
+    /// What a function writes that gets the text. It is never longer than the text.
+    Written(fn(&[u8], &mut Vec<u8>)),
 }
 
 impl Shared {
@@ -23,29 +25,59 @@ impl Shared {
         from: Register,
     ) -> Result<Option<u64>, Stop> {
         let at = |index: u8| Register(from.0.saturating_add(index));
-        // Reading a few bytes is no work. For the other functions, this is the most
-        // that they look at.
-        let mut length = match function {
-            TextFunction::CodePointCount => self.texts.get(uint(registers, from)).len(),
-            _ => 0,
+        let length = self.texts.get(uint(registers, from)).len();
+        // The most bytes that it looks at. A few are no work.
+        let mut work = match function {
+            TextFunction::Length
+            | TextFunction::IsEmpty
+            | TextFunction::IsNotEmpty
+            | TextFunction::Left
+            | TextFunction::Mid
+            | TextFunction::CharAt
+            | TextFunction::CharCodeAt
+            | TextFunction::ByteAt
+            | TextFunction::Compare
+            | TextFunction::CompareNoCase => 0,
+            TextFunction::CodePointCount
+            | TextFunction::IndexOf
+            | TextFunction::LastIndexOf
+            | TextFunction::RightIndexOf
+            | TextFunction::Filter => length,
         };
         for (index, parameter) in (1..).zip(function.parameters()) {
             if parameter.1 == Type::String {
-                length += self.texts.get(uint(registers, at(index))).len();
+                work += self.texts.get(uint(registers, at(index))).len();
             }
         }
-        self.count_work(length)?;
+        self.count_work(work)?;
+        if let TextFunction::IndexOf | TextFunction::LastIndexOf | TextFunction::RightIndexOf =
+            function
+        {
+            let searched = self.texts.get(uint(registers, at(1)));
+            if !self.has_room(search::memory_for(searched))? {
+                return Ok(None);
+            }
+        }
         let made = self.made(function, registers, at);
-        let part = match made {
+        let most = match made {
             Made::Number(bits) => return Ok(Some(bits)),
-            Made::Part(part) => part,
+            Made::Part(part) => part.len(),
+            Made::Written(_) => length,
         };
-        if !self.has_room(part.len())? {
+        if !self.has_room(most)? {
             return Ok(None);
         }
-        let part = part.to_vec();
-        self.count_new(part.len())?;
-        self.texts.add(part).map(|it| Some(it.into()))
+        let text = match made {
+            Made::Written(write) => {
+                let mut text = Vec::with_capacity(most);
+                write(self.texts.get(uint(registers, from)), &mut text);
+                text
+            }
+            Made::Part(part) => part.to_vec(),
+            Made::Number(_) => Vec::new(),
+        };
+        self.count_new(text.len())?;
+        self.texts.add(text).map(|it| Some(it.into()))
     }
 
     fn made(
@@ -59,8 +91,9 @@ impl Shared {
         // QUIRK(negative-positions-in-a-text): they count as very large ones. Seen
         // in UZDoom 5.0.4.
         let position = |index| uint(registers, at(index)) as usize;
+        let whole = |position: usize| i32::try_from(position).unwrap_or(i32::MAX);
         let number = match function {
-            TextFunction::Length => i32::try_from(text.len()).unwrap_or(i32::MAX),
+            TextFunction::Length => whole(text.len()),
             TextFunction::CodePointCount => text::count_characters(text),
             TextFunction::IsEmpty => text.is_empty().into(),
             TextFunction::IsNotEmpty => (!text.is_empty()).into(),
@@ -72,6 +105,26 @@ impl Shared {
             }
             TextFunction::Compare => text::difference(text, other(), u8::clone),
             TextFunction::CompareNoCase => text::difference(text, other(), u8::to_ascii_lowercase),
+            TextFunction::IndexOf => {
+                let from = int(registers, at(2)).max(0).unsigned_abs() as usize;
+                search::first_start(text, other(), from).map_or(-1, whole)
+            }
+            // QUIRK(lastindexof-gives-the-end): seen in UZDoom 5.0.4.
+            TextFunction::LastIndexOf => {
+                let end = search::last_end(text::part(text, 0, position(2)), other());
+                end.and_then(|it| it.checked_sub(1)).map_or(-1, whole)
+            }
+            TextFunction::RightIndexOf => {
+                let pattern = other();
+                let end = i64::from(int(registers, at(2))).cast_unsigned();
+                // QUIRK(rightindexof-with-a-negative-end): only the sum tells whether it
+                // is inside. Seen in UZDoom 5.0.4.
+                let end = end.wrapping_add(pattern.len() as u64);
+                let end = usize::try_from(end).unwrap_or(usize::MAX);
+                let end = search::last_end(text::part(text, 0, end), pattern);
+                end.map_or(-1, |it| whole(it - pattern.len()))
+            }
+            TextFunction::Filter => return Made::Written(text::unescaped),
             TextFunction::Left => return Made::Part(text::part(text, 0, position(1))),
             TextFunction::Mid => return Made::Part(text::part(text, position(1), position(2))),
             TextFunction::CharAt => return Made::Part(text::part(text, position(1), 1)),

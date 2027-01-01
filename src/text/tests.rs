@@ -3,7 +3,7 @@ use crate::types::Type;
 
 fn read(written: &str) -> Vec<u8> {
     let mut text = Vec::new();
-    unescaped(written, &mut text);
+    unescaped(written.as_bytes(), &mut text);
     text
 }
 
@@ -19,7 +19,7 @@ fn escape_sequences_stand_for_bytes() {
         (r"\x41\X4a\x4g\x\xfff", b"AJ\x04g\x00\xfff"),
         (r"\1012\0\78\377\777", b"A2\x00\x078\xff\xff"),
         // Only a faulty script could end like this.
-        (r"end\", br"end\"),
+        (r"end\", b"end"),
         (r"end\x", b"end\x00"),
     ] {
         assert_eq!(read(written), expected, "{written}");

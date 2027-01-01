@@ -15,6 +15,10 @@ pub(crate) enum TextFunction {
     ByteAt,
     Compare,
     CompareNoCase,
+    IndexOf,
+    LastIndexOf,
+    RightIndexOf,
+    Filter,
 }
 
 /// The name and type of a parameter, and its value if a call leaves it out.
@@ -45,6 +49,11 @@ const fn entry(
 
 const POSITION: &[TextParameter] = &[("pos", Type::Int, None)];
 const OTHER: &[TextParameter] = &[("other", Type::String, None)];
+
+const SEARCHED_BACK: &[TextParameter] = &[
+    ("substr", Type::String, None),
+    ("endIndex", Type::Int, Some(i32::MAX)),
+];
 
 const ALL: &[Entry] = &[
     // QUIRK(the-length-of-a-text-has-no-sign): seen in UZDoom 5.0.4.
@@ -82,6 +91,28 @@ const ALL: &[Entry] = &[
         OTHER,
         Type::Int,
     ),
+    entry(
+        TextFunction::IndexOf,
+        "IndexOf",
+        &[
+            ("substr", Type::String, None),
+            ("startIndex", Type::Int, Some(0)),
+        ],
+        Type::Int,
+    ),
+    entry(
+        TextFunction::LastIndexOf,
+        "LastIndexOf",
+        SEARCHED_BACK,
+        Type::Int,
+    ),
+    entry(
+        TextFunction::RightIndexOf,
+        "RightIndexOf",
+        SEARCHED_BACK,
+        Type::Int,
+    ),
+    entry(TextFunction::Filter, "Filter", &[], Type::String),
 ];
 
 impl TextFunction {

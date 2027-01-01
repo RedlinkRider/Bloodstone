@@ -77,7 +77,7 @@ impl Checker<'_, '_> {
     pub(super) fn text(&mut self, parts: &[&str], span: Span) -> Found {
         let mut text = Vec::new();
         for part in parts {
-            unescaped(part, &mut text);
+            unescaped(part.as_bytes(), &mut text);
         }
         let id = self.shared.texts.add(text);
         self.add(ExpressionKind::Text(id), Some(Type::String), span)

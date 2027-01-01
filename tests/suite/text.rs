@@ -288,6 +288,20 @@ fn a_constant_text_has_functions() {
     assert_eq!(session.call(&function, (), &mut ()), Ok(123));
 }
 
+// UZDoom 5.0.4 reads what stands in memory before the text.
+#[test]
+fn nothing_is_searched_before_a_text() {
+    let script = "class T { static int F(string a, int from) { return a.IndexOf(\"b\", from); }
+        static int G(int from) { return F(\"abc\", from); } }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let function = program.function::<(i32,), i32>("T", "G").unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+
+    for from in [-1, -2, i32::MIN] {
+        assert_eq!(session.call(&function, (from,), &mut ()), Ok(1));
+    }
+}
+
 #[test]
 fn an_error_points_at_all_parts_of_a_text() {
     let script = "class T { static int F() { return \"ab\" \"cd\"; } }";

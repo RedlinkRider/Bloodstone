@@ -568,6 +568,14 @@ It gives a byte as a number from -128 to 127, and so -23 for `"\xe9"`. `ByteAt` 
 
 `Compare` gives the difference between the first two bytes that differ, and not only its sign: `"a"` and `"c"` give -2. Behind the end of a text, the byte counts as 0. `CompareNoCase` does the same, with the letters A to Z as small ones.
 
+### LastIndexOf gives the end
+
+It gives the position of the last byte of what it finds, not of the first: `text.LastIndexOf("bc")` is 5 for `"abcabc"`. Its second argument is where the match has to end at the latest. `RightIndexOf` gives the first byte, which is 4.
+
+### RightIndexOf with a negative end
+
+It adds the length of the searched text to the second argument, and then looks at the whole text if the sum is negative. So `text.RightIndexOf("a", -2)` searches everything, but `text.RightIndexOf("a", -1)` finds nothing.
+
 ### A number in a text has 19 digits at most
 
 A fraction that becomes a part of a text has five digits behind the point, and a half goes up: `0.015625` becomes `0.01563`. Behind 18 or 19 digits in all, only zeros follow, so a third of `1e18` ends in zeros instead of its real digits. In rare cases the last digit before those zeros is off by one in UZDoom, which Bloodstone does not copy. What is not a number is always `NaN` in Bloodstone, and sometimes `-NaN` in UZDoom.
@@ -771,6 +779,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 ### The truth of a text
 
 `if (text)` works, but UZDoom hangs while loading if a variable with text has to become a `bool` in another way, as in `!text` or `bool found = text;`. In Bloodstone, all of them ask whether the text is not empty.
+
+### IndexOf with a negative start
+
+UZDoom reads what stands in memory before the text. Bloodstone starts at 0.
 
 ### A function of a constant text
 

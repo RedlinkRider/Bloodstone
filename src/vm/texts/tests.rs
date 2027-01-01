@@ -217,9 +217,19 @@ fn a_part_is_a_new_text() {
     // Nothing is made for an empty part, and there has to be room for the others.
     let nothing = shared.call_text(TextFunction::Left, &window(&[2, 0]), R0);
     assert_eq!(nothing, Ok(Some(0)));
-    shared.max_memory = 1;
     shared.texts.has_new = false;
+    let bytes = shared.texts.bytes();
+    shared.max_memory = bytes + 2;
     assert_eq!(mid(&mut shared), Err(Stop::Memory));
+    // The same goes for what searching needs, and for texts that are as long.
+    for function in [TextFunction::IndexOf, TextFunction::Filter] {
+        shared.max_memory = bytes + TEXT_BYTES + 2;
+        let result = shared.call_text(function, &registers, R0);
+        assert_eq!(result, Err(Stop::Memory), "{function:?}");
+        shared.max_memory = bytes + TEXT_BYTES + 24;
+        assert!(shared.call_text(function, &registers, R0).is_ok());
+        shared.texts.has_new = false;
+    }
 }
 
 #[test]
@@ -233,6 +243,9 @@ fn looking_at_a_text_is_work() {
         (TextFunction::ByteAt, 0),
         (TextFunction::CodePointCount, 100),
         (TextFunction::Compare, 100),
+        (TextFunction::IndexOf, 200),
+        (TextFunction::LastIndexOf, 200),
+        (TextFunction::RightIndexOf, 200),
     ] {
         shared.instructions_left = left;
         shared.call_text(function, &registers, R0).unwrap();
