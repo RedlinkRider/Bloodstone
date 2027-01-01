@@ -143,6 +143,17 @@ impl Bytecode {
                 let text = String::from_utf8_lossy(text.map(|it| &**it).unwrap_or_default());
                 writeln!(out, "load.text r{} = \"{}\"", to.0, shortened(&text))
             }
+            Instruction::LoadName { to, name } => {
+                let name = name.id().and_then(|it| self.names.text(it));
+                let name = String::from_utf8_lossy(name.unwrap_or(b"None"));
+                writeln!(out, "load.name r{} = '{}'", to.0, shortened(&name))
+            }
+            Instruction::TextToName { to, from } => {
+                writeln!(out, "to.name   r{} = r{}", to.0, from.0)
+            }
+            Instruction::NameToText { to, from } => {
+                writeln!(out, "to.text   r{} = r{}", to.0, from.0)
+            }
             Instruction::CompareText {
                 to,
                 left,

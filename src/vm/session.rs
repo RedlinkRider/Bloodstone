@@ -4,6 +4,7 @@ use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
 use super::convert::{Arguments, Returned};
+use super::names::SessionNames;
 use super::natives::{Call, LinkError, Natives, Run};
 use super::objects::Object;
 use super::program::{FunctionHandle, Loaded, Program};
@@ -34,12 +35,14 @@ impl<H> Session<H> {
         natives: &Natives<H>,
         limits: Limits,
     ) -> Result<Self, LinkError> {
-        let texts = program.loaded().bytecode.texts.clone();
+        let bytecode = &program.loaded().bytecode;
+        let texts = Texts::new(bytecode.texts.clone());
+        let names = SessionNames::new(bytecode.names.clone());
         Ok(Self {
             program: program.clone(),
             natives: natives.link(program.loaded())?,
             limits,
-            machine: Machine::new(Texts::new(texts)),
+            machine: Machine::new(texts, names),
         })
     }
 
@@ -145,7 +148,10 @@ impl<H> Session<H> {
     /// all of them together.
     pub fn collect(&mut self, host: &mut H) -> Result<(), CallError> {
         let texts = self.machine.shared.texts.bytes();
-        if !self.machine.objects().is_due(texts, self.limits.memory) {
+        // Names are never freed, so they only leave less memory for the rest.
+        let memory = self.limits.memory;
+        let memory = memory.saturating_sub(self.machine.shared.names.bytes());
+        if !self.machine.objects().is_due(texts, memory) {
             return Ok(());
         }
         let program = self.program.clone();
@@ -253,9 +259,12 @@ impl Limits {
         }
     }
 
-    /// How many bytes the values of all running functions and the objects and
-    /// texts of the scripts may take together. The default is 64 MiB. Nothing runs with less
-    /// than 2 KiB.
+    /// How many bytes the values of all running functions and the objects, texts and
+    /// names of the scripts may take together. The default is 64 MiB. Nothing runs with
+    /// less than 2 KiB.
+    ///
+    /// Names that scripts make while running are never freed. A session whose scripts
+    /// make millions of them has no memory left at some point, and needs a new start.
     #[must_use]
     pub const fn with_memory(self, memory: usize) -> Self {
         Self { memory, ..self }
@@ -296,8 +305,8 @@ pub enum CallErrorKind {
     /// More functions of the host called each other through scripts than the
     /// [limits](Limits) allow.
     TooManyNestedHostCalls,
-    /// The values of the functions, the objects and the texts took more memory than the
-    /// [limits](Limits) allow.
+    /// The values of the functions, the objects, the texts and the names took more
+    /// memory than the [limits](Limits) allow.
     TooMuchMemory,
     /// The script used a variable of `null` instead of an object.
     NullObject,

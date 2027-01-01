@@ -101,6 +101,10 @@ impl Bytecode {
                     exists(to) && end.is_some_and(|it| it <= code.registers)
                 }
                 Instruction::LoadText { to, text } => exists(to) && text.index() < self.texts.len(),
+                Instruction::LoadName { to, name } => {
+                    let is_there = |it| self.names.text(it).is_some();
+                    exists(to) && name.id().is_none_or(is_there)
+                }
                 Instruction::MoveRow { to, from, width }
                 | Instruction::NegVector { to, from, width } => row(to, width) && row(from, width),
                 Instruction::AddVector {
@@ -170,6 +174,8 @@ impl Bytecode {
                 | Instruction::DoubleToFloat { to, from }
                 | Instruction::AddConstantInt { to, from, .. }
                 | Instruction::PlaceOfRegister { to, from }
+                | Instruction::TextToName { to, from }
+                | Instruction::NameToText { to, from }
                 | Instruction::NegInt { to, from }
                 | Instruction::NotInt { to, from }
                 | Instruction::IsZero { to, from }

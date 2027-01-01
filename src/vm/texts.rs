@@ -309,6 +309,18 @@ pub(super) fn use_text(
             };
             set(registers, to, number.into());
         }
+        Instruction::TextToName { to, from } => {
+            let Some(name) = shared.name_of_text(uint(registers, from))? else {
+                return Ok(false);
+            };
+            set(registers, to, name.into());
+        }
+        Instruction::NameToText { to, from } => {
+            let Some(number) = shared.text_of_name(uint(registers, from))? else {
+                return Ok(false);
+            };
+            set(registers, to, number.into());
+        }
         Instruction::Text { to, from, function } => {
             let Some((bits, second)) = shared.call_text(function, registers, from)? else {
                 return Ok(false);

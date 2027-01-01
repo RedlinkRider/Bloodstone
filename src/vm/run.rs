@@ -1,5 +1,6 @@
 //! The loop that carries out instructions.
 
+use super::names::SessionNames;
 use super::natives::{Call, Run};
 use super::objects::{Objects, bytes as object_bytes};
 use super::out::NativeCall;
@@ -98,17 +99,18 @@ pub(super) struct Shared {
     pub(super) instructions_left: u64,
     pub(super) objects: Objects,
     pub(super) texts: Texts,
+    pub(super) names: SessionNames,
     /// How many bytes the registers of all running calls take.
     pub(super) register_bytes: usize,
-    /// The same for these and the objects and texts.
+    /// The same for these and the objects, texts and names.
     pub(super) max_memory: usize,
 }
 
 impl Shared {
     /// How many more bytes may be used.
     pub(super) const fn available(&self) -> usize {
-        let used = self.register_bytes + self.objects.bytes() + self.texts.bytes();
-        self.max_memory.saturating_sub(used)
+        let values = self.objects.bytes() + self.texts.bytes() + self.names.bytes();
+        self.max_memory.saturating_sub(self.register_bytes + values)
     }
 }
 
@@ -126,9 +128,10 @@ struct Frame {
 pub(super) type Window = [u64; MAX_REGISTERS];
 
 impl Machine {
-    pub(super) fn new(texts: Texts) -> Self {
+    pub(super) fn new(texts: Texts, names: SessionNames) -> Self {
         let shared = Shared {
             texts,
+            names,
             ..Shared::default()
         };
         Self {
@@ -673,8 +676,11 @@ fn run_function(
                 set_double(registers, to, *value.ok_or(Stop::Broken)?);
             }
             Instruction::LoadText { to, text } => set(registers, to, text.0.into()),
+            Instruction::LoadName { to, name } => set(registers, to, name.0.into()),
             Instruction::CompareText { .. }
             | Instruction::JoinText { .. }
+            | Instruction::TextToName { .. }
+            | Instruction::NameToText { .. }
             | Instruction::Text { .. } => {
                 if !use_text(*instruction, registers, shared)? {
                     *next -= 1;

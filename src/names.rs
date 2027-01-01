@@ -13,13 +13,36 @@ const MAX_STEPS: usize = 32;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) struct NameId(u32);
 
+/// A name as a value of a script. 0 is `'None'`, which stands for no name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct NameValue(pub(crate) u32);
+
+impl NameValue {
+    pub(crate) const NONE: Self = Self(0);
+
+    /// Whether a name with this spelling is no name.
+    pub(crate) const fn is_none(name: &[u8]) -> bool {
+        name.eq_ignore_ascii_case(b"None")
+    }
+
+    /// The value of a name in the table.
+    pub(crate) const fn of(id: NameId) -> Self {
+        Self(id.0.saturating_add(1))
+    }
+
+    /// The opposite of [`Self::of`].
+    pub(crate) fn id(self) -> Option<NameId> {
+        self.0.checked_sub(1).map(NameId)
+    }
+}
+
 impl NameId {
     pub(crate) fn index(self) -> usize {
         usize::try_from(self.0).unwrap_or(usize::MAX)
     }
 }
 
-/// All names of a program, without regard to case.
+/// A table of names, without regard to case.
 ///
 /// `rustc-hash` is fast but predictable: a hostile script can choose names
 /// that all belong in the same place, so that each search passes all of them.
@@ -36,17 +59,17 @@ pub(crate) struct Names {
 
 #[derive(Debug)]
 struct Entry {
-    /// In lower case.
-    text: Box<str>,
+    /// As it was spelled when it was added.
+    text: Box<[u8]>,
     /// The name added to the same place before this one.
     previous: Option<NameId>,
 }
 
 impl Names {
     /// The number of a name, which is added if it is new.
-    pub(crate) fn add(&mut self, name: &str) -> NameId {
-        let text = name.to_ascii_lowercase();
-        let (found, steps) = self.search(&text);
+    pub(crate) fn add(&mut self, name: impl AsRef<[u8]>) -> NameId {
+        let name = name.as_ref();
+        let (found, steps) = self.search(name);
         if steps > MAX_STEPS && self.keyed.is_none() {
             self.keyed = Some(RandomState::new());
             self.arrange(self.places.len());
@@ -54,10 +77,10 @@ impl Names {
         if let Some(id) = found {
             return id;
         }
-        // Each name takes at least one byte of a script, and the positions in
-        // all scripts together fit in 32 bits.
+        // Each name of a program takes at least one byte of a script, and the positions
+        // in all scripts together fit in 32 bits. Those of a session need memory.
         let id = NameId(u32::try_from(self.entries.len()).unwrap_or(u32::MAX));
-        let (text, previous) = (text.into(), None);
+        let (text, previous) = (name.into(), None);
         self.entries.push(Entry { text, previous });
         if self.entries.len() > self.places.len() {
             self.arrange((self.places.len() * 2).max(64));
@@ -68,19 +91,28 @@ impl Names {
     }
 
     /// The number of a name, if it was added.
-    pub(crate) fn find(&self, name: &str) -> Option<NameId> {
-        self.search(&name.to_ascii_lowercase()).0
+    pub(crate) fn find(&self, name: impl AsRef<[u8]>) -> Option<NameId> {
+        self.search(name.as_ref()).0
     }
 
-    /// Finds a name in lower case, and tells how many others were passed.
-    fn search(&self, text: &str) -> (Option<NameId>, usize) {
+    /// A name as it was spelled when it was added.
+    pub(crate) fn text(&self, id: NameId) -> Option<&[u8]> {
+        self.entries.get(id.index()).map(|it| &*it.text)
+    }
+
+    pub(crate) const fn count(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Finds a name, and tells how many others were passed.
+    fn search(&self, name: &[u8]) -> (Option<NameId>, usize) {
         let mut steps = 0;
-        let mut next = self.places.get(self.place(text)).copied().flatten();
+        let mut next = self.places.get(self.place(name)).copied().flatten();
         while let Some(id) = next {
             let Some(entry) = self.entries.get(id.index()) else {
                 break;
             };
-            if *entry.text == *text {
+            if entry.text.eq_ignore_ascii_case(name) {
                 return (Some(id), steps);
             }
             steps += 1;
@@ -89,11 +121,12 @@ impl Names {
         (None, steps)
     }
 
-    /// Where a name in lower case belongs.
-    fn place(&self, text: &str) -> usize {
+    /// Where a name belongs.
+    fn place(&self, name: &[u8]) -> usize {
+        let name = name.to_ascii_lowercase();
         let hash = self.keyed.as_ref().map_or_else(
-            || FxBuildHasher.hash_one(text),
-            |keyed| keyed.hash_one(text),
+            || FxBuildHasher.hash_one(&name),
+            |keyed| keyed.hash_one(&name),
         );
         let last = u64::try_from(self.places.len().saturating_sub(1)).unwrap_or(u64::MAX);
         usize::try_from(hash & last).unwrap_or(0)
@@ -109,8 +142,7 @@ impl Names {
 
     /// Puts a name in its place, before those that are there already.
     fn link(&mut self, id: NameId) {
-        let text = self.entries.get(id.index()).map(|entry| &*entry.text);
-        let place = self.place(text.unwrap_or_default());
+        let place = self.place(self.text(id).unwrap_or_default());
         if let (Some(entry), Some(place)) =
             (self.entries.get_mut(id.index()), self.places.get_mut(place))
         {

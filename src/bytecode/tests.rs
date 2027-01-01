@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::maths::{Extreme, Maths};
+use crate::names::{NameValue, Names};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
 use crate::text::{Joined, TextFunction, TextRelation};
@@ -64,6 +65,8 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         },
         virtuals: Arc::default(),
     };
+    let mut names = Names::default();
+    names.add("Imp");
     Bytecode {
         classes: vec![class],
         functions: vec![
@@ -72,6 +75,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
             function("One", 1, true, code(registers, instructions)),
         ],
         texts: Arc::new(vec!["".as_bytes().into(), "a\nb".as_bytes().into()]),
+        names: Arc::new(names),
     }
 }
 
@@ -1294,6 +1298,50 @@ fn what_is_joined_has_all_its_registers() {
     for (instruction, width) in joined(R1).zip(widths) {
         assert!(program(1 + width, &[instruction, end]).verify().is_ok());
         assert!(program(width, &[instruction, end]).verify().is_err());
+    }
+}
+
+#[test]
+fn names_are_listed_and_have_to_exist() {
+    let end = Instruction::ReturnValue { from: R0 };
+    let load = |to, number| Instruction::LoadName {
+        to,
+        name: NameValue(number),
+    };
+    let to_name = |to, from| Instruction::TextToName { to, from };
+    let to_text = |to, from| Instruction::NameToText { to, from };
+    let instructions = [
+        load(R0, 1),
+        load(R1, 0),
+        to_text(R1, R0),
+        to_name(R0, R1),
+        end,
+    ];
+    let bytecode = program(2, &instructions);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let mut text = String::new();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  load.name r0 = 'Imp'
+   1  a.zs:1  load.name r1 = 'None'
+   2  a.zs:1  to.text   r1 = r0
+   3  a.zs:1  to.name   r0 = r1
+   4  a.zs:1  return    r0
+";
+    assert_eq!(text, expected);
+    for faulty in [
+        load(R0, 2),
+        load(R2, 0),
+        to_name(R2, R0),
+        to_name(R0, R2),
+        to_text(R2, R0),
+        to_text(R0, R2),
+    ] {
+        let bytecode = program(2, &[faulty, end]);
+        assert!(bytecode.verify().is_err(), "{faulty:?}");
     }
 }
 

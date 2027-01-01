@@ -469,7 +469,7 @@ impl<'all, 'text> Scope<'all, 'text> {
     /// The class whose name stands in quotes behind `word`.
     fn class_quoted(&mut self, id: ExpressionId, word: &str) -> Option<ClassId> {
         let message = if let Some(text) = self.quoted_at(id) {
-            let class = self.names.find(&text).and_then(|it| self.index.class(it));
+            let class = self.names.find(&*text).and_then(|it| self.index.class(it));
             if class.is_some() {
                 return class;
             }

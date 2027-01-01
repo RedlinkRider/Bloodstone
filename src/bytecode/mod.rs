@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use crate::error::shortened;
 use crate::maths::{Extreme, Maths};
+use crate::names::{NameValue, Names};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::text::{Joined, TextFunction, TextRelation};
@@ -25,6 +26,8 @@ pub(crate) struct Bytecode {
     /// The constant texts, each at the place that its [`TextId`] names. The first
     /// one is empty.
     pub(crate) texts: Arc<Vec<Arc<[u8]>>>,
+    /// The names that are known while loading.
+    pub(crate) names: Arc<Names>,
 }
 
 /// What the virtual machine has to know of a class.
@@ -256,6 +259,24 @@ pub(crate) enum Instruction {
     LoadText {
         to: Register,
         text: TextId,
+    },
+    /// Loads the number of a name that is known while loading.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    LoadName {
+        to: Register,
+        name: NameValue,
+    },
+    /// Finds the name with that text, or adds it.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    TextToName {
+        to: Register,
+        from: Register,
+    },
+    /// Makes a text of a name.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    NameToText {
+        to: Register,
+        from: Register,
     },
     /// Sets `to` to 1 if it is so for two texts, otherwise to 0.
     CompareText {
@@ -715,6 +736,9 @@ impl Instruction {
             | Self::IsNotZero { to, .. }
             | Self::LoadDouble { to, .. }
             | Self::LoadText { to, .. }
+            | Self::LoadName { to, .. }
+            | Self::TextToName { to, .. }
+            | Self::NameToText { to, .. }
             | Self::CompareText { to, .. }
             | Self::JoinText { to, .. }
             | Self::Text { to, .. }

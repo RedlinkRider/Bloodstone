@@ -2,7 +2,7 @@ use std::hash::BuildHasher;
 
 use rustc_hash::FxBuildHasher;
 
-use super::{MAX_STEPS, Names};
+use super::{MAX_STEPS, NameValue, Names};
 
 /// The most names that a search in this table can pass.
 fn longest_search(names: &Names) -> usize {
@@ -26,10 +26,37 @@ fn names_are_the_same_in_any_case() {
 }
 
 #[test]
+fn a_name_keeps_its_first_spelling() {
+    let mut names = Names::default();
+    let imp = names.add("Imp");
+    let broken = names.add(b"\xC3");
+    names.add("IMP");
+
+    assert_eq!(names.count(), 2);
+    assert_eq!(names.text(imp), Some(&b"Imp"[..]));
+    assert_eq!(names.text(broken), Some(&b"\xC3"[..]));
+    // Only the letters A to Z are the same in any case.
+    assert_eq!(names.find("\u{E9}"), names.find("missing"));
+    names.add("\u{E9}");
+    assert_eq!(names.find("\u{C9}"), None);
+}
+
+#[test]
+fn no_name_has_the_number_0() {
+    let mut names = Names::default();
+    let value = NameValue::of(names.add("Imp"));
+    assert_eq!(value, NameValue(1));
+    assert_eq!(value.id(), names.find("imp"));
+    assert_eq!(NameValue::NONE.id(), None);
+    assert!(NameValue::is_none(b"nONE"));
+    assert!(!NameValue::is_none(b""));
+}
+
+#[test]
 fn ordinary_names_keep_the_fast_hashing() {
     let mut names = Names::default();
     for index in 0..50_000 {
-        assert_eq!(names.add(&format!("Name{index}")).index(), index);
+        assert_eq!(names.add(format!("Name{index}")).index(), index);
     }
 
     assert!(names.keyed.is_none());
@@ -43,7 +70,7 @@ fn ordinary_names_keep_the_fast_hashing() {
 fn hostile_names_cannot_make_searches_long() {
     let hostile: Vec<_> = (0_u32..)
         .map(|index| format!("x{index}"))
-        .filter(|name| FxBuildHasher.hash_one(name.as_str()).is_multiple_of(1024))
+        .filter(|name| FxBuildHasher.hash_one(name.as_bytes()).is_multiple_of(1024))
         .take(500)
         .collect();
     let mut names = Names::default();
