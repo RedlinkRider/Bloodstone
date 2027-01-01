@@ -131,3 +131,46 @@ fn functions_are_found_by_their_names() {
     assert_eq!(TextFunction::Mid.result(), Type::String);
     assert_eq!(TextFunction::Mid.width(), 3);
 }
+
+#[test]
+fn characters_are_encoded() {
+    for character in ['a', '\u{80}', '\u{ffff}', '\u{1f600}', '\u{10ffff}'] {
+        let expected = character.to_string().into_bytes();
+        assert_eq!(encoded(u32::from(character).cast_signed()), expected);
+    }
+    // All seen in UZDoom 5.0.4.
+    assert_eq!(encoded(0xD800), [237, 160, 128]);
+    assert_eq!(encoded(0xDFFF), [237, 191, 191]);
+    for none in [0, -1, 0x11_0000] {
+        assert_eq!(encoded(none), []);
+    }
+}
+
+#[test]
+fn the_last_character_is_left_out() {
+    for (text, expected) in [
+        (&b"abc"[..], &b"ab"[..]),
+        (b"a", b""),
+        (b"", b""),
+        (b"a\xc3\xa9", b"a"),
+        (b"a\xe9", b"a"),
+        (b"a\x80\x80", b""),
+        (b"\x80\x80", b""),
+    ] {
+        assert_eq!(without_last(text), expected, "{text:?}");
+    }
+}
+
+#[test]
+fn ends_are_stripped() {
+    let strip = |text, junk, left, right| stripped(text, junk, left, right);
+    assert_eq!(strip(b" \ta b\n ", b"", true, true), b"a b");
+    assert_eq!(strip(b" \ta b\n ", b"", true, false), b"a b\n ");
+    assert_eq!(strip(b" \ta b\n ", b"", false, true), b" \ta b");
+    assert_eq!(strip(b"xyaxy", b"yx", true, true), b"a");
+    assert_eq!(strip(b" a ", b"x", true, true), b" a ");
+    assert_eq!(strip(b"   ", b"", true, true), b"");
+    assert_eq!(strip(b"   ", b"", true, false), b"");
+    assert_eq!(strip(b"   ", b"", false, true), b" ");
+    assert_eq!(strip(b"", b"", false, true), b"");
+}

@@ -576,6 +576,14 @@ It gives the position of the last byte of what it finds, not of the first: `text
 
 It adds the length of the searched text to the second argument, and then looks at the whole text if the sum is negative. So `text.RightIndexOf("a", -2)` searches everything, but `text.RightIndexOf("a", -1)` finds nothing.
 
+### StripRight leaves one character
+
+It never looks at the first character, so `"   "` becomes `" "`. `StripLeft` and `StripLeftRight` leave nothing.
+
+### Halves of characters can be appended
+
+`AppendCharacter` accepts the numbers from 0xD800 to 0xDFFF, which UTF-16 uses in pairs for other characters. UTF-8 should never contain them, so a program outside UZDoom may refuse the text. Other numbers without a character append nothing.
+
 ### IsInt knows only one way to write 0
 
 `IsInt` is true for `"0"`, but false for `" 0"` and `"-0"`. It is also true for numbers that are too large for an `int`.

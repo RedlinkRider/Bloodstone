@@ -152,6 +152,66 @@ pub(crate) fn part(text: &[u8], start: usize, length: usize) -> &[u8] {
     rest.get(..length).unwrap_or(rest)
 }
 
+/// The bytes of a character. Nothing if there is none with this number.
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
+pub(crate) fn encoded(character: i32) -> Vec<u8> {
+    let code = u32::try_from(character).ok().filter(|it| *it != 0);
+    match code {
+        // One half of a character in UTF-16, which UTF-8 has no place for.
+        // QUIRK(halves-of-characters-can-be-appended): seen in UZDoom 5.0.4.
+        Some(0xD800..0xE000) => {
+            let [low, high, ..] = character.to_le_bytes();
+            let middle = (high & 0x0F) << 2 | low >> 6;
+            vec![0xED, 0x80 | middle, 0x80 | low & 0x3F]
+        }
+        _ => match code.and_then(char::from_u32) {
+            Some(it) => it.to_string().into_bytes(),
+            None => Vec::new(),
+        },
+    }
+}
+
+/// A text without its last character.
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
+pub(crate) fn without_last(text: &[u8]) -> &[u8] {
+    let start = text.iter().rposition(|it| !(0x80..0xC0).contains(it));
+    text.get(..start.unwrap_or(0)).unwrap_or_default()
+}
+
+/// A text without the bytes at its ends that are among `junk`, or without spaces if
+/// that is empty.
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
+pub(crate) fn stripped<'text>(
+    text: &'text [u8],
+    junk: &[u8],
+    at_start: bool,
+    at_end: bool,
+) -> &'text [u8] {
+    // Looking in a table takes no longer for more junk.
+    let mut is_junk = [false; 256];
+    for byte in if junk.is_empty() {
+        b" \t\n\x0b\x0c\r"
+    } else {
+        junk
+    } {
+        if let Some(entry) = is_junk.get_mut(usize::from(*byte)) {
+            *entry = true;
+        }
+    }
+    let stays = |it: &u8| !is_junk.get(usize::from(*it)).copied().unwrap_or(false);
+    let (mut start, mut end) = (0, text.len());
+    if at_start {
+        start = text.iter().position(stays).unwrap_or(end);
+    }
+    if at_end {
+        // QUIRK(stripright-leaves-one-character): it never looks at the first one. Seen
+        // in UZDoom 5.0.4.
+        let least = text.len().min(1);
+        end = text.iter().rposition(stays).map_or(least, |it| it + 1);
+    }
+    text.get(start..end).unwrap_or_default()
+}
+
 /// 0 if two texts are the same. Otherwise the difference between the first two bytes
 /// that differ, after something is done to each. The end counts as 0.
 // QUIRK(compare-tells-how-much-texts-differ): seen in UZDoom 5.0.4.

@@ -25,6 +25,29 @@ fn the_results_are_those_of_comparing_everywhere() {
 }
 
 #[test]
+fn matches_are_replaced() {
+    for text in all().map(|it| String::from_utf8(it).unwrap()) {
+        for pattern in all().filter(|it| (1..5).contains(&it.len())) {
+            let pattern = String::from_utf8(pattern).unwrap();
+            for with in ["", "a", "aba"] {
+                let expected = text.replace(&pattern, with);
+                let [text, pattern, with] = [&text, &pattern, with].map(str::as_bytes);
+                let mut found = Vec::new();
+                match Replaced::new(text, pattern, with) {
+                    Some(it) => {
+                        it.write(&mut found);
+                        assert_eq!(found.len(), it.length);
+                    }
+                    None => found.extend(text),
+                }
+                assert_eq!(found, expected.as_bytes(), "{text:?} {pattern:?}");
+            }
+        }
+    }
+    assert!(Replaced::new(b"ab", b"", b"c").is_none());
+}
+
+#[test]
 fn nothing_is_found_behind_the_end() {
     assert_eq!(first_start(b"", b"", 0), Some(0));
     assert_eq!(first_start(b"", b"a", 0), None);
