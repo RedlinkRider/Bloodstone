@@ -19,6 +19,10 @@ pub(crate) enum TextFunction {
     LastIndexOf,
     RightIndexOf,
     Filter,
+    IsInt,
+    IsDouble,
+    ToInt,
+    ToDouble,
 }
 
 /// The name and type of a parameter, and its value if a call leaves it out.
@@ -113,6 +117,15 @@ const ALL: &[Entry] = &[
         Type::Int,
     ),
     entry(TextFunction::Filter, "Filter", &[], Type::String),
+    entry(TextFunction::IsInt, "IsInt", &[], Type::Bool),
+    entry(TextFunction::IsDouble, "IsDouble", &[], Type::Bool),
+    entry(
+        TextFunction::ToInt,
+        "ToInt",
+        &[("base", Type::Int, Some(0))],
+        Type::Int,
+    ),
+    entry(TextFunction::ToDouble, "ToDouble", &[], Type::Double),
 ];
 
 impl TextFunction {

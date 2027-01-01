@@ -246,6 +246,10 @@ fn looking_at_a_text_is_work() {
         (TextFunction::IndexOf, 200),
         (TextFunction::LastIndexOf, 200),
         (TextFunction::RightIndexOf, 200),
+        (TextFunction::IsInt, 100),
+        (TextFunction::IsDouble, 100),
+        (TextFunction::ToInt, 100),
+        (TextFunction::ToDouble, 100),
     ] {
         shared.instructions_left = left;
         shared.call_text(function, &registers, R0).unwrap();

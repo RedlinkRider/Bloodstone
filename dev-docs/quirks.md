@@ -576,6 +576,18 @@ It gives the position of the last byte of what it finds, not of the first: `text
 
 It adds the length of the searched text to the second argument, and then looks at the whole text if the sum is negative. So `text.RightIndexOf("a", -2)` searches everything, but `text.RightIndexOf("a", -1)` finds nothing.
 
+### IsInt knows only one way to write 0
+
+`IsInt` is true for `"0"`, but false for `" 0"` and `"-0"`. It is also true for numbers that are too large for an `int`.
+
+### IsDouble and ToDouble disagree
+
+`IsDouble` is true for texts without any digit, such as `""` and `"-"`, and for `"1d3"`, of which `ToDouble` reads only the `1`. It is false for `"5."`, `"inf"` and `"0x1F"`, which `ToDouble` reads as 5, infinity and 31.
+
+### ToInt drops the upper half
+
+`ToInt` reads a number with 64 bits and keeps the lower 32, so `"99999999999"` gives 1215752191. Only a number that does not fit 64 bits becomes the largest or smallest one first, which then gives -1 or 0. What follows the number is ignored, and without one the result is 0. A `0` at the start means a number with base 8, as in `"010"`, unless the call gives another base.
+
 ### A number in a text has 19 digits at most
 
 A fraction that becomes a part of a text has five digits behind the point, and a half goes up: `0.015625` becomes `0.01563`. Behind 18 or 19 digits in all, only zeros follow, so a third of `1e18` ends in zeros instead of its real digits. In rare cases the last digit before those zeros is off by one in UZDoom, which Bloodstone does not copy. What is not a number is always `NaN` in Bloodstone, and sometimes `-NaN` in UZDoom.
@@ -783,6 +795,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 ### IndexOf with a negative start
 
 UZDoom reads what stands in memory before the text. Bloodstone starts at 0.
+
+### Binary numbers in ToInt
+
+Whether `"0b11"` gives 3 or 0 depends on the C library that UZDoom was built with. Bloodstone gives 0.
 
 ### A function of a constant text
 

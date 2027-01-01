@@ -5,6 +5,7 @@
 //! makes sure that it is.
 
 mod function;
+pub(crate) mod number;
 pub(crate) mod search;
 
 pub(crate) use function::{TextFunction, TextParameter};

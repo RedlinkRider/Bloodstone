@@ -2,7 +2,7 @@
 
 use super::run::{Shared, Stop, Window, int, int_to_bits, uint};
 use crate::bytecode::Register;
-use crate::text::{self, TextFunction, search};
+use crate::text::{self, TextFunction, number, search};
 use crate::types::Type;
 
 /// What a function of a text gives.
@@ -42,7 +42,11 @@ impl Shared {
             | TextFunction::IndexOf
             | TextFunction::LastIndexOf
             | TextFunction::RightIndexOf
-            | TextFunction::Filter => length,
+            | TextFunction::Filter
+            | TextFunction::IsInt
+            | TextFunction::IsDouble
+            | TextFunction::ToInt
+            | TextFunction::ToDouble => length,
         };
         for (index, parameter) in (1..).zip(function.parameters()) {
             if parameter.1 == Type::String {
@@ -124,6 +128,10 @@ impl Shared {
                 let end = search::last_end(text::part(text, 0, end), pattern);
                 end.map_or(-1, |it| whole(it - pattern.len()))
             }
+            TextFunction::IsInt => number::is_int(text).into(),
+            TextFunction::IsDouble => number::is_double(text).into(),
+            TextFunction::ToInt => number::to_int(text, int(registers, at(1))),
+            TextFunction::ToDouble => return Made::Number(number::to_double(text).to_bits()),
             TextFunction::Filter => return Made::Written(text::unescaped),
             TextFunction::Left => return Made::Part(text::part(text, 0, position(1))),
             TextFunction::Mid => return Made::Part(text::part(text, position(1), position(2))),
