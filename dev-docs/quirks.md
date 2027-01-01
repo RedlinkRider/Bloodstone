@@ -620,6 +620,38 @@ A fraction that becomes a part of a text has five digits behind the point, and a
 
 The precision of `%g` counts digits, but UZDoom applies it to the word too: `%.1g` shows infinity as `I`, and `%.2g` as `In`.
 
+### A format forgets that a uint has no sign
+
+`String.Format("%d", x)` shows a `uint` of 4000000000 as `-294967296`, and so do `%f` and `%g`, as a format treats every `uint` as an `int`. Only `%u` and the letters for other bases show it right.
+
+### A format can end too early
+
+A `%` without a letter behind it ends the text: `"100%"` becomes `100`, and `"a%5"` becomes `a`. Write `%%` for a percent sign.
+
+### Unknown places in a format stay
+
+A `%` with a letter that means nothing stays as it is, and uses no value: `"%q %d"` with 6 becomes `%q 6`. This includes letters for the size of a number, as in `%ld`, which C has.
+
+### The order of options in a format
+
+Signs such as `-` and `+` come first, then one `0`, the width, and the precision. If something else follows, UZDoom shows that part of the format instead of the value: `"%0-5d"` becomes `-5d`, and `"%5+d"` becomes `+d`. The value counts as used.
+
+### Upper case F in a format
+
+`%F` shows no number, only the letter `F`. `%E`, `%G` and `%A` work.
+
+### A precision of 0 hides 0
+
+`%.0x` shows nothing for 0, and neither do `%X`, `%o` and `%B`. This is the same in C, but there also for `%.0d`, which shows `0` in UZDoom.
+
+### Zeros and a precision in a format
+
+In C, a precision turns off the `0` that fills the width of a whole number. Here both ask for zeros, but `%d`, `%i` and `%u` write only the larger number of them. `%05.3d` needs one zero for the precision and two more for the width, so it shows 42 as `0042`, with four places instead of five. With other bases, both are written.
+
+### A negative character in a format is a byte
+
+`%c` writes a character as UTF-8, but a number from -128 to -1 as a single byte, which alone is no valid text. Other numbers without a character become `�`. 0 is a character too.
+
 ### An object in a text is a number
 
 `"" .. monster` is a number with 16 digits that tells objects apart, and `null` if there is none. UZDoom shows where the object lies in memory, so it is another one each time. Bloodstone shows a number that counts up.
@@ -839,6 +871,10 @@ Whether `"0b11"` gives 3 or 0 depends on the C library that UZDoom was built wit
 ### A function of a constant text
 
 `"abc".Length()` ends the script with an error while running. In Bloodstone it gives 3.
+
+### A star in a format
+
+`%*d` takes the width from a value. UZDoom supports this for `%d`, but reads a wrong place in memory with other letters, such as `%*s`. In Bloodstone it works with all of them.
 
 ### Text that is set twice
 

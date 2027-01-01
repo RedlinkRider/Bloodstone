@@ -79,8 +79,7 @@ pub(crate) fn is_double(text: &[u8]) -> bool {
 
 /// The whole number at the start of a text, or 0. Base 0 means that `0x` and `0`
 /// at its start tell the base.
-// QUIRK(toint-drops-the-upper-half): seen in UZDoom 5.0.4.
-pub(crate) fn to_int(text: &[u8], base: i32) -> i32 {
+pub(crate) fn to_long(text: &[u8], base: i32) -> i64 {
     let (is_negative, mut number) = signed(text);
     let base = match (base, behind_0x(number), number) {
         (0 | 16, Some(rest), _) => {
@@ -101,8 +100,14 @@ pub(crate) fn to_int(text: &[u8], base: i32) -> i32 {
         value = value.saturating_mul(base.into());
         value = value.saturating_add(i64::from(digit) * sign);
     }
+    value
+}
+
+/// The same as an `int`.
+// QUIRK(toint-drops-the-upper-half): seen in UZDoom 5.0.4.
+pub(crate) fn to_int(text: &[u8], base: i32) -> i32 {
     #[expect(clippy::cast_possible_truncation, reason = "UZDoom does the same")]
-    return value as i32;
+    return to_long(text, base) as i32;
 }
 
 /// The number at the start of a text, or 0.
