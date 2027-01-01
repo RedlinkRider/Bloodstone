@@ -528,6 +528,10 @@ A written number that does not fit 32 bits is no error. It loses the bits above 
 
 `<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.
 
+### A backslash always hides a quotation mark
+
+`"\\"` looks like a text with one backslash, but it is not closed: the second quotation mark belongs to the text, as a backslash stands before it. So no text can end with a backslash, except as `"\x5c"`.
+
 ### An open comment reaches the end
 
 A `/*` that is never closed hides the rest of the file without an error.

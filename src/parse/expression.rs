@@ -239,11 +239,13 @@ impl<'text> Reader<'text, '_> {
             Some(TokenKind::Keyword(Keyword::False)) => ExpressionKind::Truth(false),
             Some(TokenKind::Keyword(Keyword::Null | Keyword::NullPtr)) => ExpressionKind::Null,
             Some(TokenKind::Keyword(Keyword::Super)) => ExpressionKind::Super,
-            Some(TokenKind::Text(text)) => {
-                if let Some(TokenKind::Text(_)) = self.peek_second() {
-                    return self.fail("text in several parts is not supported yet");
+            Some(TokenKind::Text(first)) => {
+                let mut parts = vec![first];
+                while let Some(TokenKind::Text(next)) = self.peek_second() {
+                    self.advance();
+                    parts.push(next);
                 }
-                ExpressionKind::Text(text)
+                ExpressionKind::Text(parts)
             }
             Some(TokenKind::QuotedName(name)) => ExpressionKind::QuotedName(name),
             Some(TokenKind::Sign(Sign::LeftRound)) => {
@@ -270,7 +272,7 @@ impl<'text> Reader<'text, '_> {
             },
         };
         self.advance();
-        let value = add(body, kind, start);
+        let value = add(body, kind, self.span_from(start));
         self.calls_and_members(body, depth, start, value)
     }
 

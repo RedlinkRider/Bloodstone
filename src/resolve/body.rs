@@ -1,5 +1,6 @@
 //! Names within a function.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::class::Member;
@@ -422,9 +423,13 @@ impl<'all, 'text> Scope<'all, 'text> {
     }
 
     /// The text of an expression that is only text or a name in quotes.
-    fn quoted_at(&self, id: ExpressionId) -> Option<&'text str> {
-        match self.tree.expressions.get(id.0)?.kind {
-            ExpressionKind::Text(text) | ExpressionKind::QuotedName(text) => Some(text),
+    fn quoted_at(&self, id: ExpressionId) -> Option<Cow<'text, str>> {
+        match &self.tree.expressions.get(id.0)?.kind {
+            ExpressionKind::QuotedName(text) => Some(Cow::Borrowed(text)),
+            ExpressionKind::Text(parts) => Some(match parts[..] {
+                [text] => Cow::Borrowed(text),
+                _ => Cow::Owned(parts.concat()),
+            }),
             _ => None,
         }
     }
@@ -463,11 +468,11 @@ impl<'all, 'text> Scope<'all, 'text> {
     /// The class whose name stands in quotes behind `word`.
     fn class_quoted(&mut self, id: ExpressionId, word: &str) -> Option<ClassId> {
         let message = if let Some(text) = self.quoted_at(id) {
-            let class = self.names.find(text).and_then(|it| self.index.class(it));
+            let class = self.names.find(&text).and_then(|it| self.index.class(it));
             if class.is_some() {
                 return class;
             }
-            format!("unknown class {}", quoted(text))
+            format!("unknown class {}", quoted(&text))
         } else if self.meanings.get(id.0) == Some(&Meaning::Unknown) {
             // It has its own error.
             return None;

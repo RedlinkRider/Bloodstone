@@ -223,6 +223,7 @@ fn fraction(text: &str, digits: usize) -> usize {
 
 /// The length of the text in quotes that `text` starts with, if it is closed.
 /// A quote after a backslash does not close it, whatever is before that.
+// QUIRK(a-backslash-always-hides-a-quotation-mark): seen in UZDoom 5.0.4.
 fn text_length(text: &str) -> Option<usize> {
     let bytes = text.as_bytes();
     let mut pairs = bytes.iter().zip(bytes.iter().skip(1));

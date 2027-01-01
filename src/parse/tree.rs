@@ -336,8 +336,9 @@ pub(crate) enum ExpressionKind<'text> {
     /// `true` or `false`
     Truth(bool),
     Null,
-    /// What stands between quotes, as the script writes it.
-    Text(&'text str),
+    /// What stands between quotes, as the script writes it. Several texts in a
+    /// row are one.
+    Text(Vec<&'text str>),
     /// The same between single quotes, which is a name.
     QuotedName(&'text str),
     Name(&'text str),

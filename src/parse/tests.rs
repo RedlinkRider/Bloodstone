@@ -26,7 +26,7 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
         }
         ExpressionKind::Name(name) => (*name).to_owned(),
         ExpressionKind::Null => "null".to_owned(),
-        ExpressionKind::Text(text) => format!("\"{text}\""),
+        ExpressionKind::Text(parts) => format!("\"{}\"", parts.join("+")),
         ExpressionKind::QuotedName(name) => format!("'{name}'"),
         ExpressionKind::Super => "super".to_owned(),
         ExpressionKind::Vector(parts) => {

@@ -5,7 +5,7 @@ class Statements
 	static int NoValue() { return 1 + ; } // ERROR: expected a value, found `;`
 	static int NoBracket() { return (1; } // ERROR: expected `)`, found `;`
 	static int Vector() { return (1, 2; } // ERROR: expected `)`, found `;`
-	static int Joined() { return "a" "b"; } // ERROR: text in several parts is not supported yet
+	static int Joined() { return "a" "b" 5; } // ERROR: expected `;`, found `5`
 	static int Asked() { return a is; } // ERROR: expected a value, found `;`
 	static int NoPowerSet(int a) { a **= 2; } // ERROR: expected a value, found `=`
 	static int NoColon(int a) { return a ? 1; } // ERROR: expected `:`, found `;`
