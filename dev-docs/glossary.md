@@ -12,10 +12,12 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Mixin.** A set of members that several classes include.
 * **Name.** A text value compared without regard to upper and lower case.
 * **Native.** Declared in a script but implemented by the program.
+* **Quaternion.** Four numbers that stand for a rotation, in the type `Quat`. Multiplying a vector by it turns the vector.
 * **Scope.** Which side code belongs to: `play` for the game world, `ui` for the interface. It limits what the code may call and change.
 * **State.** One step of an actor's animation and behavior: a picture, a duration and optionally an action.
 * **State label.** A name for a position in an actor's states, such as `Spawn` or `Death`.
 * **Struct.** A group of values without inheritance.
+* **Vector.** Two to four fractions that are one value, such as a position. Assigning it copies it, unlike a struct.
 * **Virtual function.** A method that a derived class can replace with `override`.
 
 ## Terms of Bloodstone

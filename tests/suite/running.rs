@@ -35,6 +35,16 @@ fn the_sample_with_structs_ends_as_in_uzdoom() {
     assert_eq!(session.call(&whole, (), &mut ()), Ok(601_021));
 }
 
+/// UZDoom 5.0.4 gives the same number.
+#[test]
+fn the_sample_with_vectors_ends_as_in_uzdoom() {
+    let program = load(&[("missile.zs", include_str!("../../samples/missile.zs"))]).unwrap();
+    let whole = program.function::<(), i32>("Range", "Whole").unwrap();
+    let mut session = started(&program, Limits::default());
+
+    assert_eq!(session.call(&whole, (), &mut ()), Ok(1_102_454));
+}
+
 #[test]
 fn functions_of_all_sizes_and_packages_can_be_called() {
     let program = load(&[
