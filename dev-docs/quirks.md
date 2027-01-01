@@ -612,6 +612,14 @@ It never looks at the first character, so `"   "` becomes `" "`. `StripLeft` and
 
 A fraction that becomes a part of a text has five digits behind the point, and a half goes up: `0.015625` becomes `0.01563`. Behind 18 or 19 digits in all, only zeros follow, so a third of `1e18` ends in zeros instead of its real digits. In rare cases the last digit before those zeros is off by one in UZDoom, which Bloodstone does not copy. What is not a number is always `NaN` in Bloodstone, and sometimes `-NaN` in UZDoom.
 
+### Infinity in base 16 is a number
+
+`String.Format("%a", x)` shows an infinite `x` as `0x1.000000p+1024`, as if it were the next power of two. What is not a number looks similar, such as `0x1.800000p+1024`. All other letters show `Inf` and `NaN`.
+
+### A precision shortens infinity
+
+The precision of `%g` counts digits, but UZDoom applies it to the word too: `%.1g` shows infinity as `I`, and `%.2g` as `In`.
+
 ### An object in a text is a number
 
 `"" .. monster` is a number with 16 digits that tells objects apart, and `null` if there is none. UZDoom shows where the object lies in memory, so it is another one each time. Bloodstone shows a number that counts up.

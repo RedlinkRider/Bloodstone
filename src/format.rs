@@ -1,5 +1,8 @@
 //! Numbers as text, with the same digits as in UZDoom.
 
+#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+mod style;
+
 /// How many digits are exact at least. Zeros stand for all behind them.
 const LEAST_DIGITS: i32 = 18;
 
