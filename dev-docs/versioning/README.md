@@ -15,6 +15,15 @@
 
 Every version gets a tag and a GitHub Release. Publishing on crates.io is separate, and not every version is published there. It happens only for a version that has proven itself in extensive testing and real use. A published version cannot be replaced or deleted at will, only marked as not to be used.
 
+`v0.1.0` is released on GitHub only. The first version on crates.io should meet all of these:
+
+- [Redlink](https://github.com/RedlinkRider/Redlink) uses Bloodstone for something real, not only for a trial.
+- Text and arrays work, so that scripts of others have a chance to load.
+- No script takes gigabytes of memory while loading. See the [bugs](../roadmap.md#bugs).
+- [SECURITY.md](../../SECURITY.md) says how to report a problem.
+
+Until then, a program can depend on a tag on GitHub. The one reason to publish earlier is the name: nobody had taken `bloodstone` on crates.io on 2027-01-01, but somebody could.
+
 The owner decides each time. Agents never publish, and never remove `publish = false`, without explicit direction.
 
 ## Version step
