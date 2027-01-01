@@ -264,7 +264,14 @@ impl Checker<'_, '_> {
             return Found::QuatFunction(function);
         }
         if let (Type::String, Some(function)) = (found, TextFunction::find(name.text)) {
-            return Found::TextFunction(function, object);
+            if function.is_static() {
+                // QUIRK(an-object-before-a-constant-is-ignored): also a text before
+                // such a function. Seen in UZDoom 5.0.4.
+                let first = self.checked.start(object);
+                self.checked.expressions.truncate(first.0);
+                return Found::TextFunction(function, None);
+            }
+            return Found::TextFunction(function, Some(object));
         }
         let member = match found {
             Type::Object(class) | Type::Struct(class) => {

@@ -580,6 +580,10 @@ It adds the length of the searched text to the second argument, and then looks a
 
 `CharUpper`, `CharLower`, `MakeUpper` and `MakeLower` know about 715 letters, such as those of most European languages, but not for example the Coptic ones. `ß` becomes the capital `ẞ` and not `SS`, and `µ` has no capital. Rust's own functions differ for more than 500 characters.
 
+### Other functions change only A to Z
+
+`ToUpper` and `ToLower` change the variable itself and leave all letters but those of English as they are, so `"é"` stays the same.
+
 ### Other functions repair UTF-8
 
 `MakeUpper` and `MakeLower` read a byte that is no UTF-8 as a character of Windows-1252, and write it as UTF-8. `"\xe9"` becomes `"É"` with two bytes. The result can therefore be up to three times as long as the text.

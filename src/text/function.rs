@@ -1,5 +1,7 @@
 //! The functions that every text has, as in `text.Left(3)`.
 
+use std::slice;
+
 use crate::types::Type;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,11 +34,27 @@ pub(crate) enum TextFunction {
     StripLeft,
     StripRight,
     StripLeftRight,
+    MakeUpper,
+    MakeLower,
+    ToUpper,
+    ToLower,
+    CharUpper,
+    CharLower,
 }
 
 /// The name and type of a parameter, and its value if a call leaves it out. For a
 /// text, any number there means an empty one.
 pub(crate) type TextParameter = (&'static str, Type, Option<i32>);
+
+/// What a function has to do with a text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Kind {
+    Reads,
+    /// The variable or field with the text is set to the result.
+    Changes,
+    /// It belongs to the type, as in `String.CharUpper(97)`.
+    HasNone,
+}
 
 /// What a script has to know of a function.
 struct Entry {
@@ -45,8 +63,7 @@ struct Entry {
     /// Without the text itself.
     parameters: &'static [TextParameter],
     result: Type,
-    /// Whether the variable or field with the text is set to the result.
-    changes: bool,
+    kind: Kind,
 }
 
 const fn entry(
@@ -60,7 +77,7 @@ const fn entry(
         name,
         parameters,
         result,
-        changes: false,
+        kind: Kind::Reads,
     }
 }
 
@@ -75,7 +92,18 @@ const fn change(
         name,
         parameters,
         result: Type::String,
-        changes: true,
+        kind: Kind::Changes,
+    }
+}
+
+/// A function that gives the same character in another case.
+const fn of_character(function: TextFunction, name: &'static str) -> Entry {
+    Entry {
+        function,
+        name,
+        parameters: &[("ch", Type::Int, None)],
+        result: Type::Int,
+        kind: Kind::HasNone,
     }
 }
 
@@ -193,6 +221,12 @@ const ALL: &[Entry] = &[
     change(TextFunction::StripLeft, "StripLeft", JUNK),
     change(TextFunction::StripRight, "StripRight", JUNK),
     change(TextFunction::StripLeftRight, "StripLeftRight", JUNK),
+    entry(TextFunction::MakeUpper, "MakeUpper", &[], Type::String),
+    entry(TextFunction::MakeLower, "MakeLower", &[], Type::String),
+    change(TextFunction::ToUpper, "ToUpper", &[]),
+    change(TextFunction::ToLower, "ToLower", &[]),
+    of_character(TextFunction::CharUpper, "CharUpper"),
+    of_character(TextFunction::CharLower, "CharLower"),
 ];
 
 impl TextFunction {
@@ -215,19 +249,24 @@ impl TextFunction {
     }
 
     /// What a call gives to the script, if anything.
-    pub(crate) fn result(self) -> Option<Type> {
-        let entry = self.entry().filter(|it| !it.changes);
-        entry.map(|it| it.result)
+    pub(crate) fn results(self) -> &'static [Type] {
+        let entry = self.entry().filter(|it| it.kind != Kind::Changes);
+        entry.map_or(&[], |it| slice::from_ref(&it.result))
     }
 
     /// Whether the variable or field with the text becomes the result.
     pub(crate) fn changes(self) -> bool {
-        self.entry().is_some_and(|it| it.changes)
+        self.entry().is_some_and(|it| it.kind == Kind::Changes)
     }
 
-    /// How many registers the text and the arguments take together.
+    /// Whether it belongs to the type and not to a text.
+    pub(crate) fn is_static(self) -> bool {
+        self.entry().is_some_and(|it| it.kind == Kind::HasNone)
+    }
+
+    /// How many registers the text, if it has one, and the arguments take together.
     pub(crate) fn width(self) -> usize {
-        1 + self.parameters().len()
+        usize::from(!self.is_static()) + self.parameters().len()
     }
 }
 

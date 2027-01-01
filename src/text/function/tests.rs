@@ -7,7 +7,7 @@ fn each_function_has_its_own_entry() {
         assert_eq!(TextFunction::find(entry.name), Some(entry.function));
     }
     // The last one has an entry too.
-    assert_eq!(ALL.len(), TextFunction::StripLeftRight as usize + 1);
+    assert_eq!(ALL.len(), TextFunction::CharLower as usize + 1);
 }
 
 #[test]
@@ -16,7 +16,8 @@ fn functions_are_found_by_their_names() {
     assert_eq!(found, Some(TextFunction::CodePointCount));
     assert_eq!(TextFunction::find("Len"), None);
     assert_eq!(TextFunction::Mid.name(), "Mid");
-    assert_eq!(TextFunction::Mid.result(), Some(Type::String));
-    assert_eq!(TextFunction::Replace.result(), None);
+    assert_eq!(TextFunction::Mid.results(), [Type::String]);
+    assert_eq!(TextFunction::Replace.results(), []);
     assert_eq!(TextFunction::Mid.width(), 3);
+    assert_eq!(TextFunction::CharUpper.width(), 1);
 }

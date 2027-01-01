@@ -204,11 +204,11 @@ impl<'all> Checker<'all, '_> {
         self.add(kind, Some(Type::Quat), span)
     }
 
-    /// A call such as `text.Left(3)`.
+    /// A call such as `text.Left(3)`, or `String.CharUpper(97)` without a text.
     pub(super) fn text_function(
         &mut self,
         function: TextFunction,
-        text: ExpressionId,
+        text: Option<ExpressionId>,
         arguments: &[Argument<'_>],
         span: Span,
     ) -> Found {
@@ -221,7 +221,7 @@ impl<'all> Checker<'all, '_> {
         let left_out = assigned.iter().take(count).filter(|it| it.is_none());
         let start = self.left_out.len().saturating_sub(left_out.count());
         let mut left_out = self.left_out.split_off(start).into_iter();
-        let mut values = vec![Some(text)];
+        let mut values: Vec<_> = text.map(Some).into_iter().collect();
         for (index, (argument, parameter)) in assigned.iter().zip(parameters).enumerate() {
             values.push(match argument {
                 Some(it) => self.value(it.value.id),
@@ -232,21 +232,25 @@ impl<'all> Checker<'all, '_> {
         let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
             return Found::Neither;
         };
-        for (value, (_, needed, _)) in values.iter().skip(1).zip(parameters) {
+        for (value, (_, needed, _)) in values
+            .iter()
+            .skip(usize::from(text.is_some()))
+            .zip(parameters)
+        {
             self.convert(*value, *needed);
         }
-        if function.changes() {
-            if !self.becomes_place(text) {
+        match text {
+            Some(text) if !function.changes() => self.read_late(text),
+            Some(text) if !self.becomes_place(text) => {
                 let name = quoted(function.name());
                 let message = format!("{name} changes a text, so it needs a variable or field");
                 self.errors.report(span, message);
                 return Found::Neither;
             }
-        } else {
-            self.read_late(text);
+            _ => {}
         }
         let kind = ExpressionKind::TextFunction(function, values);
-        self.add(kind, function.result(), span)
+        self.add(kind, function.results().first().copied(), span)
     }
 
     /// Adds the default value of a parameter of such a function.

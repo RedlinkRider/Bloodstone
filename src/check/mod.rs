@@ -79,8 +79,8 @@ enum Found {
     Function(Called),
     /// A method of vectors that a call names, and what stands before it.
     VectorMethod(VectorMethod, ExpressionId),
-    /// A function of a text that a call names, and the text.
-    TextFunction(TextFunction, ExpressionId),
+    /// A function of a text that a call names, and the text, if it needs one.
+    TextFunction(TextFunction, Option<ExpressionId>),
     /// A function of the type `Quat` that a call names.
     QuatFunction(QuatFunction),
     /// A name that is only part of a call, or something reported already.
@@ -698,6 +698,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             },
             (kind, Meaning::Function(id)) => self.function(id, kind, span),
             (_, Meaning::QuatFunction(function)) => Found::QuatFunction(function),
+            (_, Meaning::TextFunction(function)) => Found::TextFunction(function, None),
             (&parsed::ExpressionKind::Member(object, name), Meaning::Method) => {
                 self.method(object, name)
             }

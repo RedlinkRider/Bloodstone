@@ -13,6 +13,7 @@ use crate::parse::tree::{
 };
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
+use crate::text::TextFunction;
 use crate::types::{ClassId, Type};
 
 /// What the expression around another one makes of it.
@@ -285,9 +286,9 @@ impl<'all, 'text> Scope<'all, 'text> {
                 if let Some(class) = self.class_named(object) {
                     self.set_role(object, Role::Settled);
                     self.set_meaning(object, Meaning::Class(class));
-                } else if self.is_quat(object) {
+                } else if let Some(named) = self.type_with_functions(object) {
                     self.set_role(object, Role::Settled);
-                    self.set_meaning(object, Meaning::Cast(Type::Quat));
+                    self.set_meaning(object, Meaning::Cast(named));
                 }
             }
             _ => {}
@@ -513,6 +514,18 @@ impl<'all, 'text> Scope<'all, 'text> {
                     _ => format!("this {what} has no constant {name}"),
                 }
             }
+            (Some(&Meaning::Cast(Type::String)), _) => {
+                match (TextFunction::find(name.text), role) {
+                    (Some(function), Role::Called) if function.is_static() => {
+                        return Meaning::TextFunction(function);
+                    }
+                    (Some(_), Role::Called) => {
+                        format!("{} needs a text, as it is not `static`", quoted(name.text))
+                    }
+                    (Some(_), _) => format!("{} is a function, not a value", quoted(name.text)),
+                    (None, _) => format!("`String` has no function {}", quoted(name.text)),
+                }
+            }
             (Some(&Meaning::Cast(_)), _) => match (QuatFunction::find(name.text), role) {
                 (Some(function), Role::Called) => return Meaning::QuatFunction(function),
                 (Some(_), _) => format!("{} is a function, not a value", quoted(name.text)),
@@ -571,16 +584,20 @@ impl<'all, 'text> Scope<'all, 'text> {
         self.visible_class(name).filter(|_| !is_hidden)
     }
 
-    /// Whether an expression names the type `Quat`, which a variable or a member of
-    /// the class hides too.
-    fn is_quat(&mut self, id: ExpressionId) -> bool {
+    /// The type `Quat` or `String` if an expression names it. A variable or a member
+    /// of the class hides it too.
+    fn type_with_functions(&mut self, id: ExpressionId) -> Option<Type> {
         let kind = self.tree.expressions.get(id.0).map(|it| &it.kind);
         let Some(&ExpressionKind::Name(text)) = kind else {
-            return false;
+            return None;
         };
         let name = self.names.add(text);
         let member = self.class.and_then(|it| self.index.member(it, name));
-        text.eq_ignore_ascii_case("quat") && !self.locals.contains_key(&name) && member.is_none()
+        if self.locals.contains_key(&name) || member.is_some() {
+            return None;
+        }
+        let named = TypeName::find(text).and_then(TypeName::value);
+        named.filter(|it| matches!(it, Type::Quat | Type::String))
     }
 
     /// The struct or class with that name.

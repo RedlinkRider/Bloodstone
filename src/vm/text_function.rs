@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use super::run::{Shared, Stop, Window, int, int_to_bits, uint};
 use crate::bytecode::Register;
+use crate::text::case::Case;
 use crate::text::search::{self, Replaced};
 use crate::text::{self, TextFunction, number};
 use crate::types::Type;
@@ -15,9 +16,9 @@ enum Made<'text> {
     /// A part of the text.
     Part(&'text [u8]),
     /// A part of the text and what comes behind it.
-    Two(&'text [u8], Cow<'text, [u8]>),
-    /// What a function writes that gets the text. It is never longer than the text.
-    Written(fn(&[u8], &mut Vec<u8>)),
+    Joined(&'text [u8], Cow<'text, [u8]>),
+    /// How long the new text is at most, and the function that writes it.
+    Written(usize, fn(&[u8], &mut Vec<u8>)),
     Replaced(Replaced<'text>),
 }
 
@@ -46,7 +47,9 @@ impl Shared {
             | TextFunction::CompareNoCase
             | TextFunction::Truncate
             | TextFunction::Remove
-            | TextFunction::AppendCharacter => 0,
+            | TextFunction::AppendCharacter
+            | TextFunction::CharUpper
+            | TextFunction::CharLower => 0,
             TextFunction::CodePointCount
             | TextFunction::IndexOf
             | TextFunction::LastIndexOf
@@ -61,7 +64,11 @@ impl Shared {
             | TextFunction::DeleteLastCharacter
             | TextFunction::StripLeft
             | TextFunction::StripRight
-            | TextFunction::StripLeftRight => length,
+            | TextFunction::StripLeftRight
+            | TextFunction::ToUpper
+            | TextFunction::ToLower => length,
+            // It takes longer to look at a character than at a byte.
+            TextFunction::MakeUpper | TextFunction::MakeLower => length.saturating_mul(16),
         };
         for (index, parameter) in (1..).zip(function.parameters()) {
             if parameter.1 == Type::String {
@@ -88,8 +95,8 @@ impl Shared {
                 return Ok(Some(uint(registers, from).into()));
             }
             Made::Part(part) => part.len(),
-            Made::Two(first, second) => first.len() + second.len(),
-            Made::Written(_) => length,
+            Made::Joined(first, second) => first.len() + second.len(),
+            Made::Written(most, _) => *most,
             Made::Replaced(it) => it.length,
         };
         if !self.has_room(most)? {
@@ -99,11 +106,11 @@ impl Shared {
         match made {
             Made::Number(_) => {}
             Made::Part(part) => text.extend_from_slice(part),
-            Made::Two(first, second) => {
+            Made::Joined(first, second) => {
                 text.extend_from_slice(first);
                 text.extend_from_slice(&second);
             }
-            Made::Written(write) => write(self.texts.get(uint(registers, from)), &mut text),
+            Made::Written(_, write) => write(self.texts.get(uint(registers, from)), &mut text),
             Made::Replaced(it) => it.write(&mut text),
         }
         self.count_new(text.len())?;
@@ -154,11 +161,32 @@ impl Shared {
                 let end = search::last_end(text::part(text, 0, end), pattern);
                 end.map_or(-1, |it| whole(it - pattern.len()))
             }
+            TextFunction::CharUpper => Case::Upper.of(int(registers, at(0))),
+            TextFunction::CharLower => Case::Lower.of(int(registers, at(0))),
+            TextFunction::MakeUpper => {
+                let length = Case::Upper.length(text);
+                return Made::Written(length, |text, to| Case::Upper.write(text, to));
+            }
+            TextFunction::MakeLower => {
+                let length = Case::Lower.length(text);
+                return Made::Written(length, |text, to| Case::Lower.write(text, to));
+            }
+            // QUIRK(other-functions-change-only-a-to-z): seen in UZDoom 5.0.4.
+            TextFunction::ToUpper => {
+                return Made::Written(text.len(), |text, to| {
+                    to.extend(text.iter().map(u8::to_ascii_uppercase));
+                });
+            }
+            TextFunction::ToLower => {
+                return Made::Written(text.len(), |text, to| {
+                    to.extend(text.iter().map(u8::to_ascii_lowercase));
+                });
+            }
             TextFunction::IsInt => number::is_int(text).into(),
             TextFunction::IsDouble => number::is_double(text).into(),
             TextFunction::ToInt => number::to_int(text, int(registers, at(1))),
             TextFunction::ToDouble => return Made::Number(number::to_double(text).to_bits()),
-            TextFunction::Filter => return Made::Written(text::unescaped),
+            TextFunction::Filter => return Made::Written(text.len(), text::unescaped),
             TextFunction::Left | TextFunction::Truncate => {
                 return Made::Part(text::part(text, 0, position(1)));
             }
@@ -167,11 +195,11 @@ impl Shared {
             TextFunction::Remove => {
                 let (start, rest) = (position(1), position(1).saturating_add(position(2)));
                 let rest = text.get(rest..).unwrap_or_default();
-                return Made::Two(text::part(text, 0, start), rest.into());
+                return Made::Joined(text::part(text, 0, start), rest.into());
             }
             TextFunction::AppendCharacter => {
                 let character = text::encoded(int(registers, at(1)));
-                return Made::Two(text, character.into());
+                return Made::Joined(text, character.into());
             }
             TextFunction::DeleteLastCharacter => return Made::Part(text::without_last(text)),
             TextFunction::StripLeft => {

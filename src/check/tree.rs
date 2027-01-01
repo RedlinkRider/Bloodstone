@@ -262,7 +262,7 @@ pub(crate) enum ExpressionKind {
     Vector(Vec<ExpressionId>),
     /// Has as many arguments as the function has parameters.
     QuatFunction(QuatFunction, Vec<ExpressionId>),
-    /// Has the text or its place first, and then as many arguments as the function has
+    /// Has the text or its place first, unless it needs none, and then as many arguments as the function has
     /// parameters.
     TextFunction(TextFunction, Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has

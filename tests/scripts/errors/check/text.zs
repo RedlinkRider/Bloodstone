@@ -48,4 +48,5 @@ class Texts
 	static void OfJoined(string a) { (a .. a).StripLeft(); } // ERROR: `StripLeft` changes a text, so it needs a variable or field
 	static void OfOneOfTwo(string a, string b, bool c) { (c ? a : b).Remove(0, 1); } // ERROR: `Remove` changes a text, so it needs a variable or field
 	static void WrongJunk(string a) { a.StripLeft(1); } // ERROR: expected a `string`, found an `int`
+	static int NoCharacter() { return String.CharUpper(); } // ERROR: `CharUpper` takes 1 argument, found 0
 }

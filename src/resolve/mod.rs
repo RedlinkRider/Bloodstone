@@ -17,6 +17,7 @@ use crate::maths::BuiltIn;
 use crate::names::{NameId, Names};
 use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
 use crate::quaternion::QuatFunction;
+use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use access::Access;
 use body::{resolve_body, resolve_values};
@@ -145,8 +146,10 @@ pub(crate) enum Meaning {
     BuiltIn(BuiltIn),
     /// A function that belongs to the type `Quat`. It is not a value.
     QuatFunction(QuatFunction),
-    /// The type before a value in brackets that is converted to it, or `Quat` before
-    /// the name of a function.
+    /// One that belongs to the type `String`. It is not a value.
+    TextFunction(TextFunction),
+    /// The type before a value in brackets that is converted to it, or `Quat` or
+    /// `String` before the name of a function.
     Cast(Type),
     Constant(ConstantId),
     /// The class before the name of a function or constant. It is not a value.

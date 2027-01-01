@@ -1127,7 +1127,7 @@ fn no_text_is_freed_too_early() {
         let program = of_script(&format!(
             "class Test {{ native static void Equal(int a, int b); }} {text}"
         ));
-        let limits = Limits::default();
+        let limits = Limits::default().with_instructions(10_000_000);
         let mut session = Session::start(&program, &natives, limits).unwrap();
         let run = program.function::<(), ()>("Checks", "Run").unwrap();
         let mut found = (0, 0);

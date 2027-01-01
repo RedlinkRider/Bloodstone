@@ -214,32 +214,34 @@ fn a_part_is_a_new_text() {
     assert_eq!(mid(&mut shared), Ok(Some(3)));
     assert_eq!(shared.texts.get(3), b"wo");
     assert_eq!(shared.texts.get(2), b"two");
-    // Nothing is made for an empty part, and there has to be room for the others.
+    // Nothing is made for an empty part.
     let nothing = shared.call_text(TextFunction::Left, &window(&[2, 0]), R0);
     assert_eq!(nothing, Ok(Some(0)));
-    shared.texts.has_new = false;
-    let bytes = shared.texts.bytes();
-    shared.max_memory = bytes + 2;
-    assert_eq!(mid(&mut shared), Err(Stop::Memory));
-    // The same goes for what searching needs, and for texts that are as long.
+}
+
+#[test]
+fn texts_and_searching_need_room() {
     for function in [
+        TextFunction::Mid,
         TextFunction::IndexOf,
         TextFunction::Replace,
         TextFunction::Filter,
+        TextFunction::ToUpper,
+        TextFunction::MakeUpper,
     ] {
-        shared.max_memory = bytes + TEXT_BYTES + 2;
-        let result = shared.call_text(function, &registers, R0);
-        assert_eq!(result, Err(Stop::Memory), "{function:?}");
-        shared.max_memory = bytes + TEXT_BYTES + 24;
-        assert!(shared.call_text(function, &registers, R0).is_ok());
-        shared.texts.has_new = false;
+        let mut shared = shared();
+        let call = |shared: &mut Shared| shared.call_text(function, &window(&[2, 1, 9]), R0);
+        shared.max_memory = TEXT_BYTES + 1;
+        assert_eq!(call(&mut shared), Err(Stop::Memory), "{function:?}");
+        shared.max_memory = TEXT_BYTES + 24;
+        assert!(call(&mut shared).is_ok(), "{function:?}");
     }
 }
 
 #[test]
 fn looking_at_a_text_is_work() {
     let mut shared = shared();
-    let left = shared.instructions_left;
+    let left = 10_000;
     let long = shared.texts.add(vec![b'x'; 3200]).unwrap().into();
     let registers = window(&[long, long, long]);
     for (function, work) in [
@@ -254,7 +256,8 @@ fn looking_at_a_text_is_work() {
         (TextFunction::IsDouble, 100),
         (TextFunction::ToInt, 100),
         (TextFunction::ToDouble, 100),
-        // The last three also make a new text.
+        // The others also make a new text.
+        (TextFunction::MakeUpper, 1600 + 116),
         (TextFunction::Replace, 300 + 116),
         (TextFunction::StripLeft, 200 + 16),
         (TextFunction::DeleteLastCharacter, 100 + 115),

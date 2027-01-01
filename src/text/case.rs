@@ -9,7 +9,6 @@ use super::{encoded, first_character};
 /// Small letters: the first and last of a range, the distance between two of them,
 /// and how far behind each its capital is.
 // All numbers were seen in UZDoom 5.0.4, with `CharUpper` and `CharLower`.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
 const SMALL_LETTERS: &[(u16, u16, usize, i32)] = &[
     (0x61, 0x7A, 1, -32),
     (0xDF, 0xDF, 1, 7615),
@@ -101,13 +100,11 @@ const SMALL_LETTERS: &[(u16, u16, usize, i32)] = &[
 ];
 
 /// The capital of each character below 65536, and its small letter.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
 struct Letters {
     capitals: Vec<u16>,
     small: Vec<u16>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
 static LETTERS: LazyLock<Letters> = LazyLock::new(|| {
     let same: Vec<_> = (0..=u16::MAX).collect();
     let (mut capitals, mut small) = (same.clone(), same);
@@ -139,13 +136,11 @@ static LETTERS: LazyLock<Letters> = LazyLock::new(|| {
 
 /// Whether letters become capitals or small.
 #[derive(Clone, Copy, Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
 pub(crate) enum Case {
     Upper,
     Lower,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
 impl Case {
     /// The same letter in this case. Other numbers stay as they are.
     // QUIRK(upper-and-lower-case-of-few-characters): seen in UZDoom 5.0.4.
