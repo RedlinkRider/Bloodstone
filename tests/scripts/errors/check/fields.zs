@@ -14,7 +14,7 @@ class Fields
 
 	static int Missing(Monster a) { return a.Speed; } // ERROR: an object of the class `Monster` has no member `Speed`
 	static int Type(Monster a) { return a.Kind; } // ERROR: an object of the class `Monster` has no member `Kind`
-	static int Function(Monster a) { return a.Count; } // ERROR: `Count` is a function, not a value
+	static int Method(Monster a) { return a.Count; } // ERROR: `Count` is a function, not a value
 	static int OfNumber(int a) { return a.Health; } // ERROR: an `int` has no member `Health`
 	static int OfConstant() { return Third.One; } // ERROR: an `int` has no member `One`
 	static int OfNull() { return null.Health; } // ERROR: `null` has no member `Health`

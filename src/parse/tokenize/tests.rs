@@ -112,13 +112,16 @@ fn the_longest_sign_wins() {
 #[test]
 fn keywords_ignore_case_and_follow_the_version() {
     assert_eq!(kinds("rEtUrN"), [TokenKind::Keyword(Keyword::Return)]);
-    // UZDoom 5.0.4 accepts both as parameter names in a script without version.
+    // UZDoom 5.0.4 accepts `int` as the name of a parameter in any script, but `ui`
+    // only in one without version.
     assert_eq!(
         kinds("ui int"),
-        [TokenKind::Identifier("ui"), TokenKind::Identifier("int")]
+        [
+            TokenKind::Keyword(Keyword::UI),
+            TokenKind::Identifier("int")
+        ]
     );
-    let later = Version(2, 4, 0);
-    assert_eq!(Keyword::find("ui", later), Some(Keyword::UI));
+    assert_eq!(Keyword::find("ui", Version::UNNAMED), None);
 }
 
 #[test]

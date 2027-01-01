@@ -82,7 +82,7 @@ impl<'text> Reader<'text, '_> {
                     self.skip_text();
                     continue;
                 }
-                TokenKind::Identifier(word) if word.eq_ignore_ascii_case("version") => {
+                TokenKind::Keyword(Keyword::Version) => {
                     let _reported: Parsed<()> = self.unsupported();
                     self.advance();
                     self.skip_text();

@@ -105,7 +105,7 @@ impl<'text, 'errors> Tokenizer<'text, 'errors> {
         let (word, span) = self.take(count(self.rest, |it| {
             it.is_ascii_alphanumeric() || it == b'_'
         }));
-        let kind = Keyword::find(word, Version::UNNAMED)
+        let kind = Keyword::find(word, Version::NEWEST)
             .map_or(TokenKind::Identifier(word), TokenKind::Keyword);
         Token { kind, span }
     }

@@ -12,8 +12,8 @@ class Object {} // ERROR: the class `Object` already exists
 class Parent
 {
 	int Health, health; // ERROR: the name `health` already exists
-	int Function; // ERROR: the name `Function` already exists
-	static int Function() { return 1; }
+	int Method; // ERROR: the name `Method` already exists
+	static int Method() { return 1; }
 	const Constant = 2;
 	enum Kind { Name }
 
@@ -31,10 +31,10 @@ class Child : Parent
 	int Constant; // ERROR: a parent of this class has the name `Constant` already
 	int Kind; // ERROR: a parent of this class has the name `Kind` already
 	int Name; // ERROR: a parent of this class has the name `Name` already
-	int Function;
+	int Method;
 	int Closed;
 
 	static int Hidden() { return Closed.Any(); } // ERROR: `Closed` belongs to an object, and there is none here
-	static int Field() { return Function(); } // ERROR: unknown function `Function`
+	static int Field() { return Method(); } // ERROR: unknown function `Method`
 	static int OfParent() { return Parent.Health; } // ERROR: `Health` belongs to an object, not to the class
 }

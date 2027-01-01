@@ -42,6 +42,8 @@ pub(crate) struct Version(pub(crate) u16, pub(crate) u16, pub(crate) u16);
 impl Version {
     /// The version of a script that does not name one.
     pub(crate) const UNNAMED: Self = Self(2, 3, 0);
+    /// The newest version, whose rules all scripts follow for now.
+    pub(crate) const NEWEST: Self = Self(5, 0, 0);
 }
 
 macro_rules! keywords {

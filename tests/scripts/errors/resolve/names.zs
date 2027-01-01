@@ -1,7 +1,7 @@
 class Names
 {
 	static int Value() { return missing; } // ERROR: unknown name `missing`
-	static int Function() { return Missing(1); } // ERROR: unknown function `Missing`
+	static int Method() { return Missing(1); } // ERROR: unknown function `Missing`
 	static int OfClass() { return Missing.Value(); } // ERROR: unknown name `Missing`
 	static int Member() { return Other.Missing(); } // ERROR: this class has no function `Missing`
 	static int NotCalled() { return Value; } // ERROR: `Value` is a function, not a value

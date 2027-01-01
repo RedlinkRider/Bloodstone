@@ -414,12 +414,12 @@ fn calls_and_members_bind_before_sums() {
 #[test]
 fn unusual_forms_are_accepted() {
     assert_eq!(
-        outline("CLASS A; STATIC Static INT int(VOID) { ;; Return; } void ui(int void);"),
+        outline("CLASS A; STATIC Static INT int(VOID) { ;; Return; } void property(int void);"),
         [
             "class A",
             "STATIC Static Int int()",
             "return",
-            "Void ui(Int void)"
+            "Void property(Int void)"
         ]
     );
     assert_eq!(
