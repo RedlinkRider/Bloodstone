@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text can be passed on, compared and joined, but its functions are missing. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text can be passed on, compared and joined, and the first of its functions work. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -223,11 +223,8 @@ The owner settles each before the work that depends on it. Move the outcome to [
 * What identifies a class, a field and an object across runs?
 * Do references survive saving and loading, and are those to destroyed objects still null afterwards?
 
-### What is built in?
+### Who supplies random numbers?
 
-*Needed before text and collections.* UZDoom's library declares the methods of strings, arrays and maps as `native`, and the program implements them.
-
-* Proposal: Bloodstone implements them itself, because they belong to the language. A script can then use `text.Length()` in any host.
 * Proposal: the host supplies the generator behind `Random` and its relatives, because its state matters to saved games and replays.
 
 ### Where does the standard library come from?
@@ -254,6 +251,7 @@ To keep the way open, bytecode states the types it works on and does not depend 
 * **A parser of our own, grown in parts** (2026-12-30). See [The parser](#the-parser). Considered and rejected: the published `zscript_parser` 0.2.0, which is from April 2022 and failed on 13 of UZDoom's 298 script files; a Git dependency, which crates.io does not accept; a fork, which is one more repository to maintain; and importing all of its roughly 9,200 lines at once. Its Git version (`d3b41b8`) read all 298 files of UZDoom `eb6efb273a` without an error, but it panicked on 30 of 11,622 scripts cut off at various points and overflowed the stack at 10,000 nested parentheses. The price is that Bloodstone reads all of UZDoom's scripts much later.
 * **The package has a command-line tool** (2026-12-30). See [The command-line tool](#the-command-line-tool).
 * **The host lends its game for each call** (2026-12-30). See [What the host does](#what-the-host-does). The alternative was an engine that owns the game. Calls would be shorter, but the host could reach its own data only through Bloodstone.
+* **Bloodstone implements the functions of built-in types** (2026-12-31), such as `text.Length()`. They belong to the language, so a script can use them in any host. UZDoom's library declares them as `native`, and the program implements them.
 * **`libm` for mathematics** (2026-12-31). Rust leaves functions such as `powf` to the operating system, so their last digits can differ between two players, which can break multiplayer games and replays. `libm` belongs to the Rust project, is written in Rust alone and gives the same results everywhere. Its feature `arch`, which uses the abilities of a processor, is switched off. The alternative was to translate Cephes, the library that UZDoom contains, for the same last digits. That can still be done if a script needs it. Square roots and rounding are exact in Rust already.
 * **A bytecode of our own, with typed instructions and registers** (2026-12-30). See [Bytecode](#bytecode). The alternative was to run the syntax tree directly, which is less to build at first but usually slower, and would be rewritten later.
 * **The core has three parts: program, session and host** (2026-12-30). See [Three parts](#three-parts). The alternative was one part for the loaded scripts and the running game, which would mix up what a saved game contains.

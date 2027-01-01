@@ -85,7 +85,6 @@ const ALL: &[Entry] = &[
 ];
 
 impl TextFunction {
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot call them yet"))]
     pub(crate) fn find(name: &str) -> Option<Self> {
         let found = ALL.iter().find(|it| it.name.eq_ignore_ascii_case(name));
         found.map(|it| it.function)
@@ -104,7 +103,6 @@ impl TextFunction {
         self.entry().map_or(&[], |it| it.parameters)
     }
 
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot call them yet"))]
     pub(crate) fn result(self) -> Type {
         self.entry().map_or(Type::Int, |it| it.result)
     }

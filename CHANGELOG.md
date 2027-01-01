@@ -4,7 +4,7 @@
 
 ### Features
 
-- **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. A constant text with one character is a number beside one, as in `letter == "A"`.
+- **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()` and `text.Left(3)`. A constant text with one character is a number beside one, as in `letter == "A"`.
 
 ## v0.1.0
 

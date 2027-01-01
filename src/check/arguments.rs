@@ -14,6 +14,7 @@ use crate::parse::tree::{self as parsed, Argument};
 use crate::quaternion::QuatFunction;
 use crate::resolve::{Function, Meaning};
 use crate::source::Span;
+use crate::text::{TextFunction, TextParameter};
 use crate::types::{FunctionId, Type};
 
 /// How many numbers the default values that the calls of a program add can have.
@@ -26,6 +27,8 @@ enum Waiting {
     Row(Range<usize>),
     /// A call leaves out this parameter, but not all after it.
     Default(FunctionId, usize, Span),
+    /// The same for a function of a text.
+    TextDefault(&'static TextParameter, Span),
 }
 
 impl<'all> Checker<'all, '_> {
@@ -48,6 +51,11 @@ impl<'all> Checker<'all, '_> {
                 Waiting::Row(_) => continue,
                 Waiting::Default(function, index, span) => {
                     let value = self.default(function, index, span);
+                    self.left_out.push(value);
+                    continue;
+                }
+                Waiting::TextDefault(parameter, span) => {
+                    let value = self.text_default(parameter, span);
                     self.left_out.push(value);
                     continue;
                 }
@@ -105,6 +113,16 @@ impl<'all> Checker<'all, '_> {
             Found::QuatFunction(function) => {
                 let assigned = assign_quat(function, arguments, call.span).ok()?;
                 return Some(assigned.into_iter().flatten().map(row).rev().collect());
+            }
+            Found::TextFunction(function, _) => {
+                let mut assigned = assign_text(function, arguments, call.span).ok()?;
+                assigned.truncate(given(&assigned));
+                let parts = assigned.into_iter().zip(function.parameters());
+                let parts = parts.map(|(argument, parameter)| match argument {
+                    Some(it) => row(it),
+                    None => Waiting::TextDefault(parameter, call.span),
+                });
+                return Some(parts.rev().collect());
             }
             _ => {
                 let is_reversed = self.starts_with_the_last(*name);
@@ -184,6 +202,52 @@ impl<'all> Checker<'all, '_> {
         }
         let kind = ExpressionKind::QuatFunction(function, values);
         self.add(kind, Some(Type::Quat), span)
+    }
+
+    /// A call such as `text.Left(3)`.
+    pub(super) fn text_function(
+        &mut self,
+        function: TextFunction,
+        text: ExpressionId,
+        arguments: &[Argument<'_>],
+        span: Span,
+    ) -> Found {
+        let assigned = assign_text(function, arguments, span);
+        let Some(assigned) = self.without_mistake(assigned, arguments) else {
+            return Found::Neither;
+        };
+        let parameters = function.parameters();
+        let count = given(&assigned);
+        let left_out = assigned.iter().take(count).filter(|it| it.is_none());
+        let start = self.left_out.len().saturating_sub(left_out.count());
+        let mut left_out = self.left_out.split_off(start).into_iter();
+        let mut values = vec![Some(text)];
+        for (index, (argument, parameter)) in assigned.iter().zip(parameters).enumerate() {
+            values.push(match argument {
+                Some(it) => self.value(it.value.id),
+                None if index < count => left_out.next().flatten(),
+                None => self.text_default(parameter, span),
+            });
+        }
+        let Some(values) = values.into_iter().collect::<Option<Vec<_>>>() else {
+            return Found::Neither;
+        };
+        for (value, (_, needed, _)) in values.iter().skip(1).zip(parameters) {
+            self.convert(*value, *needed);
+        }
+        self.read_late(text);
+        let kind = ExpressionKind::TextFunction(function, values);
+        self.add(kind, Some(function.result()), span)
+    }
+
+    /// Adds the default value of a parameter of such a function.
+    fn text_default(
+        &mut self,
+        (_, needed, value): &TextParameter,
+        span: Span,
+    ) -> Option<ExpressionId> {
+        let value = Constant::Int(value.unwrap_or(0));
+        self.added(value.converted(*needed), *needed, span)
     }
 
     /// Reports a mistake in the arguments of a call.
@@ -277,6 +341,16 @@ fn assign_quat<'call, 'text>(
 ) -> Assigned<'call, 'text> {
     let (name, parameters) = (function.name(), function.parameters());
     let least = parameters.len();
+    assign(name, (parameters, |it| it.0), least, arguments, span)
+}
+
+fn assign_text<'call, 'text>(
+    function: TextFunction,
+    arguments: &'call [Argument<'text>],
+    span: Span,
+) -> Assigned<'call, 'text> {
+    let (name, parameters) = (function.name(), function.parameters());
+    let least = parameters.iter().filter(|it| it.2.is_none()).count();
     assign(name, (parameters, |it| it.0), least, arguments, span)
 }
 

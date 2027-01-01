@@ -34,4 +34,12 @@ class Texts
 	static void Vector(string a) { let b = (1, a); } // ERROR: expected a `double`, found a `string`
 	static void Member(string a) { a.x = 5; } // ERROR: a `string` has no member `x`
 	static int Method(string a) { return a.Missing(); } // ERROR: a `string` has no function `Missing`
+	static int Value(string a) { return a.Length; } // ERROR: a `string` has no member `Length`
+	static int OfNumber(int a) { return a.Length(); } // ERROR: an `int` has no function `Length`
+	static string TooFew(string a) { return a.Left(); } // ERROR: `Left` takes 1 argument, found 0
+	static string TooMany(string a) { return a.Mid(1, 2, 3); } // ERROR: `Mid` takes 0 to 2 arguments, found 3
+	static string Twice(string a) { return a.Left(2, len: 1); } // ERROR: `Left` takes 1 argument, found 2
+	static string NoName(string a) { return a.Left(size: 1); } // ERROR: `Left` has no parameter `size`
+	static string WrongType(string a) { return a.Left(a); } // ERROR: expected an `int`, found a `string`
+	static int WrongOther(string a) { return a.Compare(5); } // ERROR: expected a `string`, found an `int`
 }

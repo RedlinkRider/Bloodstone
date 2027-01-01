@@ -6,12 +6,12 @@ use crate::interface::load;
 
 #[test]
 fn work_on_long_texts_counts_as_more_instructions() {
-    let script = |length: usize| {
+    let script = |length: usize, looked: &str| {
         let text = "x".repeat(length);
         let script = format!(
             "class T {{ static int F(int a) {{ \
              string first = \"{text}\", second = \"{text}y\"; \
-             while (a-- > 0) {{ if (first == second) return 1; }} return 0; }} }}"
+             while (a-- > 0) {{ if ({looked}) return 1; }} return 0; }} }}"
         );
         load(&[("text.zs", &script)]).unwrap()
     };
@@ -22,9 +22,18 @@ fn work_on_long_texts_counts_as_more_instructions() {
         session.call(&function, (100,), &mut ())
     };
 
-    assert_eq!(run(&script(100)), Ok(0));
-    let error = run(&script(100_000)).unwrap_err();
-    assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
+    for looked in [
+        "first == second",
+        "first.Compare(second) == 0",
+        "first.CodePointCount() == 0",
+        "first.Mid(1) == second",
+    ] {
+        assert_eq!(run(&script(100, looked)), Ok(0));
+        let error = run(&script(100_000, looked)).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::TooManyInstructions, "{looked}");
+    }
+    // Not all functions look at the whole text.
+    assert_eq!(run(&script(100_000, "first.ByteAt(1) == 0")), Ok(0));
 }
 
 // UZDoom 5.0.4 hangs while loading any of these.
@@ -70,6 +79,57 @@ fn a_text_cannot_grow_beyond_the_limit() {
 
     let error = session.call(&function, (), &mut ()).unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+}
+
+#[test]
+fn a_part_of_a_text_needs_room() {
+    let script = "class T { static int F(int length) {
+        string whole = \"0123456789abcdef\";
+        while (whole.Length() < length) whole = whole .. whole;
+        string part = whole.Left(length - 1);
+        return part.Length();
+    } }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let function = program.function::<(i32,), i32>("T", "F").unwrap();
+    let limits = Limits::default().with_memory(1 << 20);
+    let mut session = Session::start(&program, &Natives::new(), limits).unwrap();
+
+    let length = 1 << 18;
+    let result = session.call(&function, (length,), &mut ());
+    assert_eq!(result, Ok(length - 1));
+    let error = session.call(&function, (length * 2,), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+}
+
+#[test]
+fn a_part_of_a_text_takes_memory_and_work() {
+    let script = "class T {
+        string Part; T Next;
+        static int F(int rounds, int is_kept) {
+            string whole = \"0123456789abcdef\"; T last;
+            while (whole.Length() < 65536) whole = whole .. whole;
+            for (int i = 0; i < rounds; i++) {
+                string part = whole.Left(65000);
+                if (is_kept) { T it = new(\"T\"); it.Part = part; it.Next = last; last = it; }
+            }
+            return 1;
+        }
+    }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let function = program.function::<(i32, i32), i32>("T", "F").unwrap();
+    let run = |limits: Limits, arguments| {
+        let mut session = Session::start(&program, &Natives::new(), limits).unwrap();
+        let result = session.call(&function, arguments, &mut ());
+        result.map_err(|it| it.kind())
+    };
+
+    let limits = Limits::default().with_memory(1 << 20);
+    assert_eq!(run(limits, (100, 0)), Ok(1));
+    assert_eq!(run(limits, (100, 1)), Err(CallErrorKind::TooMuchMemory));
+    let limits = Limits::default().with_instructions(100_000);
+    assert_eq!(run(limits, (10, 0)), Ok(1));
+    let error = CallErrorKind::TooManyInstructions;
+    assert_eq!(run(limits, (100, 0)), Err(error));
 }
 
 /// What keeps some texts and makes many that nothing needs.
@@ -209,6 +269,23 @@ fn looking_for_unused_texts_counts_as_work() {
     assert_eq!(session.call(&waste, (100,), &mut ()), Ok(1));
     let error = session.call(&waste, (5_000,), &mut ()).unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
+}
+
+// UZDoom 5.0.4 ends the script with an error.
+#[test]
+fn a_constant_text_has_functions() {
+    let script = "class T {
+        const C = \"abc\";
+        static int F() {
+            string s;
+            return \"abc\".Length() + C.Left(2).Length() * 10 + (s = \"x\").Length() * 100;
+        }
+    }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let function = program.function::<(), i32>("T", "F").unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+
+    assert_eq!(session.call(&function, (), &mut ()), Ok(123));
 }
 
 #[test]

@@ -18,6 +18,7 @@ use crate::parse::tree as parsed;
 use crate::quaternion::QuatFunction;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
+use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
 use named::{DefaultValue, constants, defaults};
@@ -78,6 +79,8 @@ enum Found {
     Function(Called),
     /// A method of vectors that a call names, and what stands before it.
     VectorMethod(VectorMethod, ExpressionId),
+    /// A function of a text that a call names, and the text.
+    TextFunction(TextFunction, ExpressionId),
     /// A function of the type `Quat` that a call names.
     QuatFunction(QuatFunction),
     /// A name that is only part of a call, or something reported already.
@@ -496,6 +499,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             Found::Function(..)
             | Found::VectorMethod(..)
             | Found::QuatFunction(_)
+            | Found::TextFunction(..)
             | Found::Neither => None,
         }
     }
@@ -731,6 +735,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                     (_, Found::Function(called)) => self.call(called, arguments, span),
                     (_, Found::QuatFunction(function)) => {
                         self.quat_function(function, arguments, span)
+                    }
+                    (_, Found::TextFunction(function, text)) => {
+                        self.text_function(function, text, arguments, span)
                     }
                     (_, Found::VectorMethod(method, vector)) => {
                         self.vector_method(method, vector, arguments, span)
@@ -1245,6 +1252,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             Found::Function(..)
             | Found::VectorMethod(..)
             | Found::QuatFunction(_)
+            | Found::TextFunction(..)
             | Found::Neither => None,
         }
     }

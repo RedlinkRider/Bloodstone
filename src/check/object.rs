@@ -8,6 +8,7 @@ use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::quaternion::QuatFunction;
 use crate::resolve::{Function, Meaning, Member};
 use crate::source::Span;
+use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Type};
 
 impl Checker<'_, '_> {
@@ -262,6 +263,9 @@ impl Checker<'_, '_> {
             self.checked.expressions.truncate(first.0);
             return Found::QuatFunction(function);
         }
+        if let (Type::String, Some(function)) = (found, TextFunction::find(name.text)) {
+            return Found::TextFunction(function, object);
+        }
         let member = match found {
             Type::Object(class) | Type::Struct(class) => {
                 self.program.index.member_named(class, name.text)
@@ -407,6 +411,28 @@ impl Checker<'_, '_> {
     fn refer(&mut self, id: ExpressionId) {
         if !self.is_reference(id)
             && let Some(expression) = self.checked.expressions.get_mut(id.0)
+            && let Some((place, _)) = place_of(&expression.kind, expression.result)
+        {
+            expression.kind = place;
+        }
+    }
+
+    /// Lets a text in a field give its place, if something behind it can change it.
+    // QUIRK(variables-are-read-late): and so is the text of a function. Seen in
+    // UZDoom 5.0.4.
+    pub(super) fn read_late(&mut self, text: ExpressionId) {
+        let behind = self.checked.expressions.get(text.0 + 1..);
+        let can_change = behind.unwrap_or_default().iter().any(|it| {
+            matches!(
+                it.kind,
+                ExpressionKind::Call(..)
+                    | ExpressionKind::CallVirtual(..)
+                    | ExpressionKind::Assign(..)
+            )
+        });
+        if can_change
+            && let Some(expression) = self.checked.expressions.get_mut(text.0)
+            && !matches!(expression.kind, ExpressionKind::Local(..))
             && let Some((place, _)) = place_of(&expression.kind, expression.result)
         {
             expression.kind = place;

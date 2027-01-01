@@ -271,7 +271,6 @@ pub(crate) enum Instruction {
         right_kind: Joined,
     },
     /// Calls a function of a text, which stands in `from` with the arguments behind.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot call them yet"))]
     Text {
         to: Register,
         from: Register,

@@ -772,6 +772,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 
 `if (text)` works, but UZDoom hangs while loading if a variable with text has to become a `bool` in another way, as in `!text` or `bool found = text;`. In Bloodstone, all of them ask whether the text is not empty.
 
+### A function of a constant text
+
+`"abc".Length()` ends the script with an error while running. In Bloodstone it gives 3.
+
 ### Text that is set twice
 
 `string a = b = c = "x";` leaves `a` empty. In Bloodstone, all three are `x`, as they are with numbers.

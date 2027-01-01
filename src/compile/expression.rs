@@ -98,7 +98,8 @@ impl Compiler<'_> {
         match *kind {
             ExpressionKind::Call(_, ref arguments)
             | ExpressionKind::CallVirtual(_, ref arguments)
-            | ExpressionKind::QuatFunction(_, ref arguments) => {
+            | ExpressionKind::QuatFunction(_, ref arguments)
+            | ExpressionKind::TextFunction(_, ref arguments) => {
                 for argument in arguments {
                     self.set_use(*argument, Use::Argument);
                 }
@@ -317,6 +318,20 @@ impl Compiler<'_> {
                 self.copy_waiting(to);
                 let from = to;
                 (to, Instruction::Quat { to, from, function })
+            }
+            ExpressionKind::TextFunction(function, ref arguments) => {
+                let from = arguments.first().map_or(Register(0), |it| self.place(*it));
+                self.release(from);
+                let to = self.take()?;
+                self.copy_waiting(to);
+                let first = arguments.first();
+                let first = first.and_then(|it| self.body.expressions.get(it.0));
+                if first.is_some_and(Expression::is_place) {
+                    let (place, field) = (to, 0);
+                    self.add(Instruction::LoadPlace { to, place, field }, span);
+                }
+                let from = to;
+                (to, Instruction::Text { to, from, function })
             }
             ExpressionKind::VectorMethod(method, vector, argument) => {
                 return self.vector_method(method, vector, argument, span);

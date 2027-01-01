@@ -6,7 +6,7 @@ use crate::maths::{Extreme, Maths};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
-use crate::text::TextRelation;
+use crate::text::{TextFunction, TextRelation};
 use crate::types::{ClassId, Field, FunctionId, TextId, Type};
 
 /// The statements of a function, and all expressions in them that are values
@@ -51,6 +51,7 @@ impl Body {
                 ExpressionKind::Call(_, arguments)
                 | ExpressionKind::CallVirtual(_, arguments)
                 | ExpressionKind::QuatFunction(_, arguments)
+                | ExpressionKind::TextFunction(_, arguments)
                 | ExpressionKind::Extreme(_, arguments)
                 | ExpressionKind::Vector(arguments) => match arguments.first() {
                     Some(first) => *first,
@@ -213,6 +214,16 @@ pub(crate) struct Expression {
     pub(crate) span: Span,
 }
 
+impl Expression {
+    /// Whether it gives the place of a value.
+    pub(crate) const fn is_place(&self) -> bool {
+        matches!(
+            self.kind,
+            ExpressionKind::PlaceOf(..) | ExpressionKind::PlaceOfField(..)
+        )
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum ExpressionKind {
     Truth(bool),
@@ -251,6 +262,9 @@ pub(crate) enum ExpressionKind {
     Vector(Vec<ExpressionId>),
     /// Has as many arguments as the function has parameters.
     QuatFunction(QuatFunction, Vec<ExpressionId>),
+    /// Has the text or its place first, and then as many arguments as the function has
+    /// parameters.
+    TextFunction(TextFunction, Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has
     /// an argument, a `double`.
     VectorMethod(VectorMethod, ExpressionId, Option<ExpressionId>),

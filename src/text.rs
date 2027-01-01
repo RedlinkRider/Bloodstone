@@ -6,7 +6,7 @@
 
 mod function;
 
-pub(crate) use function::TextFunction;
+pub(crate) use function::{TextFunction, TextParameter};
 
 /// How two texts are compared.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
