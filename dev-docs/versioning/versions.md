@@ -6,3 +6,4 @@ The release dates and changed lines recorded here are authoritative. Correct a r
 
 | Version | Date | Base | LOC changed | Insertions | Deletions | Net growth | Text files | Binary files |
 |---|---|---|---:|---:|---:|---:|---:|---:|
+| `v0.1.0` | 2027-01-01 | empty repository | 37,310 | 37,310 | 0 | 37,310 | 249 | 0 |
