@@ -324,13 +324,23 @@ impl Compiler<'_> {
                 self.release(from);
                 let to = self.take()?;
                 self.copy_waiting(to);
+                let (place, field, from) = (to, 0, to);
+                if function.changes() {
+                    // The place is needed again, behind the arguments.
+                    self.take_row(function.width() - 1)?;
+                    let place = self.take()?;
+                    self.add(Instruction::Move { to: place, from }, span);
+                    self.add(Instruction::LoadPlace { to, place, field }, span);
+                    self.add(Instruction::Text { to, from, function }, span);
+                    self.add(Instruction::StorePlace { place, field, from }, span);
+                    self.release(to);
+                    return Ok(to);
+                }
                 let first = arguments.first();
                 let first = first.and_then(|it| self.body.expressions.get(it.0));
                 if first.is_some_and(Expression::is_place) {
-                    let (place, field) = (to, 0);
                     self.add(Instruction::LoadPlace { to, place, field }, span);
                 }
-                let from = to;
                 (to, Instruction::Text { to, from, function })
             }
             ExpressionKind::VectorMethod(method, vector, argument) => {

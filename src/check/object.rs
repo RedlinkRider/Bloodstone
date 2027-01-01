@@ -409,11 +409,8 @@ impl Checker<'_, '_> {
 
     /// Lets an expression that is a struct give the place of it.
     fn refer(&mut self, id: ExpressionId) {
-        if !self.is_reference(id)
-            && let Some(expression) = self.checked.expressions.get_mut(id.0)
-            && let Some((place, _)) = place_of(&expression.kind, expression.result)
-        {
-            expression.kind = place;
+        if !self.is_reference(id) {
+            self.becomes_place(id);
         }
     }
 
@@ -431,12 +428,21 @@ impl Checker<'_, '_> {
             )
         });
         if can_change
-            && let Some(expression) = self.checked.expressions.get_mut(text.0)
+            && let Some(expression) = self.checked.expressions.get(text.0)
             && !matches!(expression.kind, ExpressionKind::Local(..))
-            && let Some((place, _)) = place_of(&expression.kind, expression.result)
         {
-            expression.kind = place;
+            self.becomes_place(text);
         }
+    }
+
+    /// Lets a variable or field give its place. Tells whether the expression is one.
+    pub(super) fn becomes_place(&mut self, id: ExpressionId) -> bool {
+        let expression = self.checked.expressions.get_mut(id.0);
+        let place = expression.and_then(|it| {
+            (it.kind, _) = place_of(&it.kind, it.result)?;
+            Some(())
+        });
+        place.is_some()
     }
 
     /// Two values that are compared. A struct can be, if at least one side is a

@@ -128,7 +128,8 @@ fn functions_are_found_by_their_names() {
     assert_eq!(found, Some(TextFunction::CodePointCount));
     assert_eq!(TextFunction::find("Len"), None);
     assert_eq!(TextFunction::Mid.name(), "Mid");
-    assert_eq!(TextFunction::Mid.result(), Type::String);
+    assert_eq!(TextFunction::Mid.result(), Some(Type::String));
+    assert_eq!(TextFunction::Replace.result(), None);
     assert_eq!(TextFunction::Mid.width(), 3);
 }
 

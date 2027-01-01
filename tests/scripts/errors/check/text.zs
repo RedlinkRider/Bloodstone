@@ -42,4 +42,10 @@ class Texts
 	static string NoName(string a) { return a.Left(size: 1); } // ERROR: `Left` has no parameter `size`
 	static string WrongType(string a) { return a.Left(a); } // ERROR: expected an `int`, found a `string`
 	static int WrongOther(string a) { return a.Compare(5); } // ERROR: expected a `string`, found an `int`
+	static string OfVoid(string a) { return a.Replace("a", "b"); } // ERROR: a call of a `void` function has no value
+	static void OfConstant() { "a".Replace("a", "b"); } // ERROR: `Replace` changes a text, so it needs a variable or field
+	static void OfPart(string a) { a.Left(1).Truncate(0); } // ERROR: `Truncate` changes a text, so it needs a variable or field
+	static void OfJoined(string a) { (a .. a).StripLeft(); } // ERROR: `StripLeft` changes a text, so it needs a variable or field
+	static void OfOneOfTwo(string a, string b, bool c) { (c ? a : b).Remove(0, 1); } // ERROR: `Remove` changes a text, so it needs a variable or field
+	static void WrongJunk(string a) { a.StripLeft(1); } // ERROR: expected a `string`, found an `int`
 }

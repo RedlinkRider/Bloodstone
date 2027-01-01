@@ -70,7 +70,6 @@ pub(crate) fn last_end(text: &[u8], pattern: &[u8]) -> Option<usize> {
 }
 
 /// A text in which each match of a pattern is replaced, also by nothing.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
 pub(crate) struct Replaced<'text> {
     search: Search<'text>,
     text: &'text [u8],
@@ -79,7 +78,6 @@ pub(crate) struct Replaced<'text> {
     pub(crate) length: usize,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
 impl<'text> Replaced<'text> {
     /// Nothing if the pattern does not occur or is empty.
     pub(crate) fn new(text: &'text [u8], pattern: &'text [u8], with: &'text [u8]) -> Option<Self> {

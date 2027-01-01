@@ -23,9 +23,19 @@ pub(crate) enum TextFunction {
     IsDouble,
     ToInt,
     ToDouble,
+    Replace,
+    Substitute,
+    Truncate,
+    Remove,
+    AppendCharacter,
+    DeleteLastCharacter,
+    StripLeft,
+    StripRight,
+    StripLeftRight,
 }
 
-/// The name and type of a parameter, and its value if a call leaves it out.
+/// The name and type of a parameter, and its value if a call leaves it out. For a
+/// text, any number there means an empty one.
 pub(crate) type TextParameter = (&'static str, Type, Option<i32>);
 
 /// What a script has to know of a function.
@@ -35,6 +45,8 @@ struct Entry {
     /// Without the text itself.
     parameters: &'static [TextParameter],
     result: Type,
+    /// Whether the variable or field with the text is set to the result.
+    changes: bool,
 }
 
 const fn entry(
@@ -48,6 +60,22 @@ const fn entry(
         name,
         parameters,
         result,
+        changes: false,
+    }
+}
+
+/// A function that changes a variable or field and gives nothing to the script.
+const fn change(
+    function: TextFunction,
+    name: &'static str,
+    parameters: &'static [TextParameter],
+) -> Entry {
+    Entry {
+        function,
+        name,
+        parameters,
+        result: Type::String,
+        changes: true,
     }
 }
 
@@ -58,6 +86,7 @@ const SEARCHED_BACK: &[TextParameter] = &[
     ("substr", Type::String, None),
     ("endIndex", Type::Int, Some(i32::MAX)),
 ];
+const JUNK: &[TextParameter] = &[("junk", Type::String, Some(0))];
 
 const ALL: &[Entry] = &[
     // QUIRK(the-length-of-a-text-has-no-sign): seen in UZDoom 5.0.4.
@@ -126,6 +155,43 @@ const ALL: &[Entry] = &[
         Type::Int,
     ),
     entry(TextFunction::ToDouble, "ToDouble", &[], Type::Double),
+    change(
+        TextFunction::Replace,
+        "Replace",
+        &[
+            ("pattern", Type::String, None),
+            ("replacement", Type::String, None),
+        ],
+    ),
+    // Does the same.
+    change(
+        TextFunction::Substitute,
+        "Substitute",
+        &[("str", Type::String, None), ("replace", Type::String, None)],
+    ),
+    change(
+        TextFunction::Truncate,
+        "Truncate",
+        &[("newlen", Type::Int, None)],
+    ),
+    change(
+        TextFunction::Remove,
+        "Remove",
+        &[("index", Type::Int, None), ("remlen", Type::Int, None)],
+    ),
+    change(
+        TextFunction::AppendCharacter,
+        "AppendCharacter",
+        &[("c", Type::Int, None)],
+    ),
+    change(
+        TextFunction::DeleteLastCharacter,
+        "DeleteLastCharacter",
+        &[],
+    ),
+    change(TextFunction::StripLeft, "StripLeft", JUNK),
+    change(TextFunction::StripRight, "StripRight", JUNK),
+    change(TextFunction::StripLeftRight, "StripLeftRight", JUNK),
 ];
 
 impl TextFunction {
@@ -147,8 +213,15 @@ impl TextFunction {
         self.entry().map_or(&[], |it| it.parameters)
     }
 
-    pub(crate) fn result(self) -> Type {
-        self.entry().map_or(Type::Int, |it| it.result)
+    /// What a call gives to the script, if anything.
+    pub(crate) fn result(self) -> Option<Type> {
+        let entry = self.entry().filter(|it| !it.changes);
+        entry.map(|it| it.result)
+    }
+
+    /// Whether the variable or field with the text becomes the result.
+    pub(crate) fn changes(self) -> bool {
+        self.entry().is_some_and(|it| it.changes)
     }
 
     /// How many registers the text and the arguments take together.

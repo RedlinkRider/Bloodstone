@@ -153,7 +153,6 @@ pub(crate) fn part(text: &[u8], start: usize, length: usize) -> &[u8] {
 }
 
 /// The bytes of a character. Nothing if there is none with this number.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
 pub(crate) fn encoded(character: i32) -> Vec<u8> {
     let code = u32::try_from(character).ok().filter(|it| *it != 0);
     match code {
@@ -172,7 +171,6 @@ pub(crate) fn encoded(character: i32) -> Vec<u8> {
 }
 
 /// A text without its last character.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
 pub(crate) fn without_last(text: &[u8]) -> &[u8] {
     let start = text.iter().rposition(|it| !(0x80..0xC0).contains(it));
     text.get(..start.unwrap_or(0)).unwrap_or_default()
@@ -180,7 +178,6 @@ pub(crate) fn without_last(text: &[u8]) -> &[u8] {
 
 /// A text without the bytes at its ends that are among `junk`, or without spaces if
 /// that is empty.
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot do it yet"))]
 pub(crate) fn stripped<'text>(
     text: &'text [u8],
     junk: &[u8],

@@ -15,7 +15,7 @@ use crate::quaternion::QuatFunction;
 use crate::resolve::{Function, Meaning};
 use crate::source::Span;
 use crate::text::{TextFunction, TextParameter};
-use crate::types::{FunctionId, Type};
+use crate::types::{FunctionId, TextId, Type};
 
 /// How many numbers the default values that the calls of a program add can have.
 /// Each takes about 100 bytes while loading, so without a limit a short script could fill the memory.
@@ -235,9 +235,18 @@ impl<'all> Checker<'all, '_> {
         for (value, (_, needed, _)) in values.iter().skip(1).zip(parameters) {
             self.convert(*value, *needed);
         }
-        self.read_late(text);
+        if function.changes() {
+            if !self.becomes_place(text) {
+                let name = quoted(function.name());
+                let message = format!("{name} changes a text, so it needs a variable or field");
+                self.errors.report(span, message);
+                return Found::Neither;
+            }
+        } else {
+            self.read_late(text);
+        }
         let kind = ExpressionKind::TextFunction(function, values);
-        self.add(kind, Some(function.result()), span)
+        self.add(kind, function.result(), span)
     }
 
     /// Adds the default value of a parameter of such a function.
@@ -246,8 +255,11 @@ impl<'all> Checker<'all, '_> {
         (_, needed, value): &TextParameter,
         span: Span,
     ) -> Option<ExpressionId> {
-        let value = Constant::Int(value.unwrap_or(0));
-        self.added(value.converted(*needed), *needed, span)
+        let value = match needed {
+            Type::String => ExpressionKind::Text(TextId::EMPTY),
+            _ => Constant::Int(value.unwrap_or(0)).converted(*needed),
+        };
+        self.added(value, *needed, span)
     }
 
     /// Reports a mistake in the arguments of a call.

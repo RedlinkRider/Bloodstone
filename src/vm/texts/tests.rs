@@ -222,7 +222,11 @@ fn a_part_is_a_new_text() {
     shared.max_memory = bytes + 2;
     assert_eq!(mid(&mut shared), Err(Stop::Memory));
     // The same goes for what searching needs, and for texts that are as long.
-    for function in [TextFunction::IndexOf, TextFunction::Filter] {
+    for function in [
+        TextFunction::IndexOf,
+        TextFunction::Replace,
+        TextFunction::Filter,
+    ] {
         shared.max_memory = bytes + TEXT_BYTES + 2;
         let result = shared.call_text(function, &registers, R0);
         assert_eq!(result, Err(Stop::Memory), "{function:?}");
@@ -237,7 +241,7 @@ fn looking_at_a_text_is_work() {
     let mut shared = shared();
     let left = shared.instructions_left;
     let long = shared.texts.add(vec![b'x'; 3200]).unwrap().into();
-    let registers = window(&[long, long]);
+    let registers = window(&[long, long, long]);
     for (function, work) in [
         (TextFunction::Length, 0),
         (TextFunction::ByteAt, 0),
@@ -250,9 +254,39 @@ fn looking_at_a_text_is_work() {
         (TextFunction::IsDouble, 100),
         (TextFunction::ToInt, 100),
         (TextFunction::ToDouble, 100),
+        // The last three also make a new text.
+        (TextFunction::Replace, 300 + 116),
+        (TextFunction::StripLeft, 200 + 16),
+        (TextFunction::DeleteLastCharacter, 100 + 115),
     ] {
         shared.instructions_left = left;
+        shared.max_memory = 50_000;
+        shared.texts.has_new = false;
         shared.call_text(function, &registers, R0).unwrap();
         assert_eq!(left - shared.instructions_left, work, "{function:?}");
     }
+}
+
+#[test]
+fn a_text_that_grows_needs_room() {
+    let mut shared = shared();
+    let long = shared.texts.add(vec![b'x'; 200]).unwrap();
+    shared.texts.has_new = false;
+    shared.max_memory = 100_000;
+    let one = shared.texts.add(b"x".to_vec()).unwrap();
+    // 200 times 200 bytes.
+    let registers = window(&[long.into(), one.into(), long.into()]);
+    shared.instructions_left = 10_000;
+    shared.texts.has_new = false;
+    let result = shared.call_text(TextFunction::Replace, &registers, R0);
+    let number = u32::try_from(result.unwrap().unwrap()).unwrap();
+    assert_eq!(shared.texts.get(number).len(), 40_000);
+    shared.max_memory = 50_000;
+    shared.texts.has_new = false;
+    let result = shared.call_text(TextFunction::Replace, &registers, R0);
+    assert_eq!(result, Err(Stop::Memory));
+    // What changes nothing makes no new text.
+    let registers = window(&[long.into(), 1, 1]);
+    let result = shared.call_text(TextFunction::Replace, &registers, R0);
+    assert_eq!(result, Ok(Some(long.into())));
 }
