@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install
+
+      - name: Install cargo-deny
+        run: cargo install --locked cargo-deny --version 0.22.2
+
+      # The checks themselves use no network.
+      - name: Fetch dependencies and known vulnerabilities
+        run: |
+          cargo fetch --locked
+          cargo deny fetch
+
+      - name: Check workspace
+        run: cargo xtask check
+
+      - name: Write release notes
+        run: |
+          cargo xtask release-notes "$GITHUB_REF_NAME" > release-notes.md
+          cat release-notes.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: release-notes.md
+
+  # Apart from the checks, so that nothing they run may write to the repository.
+  release:
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY"
+          --verify-tag --title "$GITHUB_REF_NAME" --notes-file release-notes.md

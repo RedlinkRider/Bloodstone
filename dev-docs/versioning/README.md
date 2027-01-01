@@ -8,7 +8,7 @@
 
 * Versions before `0.1.0` promise nothing. Cargo treats each `0.x` as incompatible with the one before, so a breaking change raises `x` and anything else the last number.
 * Raising the required Rust version counts as a breaking change.
-* The first version is `v0.1.0`, once it meets [its goal](../roadmap.md#goal-for-v010). Until then, the `Unreleased` section of the changelog shows the progress.
+* The [roadmap](../roadmap.md) says what the next version has to meet. Until it is cut, the `Unreleased` section of the changelog shows the progress.
 * The owner decides when a version is cut and what its number is.
 
 ## Publishing
@@ -33,8 +33,11 @@ A version step happens only when the owner asks. It is a commit of its own, afte
 1. Move the `Unreleased` draft into a dated entry, and start a new `Unreleased` section.
 2. Raise the version in `Cargo.toml` and update `Cargo.lock`.
 3. Add a row to the [version history](versions.md).
-4. Use only the version as the commit message, such as `v0.1.0`.
+4. Check the text of the Release with `cargo xtask release-notes`.
+5. Use only the version as the commit message, such as `v0.1.0`.
 
 The owner tags that commit with the same name. Tags are not pushed without explicit direction.
 
-Each tagged version then gets a [GitHub Release](https://github.com/RedlinkRider/Bloodstone/releases). Its text is the changelog entry of that version, with a link to the comparison with the version before. No other text is written for it.
+Each tagged version then gets a [GitHub Release](https://github.com/RedlinkRider/Bloodstone/releases). The [Release](../../.github/workflows/release.yml) workflow creates it when the tag arrives, if all checks pass there. Its text is the changelog entry of that version, with a link to the comparison with the version before. No other text is written for it.
+
+`cargo xtask release-notes v0.1.0` shows that text beforehand. It fails if the changelog has no entry for the version, or if `Cargo.toml` names another one. A link in an entry has to be a whole address, because a Release does not know the files beside the changelog.

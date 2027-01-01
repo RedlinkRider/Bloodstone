@@ -7,6 +7,7 @@ mod commit_size;
 mod docs;
 mod layers;
 mod quirks;
+mod release_notes;
 mod snapshot;
 mod stats;
 
@@ -88,6 +89,7 @@ fn main() -> ExitCode {
         Ok(XtaskCommand::Check(None)) => run_required_checks(&workspace_root),
         Ok(XtaskCommand::Check(Some(snapshot))) => snapshot::check(&workspace_root, &snapshot),
         Ok(XtaskCommand::CommitSize(request)) => commit_size::run(&workspace_root, &request),
+        Ok(XtaskCommand::ReleaseNotes(tag)) => release_notes::run(&workspace_root, &tag),
         Ok(XtaskCommand::Stats) => stats::run(),
         Err(message) => {
             error!(%message);
@@ -102,6 +104,8 @@ enum XtaskCommand {
     Check(Option<Snapshot>),
     /// Measure a commit against the size limits.
     CommitSize(commit_size::Request),
+    /// Print the text of the GitHub Release for a tag.
+    ReleaseNotes(String),
     Stats,
 }
 
@@ -121,6 +125,7 @@ fn parse_command(arguments: impl Iterator<Item = OsString>) -> Result<XtaskComma
         ["commit-size", ref options @ ..] => commit_size::Request::parse(options)
             .map(XtaskCommand::CommitSize)
             .ok_or_else(|| usage().to_owned()),
+        ["release-notes", tag] => Ok(XtaskCommand::ReleaseNotes(tag.to_owned())),
         ["stats"] => Ok(XtaskCommand::Stats),
         _ => Err(usage().to_owned()),
     }
@@ -129,7 +134,8 @@ fn parse_command(arguments: impl Iterator<Item = OsString>) -> Result<XtaskComma
 const fn usage() -> &'static str {
     "usage: cargo xtask check [--staged | --commit REV] | \
      cargo xtask commit-size [--staged [--subject TEXT] | --commit REV] \
-     [--reason TEXT] [--mechanical] | cargo xtask stats"
+     [--reason TEXT] [--mechanical] | cargo xtask release-notes TAG | \
+     cargo xtask stats"
 }
 
 fn run_required_checks(workspace_root: &Path) -> ExitCode {
@@ -272,6 +278,14 @@ mod tests {
     fn stats_accepts_no_arguments_after_the_subcommand() {
         assert_eq!(parse(&["stats"]), Ok(XtaskCommand::Stats));
         assert!(parse(&["stats", "--staged"]).is_err());
+    }
+
+    #[test]
+    fn release_notes_take_one_tag() {
+        let tag = XtaskCommand::ReleaseNotes("v0.1.0".to_owned());
+
+        assert_eq!(parse(&["release-notes", "v0.1.0"]), Ok(tag));
+        assert!(parse(&["release-notes"]).is_err());
     }
 
     #[test]

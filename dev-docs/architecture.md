@@ -114,7 +114,7 @@ session.release(duel)?;
 
 A script and the host know each other only by these names. The script never sees the host's data, and Bloodstone passes it on without looking inside.
 
-The details may change until version 0.1.0.
+The details may change with every `0.x` version.
 
 ## Security
 

@@ -1,6 +1,7 @@
 <h1 align="center">Bloodstone</h1>
 
 <p align="center">
+  <a href="https://github.com/RedlinkRider/Bloodstone/releases"><img src="https://img.shields.io/github/v/release/RedlinkRider/Bloodstone?sort=semver&label=version" alt="Latest version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--or--later-blue" alt="License: GPL-3.0-or-later"></a>
 </p>
 
