@@ -21,7 +21,11 @@ impl Bytecode {
             }
         }
         for class in &self.classes {
-            let mut references = class.references.iter();
+            let mut references = class
+                .references
+                .objects
+                .iter()
+                .chain(&class.references.texts);
             if references.any(|it| usize::from(*it) >= class.fields) {
                 return Err((FunctionId::new(0), "a class has a wrong field"));
             }

@@ -191,6 +191,38 @@ impl Field {
     }
 }
 
+/// Which fields of an object or struct hold what has to be found again, before
+/// anything else is freed.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct References {
+    pub(crate) objects: Vec<u16>,
+    pub(crate) texts: Vec<u16>,
+}
+
+impl References {
+    /// Those of a value by itself, unless it is a struct.
+    pub(crate) fn of(result: Option<Type>) -> Self {
+        let mut found = Self::default();
+        match result {
+            Some(Type::String) => found.texts.push(0),
+            Some(it) if it.is_object() => found.objects.push(0),
+            _ => {}
+        }
+        found
+    }
+
+    /// Adds those of a part that starts at the field `first`.
+    pub(crate) fn add(&mut self, part: &Self, first: usize) {
+        let moved = |it: &u16| u16::try_from(first + usize::from(*it)).ok();
+        self.objects.extend(part.objects.iter().filter_map(moved));
+        self.texts.extend(part.texts.iter().filter_map(moved));
+    }
+
+    pub(crate) const fn count(&self) -> usize {
+        self.objects.len() + self.texts.len()
+    }
+}
+
 /// The place of a class or struct among all of the program. It is as hidden from
 /// hosts as [`Type`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

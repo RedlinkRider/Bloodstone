@@ -10,7 +10,7 @@ use super::{ConstantId, Index, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::NameId;
 use crate::parse::tree::{self, Modifier, Name, TypeName};
-use crate::types::{ClassId, Field, FunctionId, Type};
+use crate::types::{ClassId, Field, FunctionId, References, Type};
 
 /// How many classes a class can have above it. A name is searched in all of
 /// them, so without a limit a script could keep the search busy for hours.
@@ -41,8 +41,8 @@ pub(super) struct Class {
     /// How many fields it has, without those of its parents. A struct within it
     /// counts with all of its own.
     pub(super) fields: usize,
-    /// Which of them hold objects.
-    pub(super) references: Vec<u16>,
+    /// Which of them hold objects or texts.
+    pub(super) references: References,
     /// Its virtual functions with those of its parents, each at its place.
     pub(super) virtuals: Arc<Vec<FunctionId>>,
     /// The first of them that has no body.
@@ -95,7 +95,7 @@ impl Index {
             members: BTreeMap::new(),
             restricted: BTreeMap::new(),
             fields: 0,
-            references: Vec::new(),
+            references: References::default(),
             virtuals: Arc::default(),
             without_body: None,
         });
@@ -236,7 +236,7 @@ impl Index {
 
     /// Adds a field behind the others of the class. Its place does not count
     /// those of the parents yet, which may come later in the scripts. Gives the
-    /// number of objects that it holds.
+    /// number of objects and texts that it holds.
     pub(super) fn add_field(
         &mut self,
         class: ClassId,
@@ -249,11 +249,10 @@ impl Index {
             Some(Type::Struct(inner)) => self
                 .classes
                 .get(inner.index())
-                .map_or((0, Vec::new()), |it| (it.fields, it.references.clone())),
-            Some(it) if it.is_object() => (1, vec![0]),
-            other => (other.map_or(1, Type::width), Vec::new()),
+                .map(|it| (it.fields, it.references.clone()))
+                .unwrap_or_default(),
+            other => (other.map_or(1, Type::width), References::of(other)),
         };
-        let count = inner.len();
         let member = Member::Field(Field {
             // Too many of them are reported later.
             index: u16::try_from(index).unwrap_or(u16::MAX),
@@ -264,16 +263,14 @@ impl Index {
             && let Some(class) = self.classes.get_mut(class.index())
         {
             class.fields = class.fields.saturating_add(size);
-            let inner = inner.into_iter().map(|it| index + usize::from(it));
-            let places = inner.filter_map(|it| u16::try_from(it).ok());
-            class.references.extend(places);
+            class.references.add(&inner, index);
             if let Some(access) = Access::of(&field.modifiers)
                 && let Some(name) = self.names.find(field.name.text)
             {
                 class.restricted.insert(name, access);
             }
         }
-        count
+        inner.count()
     }
 
     /// How many fields the objects of a class have.
@@ -281,13 +278,14 @@ impl Index {
         self.lineage(class).map(|it| it.fields).sum()
     }
 
-    /// Which of the fields that a class declares itself hold objects.
-    pub(crate) fn references(&self, class: ClassId) -> Vec<u16> {
+    /// Which of the fields that a class declares itself hold objects or texts.
+    pub(crate) fn references(&self, class: ClassId) -> References {
         let above: usize = self.lineage(class).skip(1).map(|it| it.fields).sum();
-        let own = self.classes.get(class.index()).map(|it| &it.references);
-        let own = own.into_iter().flatten();
-        own.filter_map(|it| u16::try_from(above + usize::from(*it)).ok())
-            .collect()
+        let mut references = References::default();
+        if let Some(own) = self.classes.get(class.index()) {
+            references.add(&own.references, above);
+        }
+        references
     }
 
     /// Reports classes with too many fields. Only the first in a row of parents

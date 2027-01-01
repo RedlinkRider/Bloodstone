@@ -5,9 +5,9 @@ use super::{Home, Index, Member, already_exists};
 use crate::error::{Errors, quoted};
 use crate::names::NameId;
 use crate::parse::tree;
-use crate::types::{ClassId, Type};
+use crate::types::{ClassId, References, Type};
 
-/// How many fields that hold objects all classes and structs can have together,
+/// How many fields that hold objects or text all classes and structs can have together,
 /// counting those of structs within them. Each has a list of its own, so without
 /// a limit a short script could fill the memory.
 const MAX_REFERENCES: usize = 1_000_000;
@@ -97,7 +97,7 @@ impl Index {
                                 if references > MAX_REFERENCES {
                                     let message = format!(
                                         "all classes together can have at most {MAX_REFERENCES} \
-                                         fields that hold objects, counting those of structs"
+                                         fields that hold objects or text, counting those of structs"
                                     );
                                     return errors.report(field.name.span, message);
                                 }
@@ -155,7 +155,7 @@ impl Index {
         };
         if found.is_struct && found.fields > MAX_FIELDS {
             found.fields = 0;
-            found.references.clear();
+            found.references = References::default();
             let mut fields = own.iter().filter_map(|it| parts.get(*it)?.fields.last());
             let span = fields.next_back().map(|it| it.0.name.span);
             let message = format!("a struct can have at most {MAX_FIELDS} fields");

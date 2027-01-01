@@ -11,7 +11,7 @@ use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::text::{Joined, TextRelation};
-use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
+use crate::types::{ClassId, FunctionId, Parameter, References, Signature, TextId, Type};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
 pub(crate) const MAX_REGISTERS: usize = 256;
@@ -34,9 +34,9 @@ pub(crate) struct Class {
     pub(crate) parent: Option<ClassId>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
-    /// Which of the fields that it declares itself hold objects. Those of its
-    /// parents are only there, or a short script could fill the memory.
-    pub(crate) references: Vec<u16>,
+    /// Which of the fields that it declares itself hold objects or texts. Those
+    /// of its parents are only there, or a short script could fill the memory.
+    pub(crate) references: References,
     /// The virtual functions of its objects, each at its place.
     pub(crate) virtuals: Arc<Vec<FunctionId>>,
 }

@@ -2,7 +2,7 @@ use super::{Meaning, Resolved, resolve};
 use crate::error::Errors;
 use crate::parse::parse;
 use crate::source::Sources;
-use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, References, Signature, Type};
 
 /// The names in `texts`, one package each, which have no errors.
 fn resolved<'text>(texts: &[&'text str]) -> Resolved<'text> {
@@ -105,9 +105,29 @@ fn a_class_knows_which_of_its_own_fields_hold_objects() {
     let resolved = resolved(&["class B : A { C z; int b; A a; bool c; C d, e; } \
          class A { int x; A y; } class C : B { int only; } class D : C { D it; }"]);
 
-    let references = |class| resolved.index.references(ClassId::new(class));
+    let references = |class| resolved.index.references(ClassId::new(class)).objects;
     assert_eq!(references(0), [2, 4, 6, 7]);
     assert_eq!(references(1), [1]);
     assert!(references(2).is_empty());
     assert_eq!(references(3), [9]);
+}
+
+#[test]
+fn a_class_knows_which_of_its_own_fields_hold_texts() {
+    let text = "struct S { int a; string b; } class A { string a; S b; B c; string d; } \
+         class B : A { vector2 e; string f; S g; }";
+    let resolved = resolved(&[text]);
+    let ids = resolved.index.classes();
+    let references: Vec<_> = ids.map(|it| resolved.index.references(it)).collect();
+    let texts = |it: &References| it.texts.clone();
+    assert!(
+        references
+            .iter()
+            .any(|it| texts(it) == [0, 2, 4] && it.objects == [3])
+    );
+    assert!(
+        references
+            .iter()
+            .any(|it| texts(it) == [7, 9] && it.objects.is_empty())
+    );
 }

@@ -5,7 +5,7 @@ use crate::maths::{Extreme, Maths};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
 use crate::text::{Joined, TextRelation};
-use crate::types::{ClassId, FunctionId, Parameter, Signature, TextId, Type};
+use crate::types::{ClassId, FunctionId, Parameter, References, Signature, TextId, Type};
 
 const R0: Register = Register(0);
 const R1: Register = Register(1);
@@ -58,7 +58,10 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         name: "Monster".into(),
         parent: None,
         fields: 2,
-        references: vec![1],
+        references: References {
+            objects: vec![1],
+            texts: vec![0],
+        },
         virtuals: Arc::default(),
     };
     Bytecode {
@@ -732,7 +735,11 @@ fn faulty_instructions_for_objects_are_refused() {
 fn faulty_fields_are_refused() {
     let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
     assert!(bytecode.verify().is_ok());
-    bytecode.classes[0].references.push(2);
+    bytecode.classes[0].references.objects.push(2);
+    assert!(bytecode.verify().is_err(), "no such field");
+    bytecode.classes[0].references.objects.pop();
+    assert!(bytecode.verify().is_ok());
+    bytecode.classes[0].references.texts.push(2);
     assert!(bytecode.verify().is_err(), "no such field");
 }
 
@@ -744,7 +751,7 @@ fn faulty_parents_are_refused() {
             name: "Imp".into(),
             parent: it.map(ClassId::new),
             fields: 0,
-            references: Vec::new(),
+            references: References::default(),
             virtuals: Arc::default(),
         });
         bytecode.classes = classes.into();

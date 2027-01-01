@@ -257,16 +257,18 @@ fn structs_that_double() {
     let error = load(&[("a.zs", &format!("{}{holder}", doubling("", 15)))]).unwrap_err();
     assert!(error.to_string().starts_with("a.zs:18: "), "{error}");
 
-    // Each class has a list of its fields that hold objects.
+    // Each class has a list of its fields that hold objects or text.
     let class = |it| format!("class C{it} {{ S15 all; }}\n");
-    let classes = |count: usize| {
+    let classes = |field: &str, count: usize| {
         let classes: String = (0..count).map(class).collect();
-        format!("{}class B {{}}\n{classes}", doubling("B it;", 15))
+        format!("{}class B {{}}\n{classes}", doubling(field, 15))
     };
-    load(&[("a.zs", &classes(28))]).unwrap();
-    let error = load(&[("a.zs", &classes(20_000))]).unwrap_err();
-    let message = "all classes together can have at most 1000000 fields that hold objects";
-    assert!(error.to_string().contains(message), "{error}");
+    let message = "all classes together can have at most 1000000 fields that hold objects or text";
+    for field in ["B it;", "string it;"] {
+        load(&[("a.zs", &classes(field, 28))]).unwrap();
+        let error = load(&[("a.zs", &classes(field, 20_000))]).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    }
 }
 
 /// The variables of a function share its registers, however large they are.

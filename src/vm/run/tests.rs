@@ -10,7 +10,7 @@ use crate::maths::{Extreme, Maths};
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
-use crate::types::{ClassId, FunctionId, Parameter, Signature, Type};
+use crate::types::{ClassId, FunctionId, Parameter, References, Signature, Type};
 
 fn compiled(functions: &str) -> Program {
     let text = format!("class T {{ {functions} }}");
@@ -65,7 +65,7 @@ fn class(name: &str, fields: usize) -> Class {
         name,
         parent: None,
         fields,
-        references: Vec::new(),
+        references: References::default(),
         virtuals: Arc::default(),
     }
 }

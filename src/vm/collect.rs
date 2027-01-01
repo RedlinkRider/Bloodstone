@@ -84,7 +84,7 @@ impl Objects {
             let class = self.class(number).ok();
             let classes = class.into_iter().flat_map(|it| bytecode.lineage(it));
             let classes = classes.filter_map(|it| bytecode.classes.get(it.index()));
-            for field in classes.flat_map(|it| &it.references) {
+            for field in classes.flat_map(|it| &it.references.objects) {
                 let value = self.field(number, *field).unwrap_or(0);
                 let target = u32::try_from(value).unwrap_or(0);
                 if self.is_destroyed(target) {
