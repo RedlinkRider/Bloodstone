@@ -90,6 +90,15 @@ impl Names {
         id
     }
 
+    /// A name as a value of a script, which is added if it is new.
+    pub(crate) fn value(&mut self, name: &[u8]) -> NameValue {
+        if NameValue::is_none(name) {
+            NameValue::NONE
+        } else {
+            NameValue::of(self.add(name))
+        }
+    }
+
     /// The number of a name, if it was added.
     pub(crate) fn find(&self, name: impl AsRef<[u8]>) -> Option<NameId> {
         self.search(name.as_ref()).0

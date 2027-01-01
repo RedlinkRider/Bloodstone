@@ -2,7 +2,6 @@ class Unsupported
 {
 	static void Literals()
 	{
-		Take('name'); // ERROR: a name in quotes is not supported yet
 		Take(self); // ERROR: there is no `self` here; only a function without `static` has it
 	}
 

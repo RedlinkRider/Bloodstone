@@ -4,6 +4,7 @@ mod arguments;
 mod constant;
 mod format;
 mod maths;
+mod name;
 mod named;
 mod object;
 mod text;
@@ -15,6 +16,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::error::{Errors, quoted};
+use crate::names::Names;
 use crate::parse::tree as parsed;
 use crate::quaternion::QuatFunction;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
@@ -22,6 +24,7 @@ use crate::source::Span;
 use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
+use name::NO_NAME;
 use named::{DefaultValue, constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
 use text::{NO_TEXT, Pool};
@@ -38,11 +41,17 @@ pub(crate) struct Checked {
     ///
     /// [`TextId`]: crate::types::TextId
     pub(crate) texts: Arc<Vec<Arc<[u8]>>>,
+    /// The names that the program knows.
+    pub(crate) names: Arc<Names>,
 }
 
 /// Checks all functions.
 pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Checked {
     let mut shared = Shared::default();
+    // First, so that they are spelled as they were declared.
+    for class in program.index.classes() {
+        shared.names.add(&*program.index.class_name(class));
+    }
     let constants = constants(program, &mut shared, errors);
     let defaults = defaults(program, &constants, &mut shared, errors);
     let functions = program.functions.iter();
@@ -59,6 +68,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Checked {
     Checked {
         bodies: bodies.collect(),
         texts: shared.texts.into_texts(),
+        names: Arc::new(shared.names),
     }
 }
 
@@ -66,6 +76,7 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Checked {
 #[derive(Default)]
 struct Shared {
     texts: Pool,
+    names: Names,
     /// How many numbers the default values have that the calls of all scripts have
     /// added.
     added: usize,
@@ -734,6 +745,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             }
             (parsed::ExpressionKind::Vector(parts), _) => self.vector(parts, span),
             (parsed::ExpressionKind::Text(parts), Meaning::Value) => self.text(parts, span),
+            (parsed::ExpressionKind::QuotedName(name), Meaning::Value) => self.name(name, span),
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }
@@ -793,7 +805,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                     return Found::Neither;
                 };
                 self.ask(condition);
-                let has_type = |it| self.is_object(it) || self.is_vector(it) || self.is_text(it);
+                let has_type = |it| {
+                    self.is_object(it) || self.is_vector(it) || self.is_text(it) || self.is_name(it)
+                };
                 if has_type(then) || has_type(otherwise) {
                     let kind = ExpressionKind::Conditional(condition, then, otherwise);
                     let result = self.common(then, otherwise, span);
@@ -930,6 +944,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(span, NO_NUMBER);
                 return None;
             }
+            _ if self.is_name(value) => {
+                self.errors.report(span, NO_NAME);
+                return None;
+            }
             _ if self.is_text(value) => {
                 self.errors.report(span, NO_TEXT);
                 return None;
@@ -962,6 +980,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         let needs_vector = matches!(operator, BinaryOperator::Dot | BinaryOperator::Cross);
         if needs_vector || self.is_vector(left) || self.is_vector(right) {
             return self.calculated_vector(operator, left, right, span);
+        }
+        if self.is_name(left) || self.is_name(right) {
+            return self.compared_names(operator, left, right, span);
         }
         if self.is_text(left) || self.is_text(right) {
             return self.with_text(operator, left, right, span);
@@ -1122,6 +1143,10 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(span, NO_TEXT);
             return None;
         }
+        if result == Type::Name || self.is_name(value) {
+            self.errors.report(span, NO_NAME);
+            return None;
+        }
         if result.is_object() || result != Type::Bool && self.is_object(value) {
             self.errors.report(span, NO_NUMBER);
             return None;
@@ -1182,11 +1207,11 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(span, message);
             return None;
         }
-        if result.is_object() || result == Type::String {
-            let message = if result.is_object() {
-                NO_NUMBER
-            } else {
-                NO_TEXT
+        if result.is_object() || matches!(result, Type::String | Type::Name) {
+            let message = match result {
+                Type::String => NO_TEXT,
+                Type::Name => NO_NAME,
+                _ => NO_NUMBER,
             };
             self.errors.report(span, message);
             return None;

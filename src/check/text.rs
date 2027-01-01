@@ -137,8 +137,16 @@ impl Checker<'_, '_> {
         right: ExpressionId,
         span: Span,
     ) -> Option<(ExpressionKind, Type)> {
-        let constants = self.constant(left).zip(self.constant(right));
-        let Some((Constant::Text(first), Constant::Text(second))) = constants else {
+        let constants = [left, right].map(|it| match self.constant(it)? {
+            Constant::Text(text) => Some(text),
+            Constant::Name(name) => Some(
+                self.shared
+                    .texts
+                    .add(self.shared.names.spelling(name).to_vec()),
+            ),
+            _ => None,
+        });
+        let [Some(first), Some(second)] = constants else {
             let kind = ExpressionKind::Binary(BinaryOperator::Join, left, right);
             return Some((kind, Type::String));
         };

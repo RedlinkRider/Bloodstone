@@ -15,15 +15,20 @@ impl Checker<'_, '_> {
     /// Whether a value of one type can be used as another one without a cast.
     pub(super) fn fits(&self, found: Type, needed: Type) -> bool {
         match (found, needed) {
-            // An object is true unless it is `null`, and a text unless it is empty.
-            (Type::Object(_) | Type::Null | Type::Struct(_) | Type::String, Type::Bool)
+            // An object is true unless it is `null`, and a text unless it is empty,
+            // and a name unless it is `'None'`.
+            (
+                Type::Object(_) | Type::Null | Type::Struct(_) | Type::String | Type::Name,
+                Type::Bool,
+            )
             | (Type::Null, Type::Object(_) | Type::Null | Type::Struct(_)) => true,
             (Type::Object(found), Type::Object(needed)) => {
                 self.program.index.is_kind_of(found, needed)
             }
             (Type::Struct(found), Type::Struct(needed)) => found == needed,
-            (Type::String, Type::String) => true,
-            (Type::Struct(_) | Type::String, _) | (_, Type::Struct(_) | Type::String) => false,
+            (Type::String, Type::String) | (Type::Name, Type::Name) => true,
+            (Type::Struct(_) | Type::String | Type::Name, _)
+            | (_, Type::Struct(_) | Type::String | Type::Name) => false,
             _ if found.is_vector() || needed.is_vector() => found == needed,
             _ => !found.is_object() && !needed.is_object(),
         }

@@ -6,6 +6,7 @@ use super::tree::{ExpressionId, ExpressionKind};
 use crate::double;
 use crate::integer;
 use crate::maths::{Extreme, direction};
+use crate::names::NameValue;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, UnaryOperator};
 use crate::types::{TextId, Type};
 
@@ -17,6 +18,7 @@ pub(super) enum Constant {
     Uint(u32),
     Double(f64),
     Text(TextId),
+    Name(NameValue),
     Null,
 }
 
@@ -26,6 +28,8 @@ impl Constant {
             Self::Int(value) => value != 0,
             Self::Uint(value) => value != 0,
             Self::Double(value) => value != 0.0,
+            // QUIRK(a-name-can-be-empty): and is true then. Seen in UZDoom 5.0.4.
+            Self::Name(name) => name != NameValue::NONE,
             // QUIRK(a-constant-text-is-false): seen in UZDoom 5.0.4.
             Self::Text(_) | Self::Null => false,
         }
@@ -37,6 +41,7 @@ impl Constant {
             Self::Int(_) | Self::Uint(_) => Type::Int,
             Self::Double(_) => Type::Double,
             Self::Text(_) => Type::String,
+            Self::Name(_) => Type::Name,
             Self::Null => Type::Null,
         }
     }
@@ -46,7 +51,7 @@ impl Constant {
             Self::Int(value) => value,
             Self::Uint(value) => value.cast_signed(),
             Self::Double(value) => double::to_int(value),
-            Self::Text(_) | Self::Null => 0,
+            Self::Text(_) | Self::Name(_) | Self::Null => 0,
         }
     }
 
@@ -55,7 +60,7 @@ impl Constant {
             Self::Int(value) => value.into(),
             Self::Uint(value) => value.into(),
             Self::Double(value) => value,
-            Self::Text(_) | Self::Null => 0.0,
+            Self::Text(_) | Self::Name(_) | Self::Null => 0.0,
         }
     }
 
@@ -69,6 +74,7 @@ impl Constant {
             (Type::Int | Type::Uint, _) => ExpressionKind::Integer(self.int()),
             (Type::Double, _) => ExpressionKind::Double(self.double()),
             (Type::String, Self::Text(text)) => ExpressionKind::Text(text),
+            (Type::Name, Self::Name(name)) => ExpressionKind::Name(name),
             // Only `null` fits any of these.
             _ => ExpressionKind::Null,
         }
@@ -84,6 +90,7 @@ impl Checker<'_, '_> {
             ExpressionKind::Unsigned(value) => Some(Constant::Uint(value)),
             ExpressionKind::Double(value) => Some(Constant::Double(value)),
             ExpressionKind::Text(text) => Some(Constant::Text(text)),
+            ExpressionKind::Name(name) => Some(Constant::Name(name)),
             ExpressionKind::Null => Some(Constant::Null),
             _ => None,
         }
@@ -149,6 +156,10 @@ impl Checker<'_, '_> {
                     (Constant::Text(first), Constant::Text(second)) => {
                         let is_so = self.compared_texts(operator, first, second);
                         is_so.map(|it| Constant::Int(it.into()))
+                    }
+                    (Constant::Name(first), Constant::Name(second)) => {
+                        let is_so = (first == second) == (operator == BinaryOperator::Equal);
+                        Some(Constant::Int(is_so.into()))
                     }
                     _ => binary(operator, first, second),
                 };

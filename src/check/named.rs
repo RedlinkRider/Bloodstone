@@ -215,7 +215,7 @@ impl Checker<'_, '_> {
             self.errors.report(self.span(constant.value.id), message);
             return None;
         }
-        if matches!(value, Constant::Null) {
+        if matches!(value, Constant::Null | Constant::Name(_)) {
             let message = "a constant has to be a number or text";
             self.errors.report(self.span(constant.value.id), message);
             return None;

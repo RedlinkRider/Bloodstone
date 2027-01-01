@@ -261,7 +261,6 @@ pub(crate) enum Instruction {
         text: TextId,
     },
     /// Loads the number of a name that is known while loading.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     LoadName {
         to: Register,
         name: NameValue,

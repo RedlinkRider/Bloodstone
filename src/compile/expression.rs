@@ -284,6 +284,10 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, Instruction::LoadText { to, text })
             }
+            ExpressionKind::Name(name) => {
+                let to = self.take()?;
+                (to, Instruction::LoadName { to, name })
+            }
             ExpressionKind::Null => {
                 let to = self.take()?;
                 (to, Instruction::LoadInt { to, value: 0 })
@@ -728,6 +732,7 @@ impl Compiler<'_> {
                 Type::Int
                 | Type::Uint
                 | Type::String
+                | Type::Name
                 | Type::Object(_)
                 | Type::Struct(_)
                 | Type::Null,

@@ -316,9 +316,6 @@ impl<'all, 'text> Scope<'all, 'text> {
                 }
                 Meaning::Value
             }
-            (ExpressionKind::QuotedName(_), _) => {
-                self.unsupported("a name in quotes", expression.span)
-            }
             (ExpressionKind::Super, _) => {
                 let message = "`super` has to stand before a function, as in `Super.F()`";
                 self.errors.report(expression.span, message);
@@ -331,6 +328,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                 | ExpressionKind::Truth(_)
                 | ExpressionKind::Null
                 | ExpressionKind::Text(_)
+                | ExpressionKind::QuotedName(_)
                 | ExpressionKind::Vector(_)
                 | ExpressionKind::Unary(..)
                 | ExpressionKind::Binary(..)
@@ -343,12 +341,6 @@ impl<'all, 'text> Scope<'all, 'text> {
             ) => Meaning::Value,
         };
         self.set_meaning(id, meaning);
-    }
-
-    fn unsupported(&mut self, what: &str, span: Span) -> Meaning {
-        self.errors
-            .report(span, format!("{what} is not supported yet"));
-        Meaning::Unknown
     }
 
     /// A name that stands for a value.

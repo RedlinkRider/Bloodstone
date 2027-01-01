@@ -61,7 +61,7 @@ pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Er
         classes: classes.collect(),
         functions: functions.collect(),
         texts: checked.texts.clone(),
-        names: std::sync::Arc::default(),
+        names: checked.names.clone(),
     }
 }
 

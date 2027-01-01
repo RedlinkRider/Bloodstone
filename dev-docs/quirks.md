@@ -544,9 +544,23 @@ if (text) { }                         // true
 if ("abc") { }                        // false
 ```
 
+### A name can be empty
+
+A `name` without a value is `'None'`, which is false in a condition. `''` is another name: it is true, although it has no characters. Unlike a text, a name also keeps its truth when it stands there as a constant.
+
+```c
+name unset;
+name empty = '';
+if (unset) { }                        // false
+if (empty) { }                        // true
+empty == unset                        // false
+unset == 'None'                       // true
+if ('abc') { }                        // true, but "abc" is false
+```
+
 ### Only two texts join to a constant
 
-`"a" .. "b"` is a constant, but `"a" .. 1` is not, although both parts are. So it cannot be the value of a `const`, and in a condition it is true.
+`"a" .. "b"` is a constant, but `"a" .. 1` is not, although both parts are. So it cannot be the value of a `const`, and in a condition it is true. Names count as texts here: `'a' .. 'b'` is a constant text.
 
 ### Texts are ordered by their bytes
 
@@ -875,6 +889,10 @@ Whether `"0b11"` gives 3 or 0 depends on the C library that UZDoom was built wit
 ### A star in a format
 
 `%*d` takes the width from a value. UZDoom supports this for `%d`, but reads a wrong place in memory with other letters, such as `%*s`. In Bloodstone it works with all of them.
+
+### The spelling of a name
+
+Names ignore case, so only one spelling of each is kept. UZDoom shows the one that it saw first anywhere, even as the name of a variable or in its own scripts, where `'x'` becomes `X`. Bloodstone shows a class or struct as it was declared, and any other name as it was first written in quotes.
 
 ### Text that is set twice
 

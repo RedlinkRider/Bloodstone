@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::maths::{Extreme, Maths};
+use crate::names::NameValue;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
@@ -232,6 +233,7 @@ pub(crate) enum ExpressionKind {
     Unsigned(u32),
     Double(f64),
     Text(TextId),
+    Name(NameValue),
     Null,
     /// Creates an object of the class.
     New(ClassId),
