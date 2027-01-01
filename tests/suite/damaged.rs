@@ -39,16 +39,25 @@ fn scripts_cut_off_anywhere() {
 
 #[test]
 fn scripts_with_a_character_changed() {
-    for (_, text) in scripts_in("samples") {
-        for (index, character) in text.char_indices() {
-            for other in [
-                "", "\"", "'", "/*", "(", "}", "0", ".", "\\", "\0", "\u{e9}",
-            ] {
-                let after = &text[index + character.len_utf8()..];
-                survive(&format!("{}{other}{after}", &text[..index]));
+    const THREADS: usize = 4;
+    let change = |first: usize| {
+        for (_, text) in scripts_in("samples") {
+            for (index, character) in text.char_indices().skip(first).step_by(THREADS) {
+                for other in [
+                    "", "\"", "'", "/*", "(", "}", "0", ".", "\\", "\0", "\u{e9}",
+                ] {
+                    let after = &text[index + character.len_utf8()..];
+                    survive(&format!("{}{other}{after}", &text[..index]));
+                }
             }
         }
-    }
+    };
+    // It takes too long for one.
+    thread::scope(|scope| {
+        for first in 0..THREADS {
+            scope.spawn(move || change(first));
+        }
+    });
 }
 
 #[test]
