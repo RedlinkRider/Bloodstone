@@ -19,7 +19,7 @@ class Statements
 
 	static void NoName() { int damage = 5, ; } // ERROR: expected the name of the variable, found `;`
 	static void NoComma() { int damage armor; } // ERROR: expected `;`, found `armor`
-	static void OtherType() { string text; } // ERROR: the type `string` is not supported yet
+	static void OtherType() { name text; } // ERROR: the type `name` is not supported yet
 
 	static void Loop()
 	{

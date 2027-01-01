@@ -16,7 +16,7 @@ class Declarations
 	int private late; // ERROR: expected the name of a variable or function, found `private`
 	readonly int fixed; // ERROR: `readonly` is not supported yet
 	const void Before() {} // ERROR: expected `=`, found `Before`
-	string Text() { return 1; } // ERROR: the type `string` is not supported yet
+	name Text() { return 1; } // ERROR: the type `name` is not supported yet
 	void Default(int a = ) {} // ERROR: expected a value, found `)`
 	void Changes(out void) {} // ERROR: expected the name of the parameter, found `)`
 	static int (int a) { return 1; } // ERROR: expected the name of a variable or function, found `(`

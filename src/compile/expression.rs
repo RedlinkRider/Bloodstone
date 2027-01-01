@@ -5,7 +5,7 @@ use super::label::Label;
 use super::maths::Compared;
 use super::{Compiled, Compiler, TooManyRegisters, row_width};
 use crate::bytecode::{Instruction, MAX_REGISTERS, Register};
-use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root};
+use crate::check::tree::{Expression, ExpressionId, ExpressionKind, Place, Root, relation};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::source::Span;
 use crate::types::{FunctionId, Type};
@@ -206,6 +206,7 @@ impl Compiler<'_> {
                 if let Some(relation) = Relation::of(operator)
                     && !self.is_double(left)
                     && !self.is_vector(left)
+                    && self.type_of(left) != Some(Type::String)
                     && !self.is_struct(left)
                     && !self.is_struct(right) =>
             {
@@ -487,6 +488,20 @@ impl Compiler<'_> {
             {
                 return self.vectors(id, operator, (left, right), span);
             }
+            ExpressionKind::Binary(operator, left, right)
+                if self.type_of(left) == Some(Type::String)
+                    && let Some(relation) = relation(operator) =>
+            {
+                let (left, right) = self.operands(left, right);
+                let to = self.take()?;
+                let instruction = Instruction::CompareText {
+                    to,
+                    left,
+                    right,
+                    relation,
+                };
+                (to, instruction)
+            }
             ExpressionKind::Binary(operator, left, right) if self.is_double(left) => {
                 let (left, right) = self.operands(left, right);
                 let to = self.take()?;
@@ -652,7 +667,12 @@ impl Compiler<'_> {
     ) -> Compiled<Register> {
         let instruction: fn(Register, Register) -> Instruction = match (old, needed) {
             (
-                Type::Int | Type::Uint | Type::Object(_) | Type::Struct(_) | Type::Null,
+                Type::Int
+                | Type::Uint
+                | Type::String
+                | Type::Object(_)
+                | Type::Struct(_)
+                | Type::Null,
                 Type::Bool,
             ) => |to, from| Instruction::IsNotZero { to, from },
             (Type::Double, Type::Bool) => |to, from| Instruction::IsNotZeroDouble { to, from },

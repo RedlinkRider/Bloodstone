@@ -5,6 +5,7 @@ mod constant;
 mod maths;
 mod named;
 mod object;
+mod text;
 pub(crate) mod tree;
 mod vector;
 
@@ -20,6 +21,7 @@ use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
 use named::{DefaultValue, constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
+use text::NO_TEXT;
 use tree::{
     Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch,
     Target, VectorMethod,
@@ -772,7 +774,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                     return Found::Neither;
                 };
                 self.ask(condition);
-                let has_type = |it| self.is_object(it) || self.is_vector(it);
+                let has_type = |it| self.is_object(it) || self.is_vector(it) || self.is_text(it);
                 if has_type(then) || has_type(otherwise) {
                     let kind = ExpressionKind::Conditional(condition, then, otherwise);
                     let result = self.common(then, otherwise, span);
@@ -909,6 +911,10 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(span, NO_NUMBER);
                 return None;
             }
+            _ if self.is_text(value) => {
+                self.errors.report(span, NO_TEXT);
+                return None;
+            }
             UnaryOperator::BitNot if self.is_double(value) => {
                 self.errors.report(span, NO_BITS);
                 return None;
@@ -934,6 +940,9 @@ impl<'all, 'text> Checker<'all, 'text> {
         let needs_vector = matches!(operator, BinaryOperator::Dot | BinaryOperator::Cross);
         if needs_vector || self.is_vector(left) || self.is_vector(right) {
             return self.calculated_vector(operator, left, right, span);
+        }
+        if self.is_text(left) || self.is_text(right) {
+            return self.with_text(operator, left, right, span);
         }
         if self.is_object(left) || self.is_object(right) {
             return self.compared(operator, left, right, span);
@@ -1087,6 +1096,10 @@ impl<'all, 'text> Checker<'all, 'text> {
         if result.is_vector() || self.is_vector(value) {
             return self.changed_vector(operator, (place, result), value, span);
         }
+        if result == Type::String || self.is_text(value) {
+            self.errors.report(span, NO_TEXT);
+            return None;
+        }
         if result.is_object() || result != Type::Bool && self.is_object(value) {
             self.errors.report(span, NO_NUMBER);
             return None;
@@ -1147,8 +1160,13 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(span, message);
             return None;
         }
-        if result.is_object() {
-            self.errors.report(span, NO_NUMBER);
+        if result.is_object() || result == Type::String {
+            let message = if result.is_object() {
+                NO_NUMBER
+            } else {
+                NO_TEXT
+            };
+            self.errors.report(span, message);
             return None;
         }
         Some((ExpressionKind::Step(place, step), result))

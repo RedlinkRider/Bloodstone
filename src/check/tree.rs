@@ -6,6 +6,7 @@ use crate::maths::{Extreme, Maths};
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
+use crate::text::TextRelation;
 use crate::types::{ClassId, Field, FunctionId, Type};
 
 /// The statements of a function, and all expressions in them that are values
@@ -280,7 +281,7 @@ pub(crate) enum ExpressionKind {
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
-    /// Both parts are a `double`, or neither is. The result tells whether a
+    /// Both parts are a `double`, or neither is. The same goes for text. The result tells whether a
     /// division has a sign, and the parts whether anything else has.
     Binary(BinaryOperator, ExpressionId, ExpressionId),
     Logical(LogicalOperator, ExpressionId, ExpressionId),
@@ -337,4 +338,18 @@ pub(crate) enum Place {
         /// The expression that names the field and has its old value.
         named: ExpressionId,
     },
+}
+
+/// What an operator asks about two texts.
+pub(crate) const fn relation(operator: BinaryOperator) -> Option<TextRelation> {
+    Some(match operator {
+        BinaryOperator::Equal => TextRelation::Equal,
+        BinaryOperator::NotEqual => TextRelation::NotEqual,
+        BinaryOperator::Like => TextRelation::Like,
+        BinaryOperator::Less => TextRelation::Less,
+        BinaryOperator::LessEqual => TextRelation::LessEqual,
+        BinaryOperator::Greater => TextRelation::Greater,
+        BinaryOperator::GreaterEqual => TextRelation::GreaterEqual,
+        _ => return None,
+    })
 }

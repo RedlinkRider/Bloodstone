@@ -16,6 +16,8 @@ pub enum Type {
     Vector4,
     /// A rotation in space, as four `double` in a row.
     Quat,
+    /// A row of bytes. A register holds its number, and 0 if it is empty.
+    String,
     /// An object of the class or of one below it, or `null`.
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
@@ -59,6 +61,11 @@ impl Type {
         matches!(self, Self::Int | Self::Uint)
     }
 
+    /// Whether it is one number.
+    pub(crate) const fn is_number(self) -> bool {
+        self.is_whole() || matches!(self, Self::Bool | Self::Double)
+    }
+
     pub(crate) const fn is_object(self) -> bool {
         matches!(self, Self::Object(_) | Self::Null)
     }
@@ -75,6 +82,7 @@ impl Type {
             Self::Vector3 => "Vector3",
             Self::Vector4 => "Vector4",
             Self::Quat => "Quat",
+            Self::String => "string",
             Self::Null => "null",
             Self::Object(_) | Self::Struct(_) => return None,
         })

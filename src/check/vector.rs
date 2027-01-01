@@ -33,7 +33,7 @@ pub(super) fn method_of(whole: Type, name: &str) -> Option<VectorMethod> {
     let found = METHODS.iter().find(|it| it.0.eq_ignore_ascii_case(name));
     found.map(|it| it.1).filter(|method| match method {
         VectorMethod::PlusZ => whole == Type::Vector3,
-        VectorMethod::ToVector => is_number(whole),
+        VectorMethod::ToVector => whole.is_number(),
         VectorMethod::Conjugate | VectorMethod::Inverse => whole == Type::Quat,
         VectorMethod::Sum | VectorMethod::Angle => whole.is_vector() && whole != Type::Quat,
         VectorMethod::Length | VectorMethod::LengthSquared | VectorMethod::Unit => {
@@ -222,10 +222,6 @@ impl Checker<'_, '_> {
     }
 }
 
-fn is_number(it: Type) -> bool {
-    it.is_whole() || matches!(it, Type::Bool | Type::Double)
-}
-
 /// What a calculation with vectors gives, if there is one for these types.
 fn result_of(operator: BinaryOperator, left: Type, right: Type) -> Option<Type> {
     let is_same = left == right && left.is_vector();
@@ -239,9 +235,9 @@ fn result_of(operator: BinaryOperator, left: Type, right: Type) -> Option<Type> 
         {
             Some(right)
         }
-        BinaryOperator::Multiply if is_number(left) && right.is_vector() => Some(right),
+        BinaryOperator::Multiply if left.is_number() && right.is_vector() => Some(right),
         BinaryOperator::Multiply | BinaryOperator::Divide => {
-            (left.is_vector() && is_number(right)).then_some(left)
+            (left.is_vector() && right.is_number()).then_some(left)
         }
         BinaryOperator::Dot => (is_same && left != Type::Quat).then_some(Type::Double),
         BinaryOperator::Cross => (is_same && left == Type::Vector3).then_some(left),

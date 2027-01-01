@@ -6,7 +6,6 @@
 
 /// How two texts are compared.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "scripts have no text yet"))]
 pub(crate) enum TextRelation {
     Equal,
     NotEqual,
