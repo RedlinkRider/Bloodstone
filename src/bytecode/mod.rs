@@ -280,7 +280,6 @@ pub(crate) enum Instruction {
     },
     /// Makes a text with the format in `from` and the values behind it, whose kinds
     /// have this index.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     Format {
         to: Register,
         from: Register,

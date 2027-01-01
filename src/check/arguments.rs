@@ -212,6 +212,9 @@ impl<'all> Checker<'all, '_> {
         arguments: &[Argument<'_>],
         span: Span,
     ) -> Found {
+        if function.has_format() {
+            return self.format(function, text, arguments, span);
+        }
         let assigned = assign_text(function, arguments, span);
         let Some(assigned) = self.without_mistake(assigned, arguments) else {
             return Found::Neither;
@@ -239,18 +242,32 @@ impl<'all> Checker<'all, '_> {
         {
             self.convert(*value, *needed);
         }
-        match text {
-            Some(text) if !function.changes() => self.read_late(text),
-            Some(text) if !self.becomes_place(text) => {
-                let name = quoted(function.name());
-                let message = format!("{name} changes a text, so it needs a variable or field");
-                self.errors.report(span, message);
+        if let Some(text) = text {
+            if !function.changes() {
+                self.read_late(text);
+            } else if !self.can_be_changed(text, function, span) {
                 return Found::Neither;
             }
-            _ => {}
         }
         let kind = ExpressionKind::TextFunction(function, values);
         self.add(kind, function.results().first().copied(), span)
+    }
+
+    /// Makes a text the place where a function can change it, or reports that it has
+    /// none.
+    pub(super) fn can_be_changed(
+        &mut self,
+        text: ExpressionId,
+        function: TextFunction,
+        span: Span,
+    ) -> bool {
+        let is_place = self.becomes_place(text);
+        if !is_place {
+            let name = quoted(function.name());
+            let message = format!("{name} changes a text, so it needs a variable or field");
+            self.errors.report(span, message);
+        }
+        is_place
     }
 
     /// Adds the default value of a parameter of such a function.

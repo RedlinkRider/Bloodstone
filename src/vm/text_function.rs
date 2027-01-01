@@ -54,6 +54,8 @@ impl Shared {
             | TextFunction::CharUpper
             | TextFunction::CharLower
             | TextFunction::GetNextCodePoint => 0,
+            // These have an instruction of their own.
+            TextFunction::Format | TextFunction::AppendFormat => return Err(Stop::Broken),
             TextFunction::CodePointCount
             | TextFunction::IndexOf
             | TextFunction::LastIndexOf
@@ -201,6 +203,7 @@ impl Shared {
             TextFunction::ToInt => number::to_int(text, int(registers, at(1))),
             TextFunction::ToDouble => return Made::Number(number::to_double(text).to_bits()),
             TextFunction::Filter => return Made::Written(text.len(), text::unescaped),
+            TextFunction::Format | TextFunction::AppendFormat => return Made::Part(text),
             TextFunction::Left | TextFunction::Truncate => {
                 return Made::Part(text::part(text, 0, position(1)));
             }

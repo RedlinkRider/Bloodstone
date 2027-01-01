@@ -1365,6 +1365,11 @@ fn a_format_has_its_values() {
     assert!(!is_valid(&[], format(Register(3), R0, 0)));
     assert!(!is_valid(&[], format(R0, R0, 1)));
     assert!(!is_valid(&[Joined::Int; 300], format(R0, R0, 0)));
+    // It cannot be called like other functions.
+    let function = TextFunction::Format;
+    let (to, from) = (R0, R0);
+    let text = Instruction::Text { to, from, function };
+    assert!(!is_valid(&[], text));
 }
 
 #[test]

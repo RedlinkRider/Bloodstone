@@ -41,6 +41,8 @@ pub(crate) enum TextFunction {
     CharUpper,
     CharLower,
     GetNextCodePoint,
+    Format,
+    AppendFormat,
 }
 
 /// The name and type of a parameter, and its value if a call leaves it out. For a
@@ -110,6 +112,8 @@ const fn of_character(function: TextFunction, name: &'static str) -> Entry {
 
 const POSITION: &[TextParameter] = &[("pos", Type::Int, None)];
 const OTHER: &[TextParameter] = &[("other", Type::String, None)];
+
+const FORMAT: &[TextParameter] = &[("fmt", Type::String, None)];
 
 const SEARCHED_BACK: &[TextParameter] = &[
     ("substr", Type::String, None),
@@ -234,6 +238,14 @@ const ALL: &[Entry] = &[
         &[("position", Type::Int, None)],
         Type::Int,
     ),
+    Entry {
+        function: TextFunction::Format,
+        name: "Format",
+        parameters: FORMAT,
+        result: Type::String,
+        kind: Kind::HasNone,
+    },
+    change(TextFunction::AppendFormat, "AppendFormat", FORMAT),
 ];
 
 impl TextFunction {
@@ -273,6 +285,11 @@ impl TextFunction {
     /// Whether it belongs to the type and not to a text.
     pub(crate) fn is_static(self) -> bool {
         self.entry().is_some_and(|it| it.kind == Kind::HasNone)
+    }
+
+    /// Whether any number of values follow the last parameter, which is a format.
+    pub(crate) const fn has_format(self) -> bool {
+        matches!(self, Self::Format | Self::AppendFormat)
     }
 
     /// How many registers the text, if it has one, and the arguments take together.

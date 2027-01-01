@@ -1,3 +1,4 @@
+struct Words { string First; }
 class Texts
 {
 	const Zero = null; // ERROR: a constant has to be a number or text
@@ -51,4 +52,14 @@ class Texts
 	static void TooManyResults(string a, int b) { [b, b] = a.Left(1); } // ERROR: `Left` gives 1 result, not 2
 	static void OfVoidSeveral(string a, int b) { [b, b] = a.ToUpper(); } // ERROR: `ToUpper` gives 0 results, not 2
 	static int NoCharacter() { return String.CharUpper(); } // ERROR: `CharUpper` takes 1 argument, found 0
+	static string NoFormat() { return String.Format(); } // ERROR: `Format` needs a format
+	static string FormatNumber() { return String.Format(5); } // ERROR: expected a `string`, found an `int`
+	static string WrongFormatName() { return String.Format(format: "a"); } // ERROR: `Format` has no parameter `format`
+	static string NamedValue() { return String.Format("%d", value: 5); } // ERROR: the values of a format have no names
+	static string FormatVoid(string a) { return String.Format("%d", FormatVoid2()); } // ERROR: a call of a `void` function has no value
+	static void FormatVoid2() { }
+	static string AppendedValue(string a) { return a.AppendFormat("x"); } // ERROR: a call of a `void` function has no value
+	static void AppendToConstant() { "a".AppendFormat("x"); } // ERROR: `AppendFormat` changes a text, so it needs a variable or field
+	static void AppendNothing(string a) { a.AppendFormat(); } // ERROR: `AppendFormat` needs a format
+	static string FormatStruct() { Words a; return String.Format("%p", a); } // ERROR: a struct is not a value, but its fields are
 }

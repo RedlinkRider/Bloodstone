@@ -92,7 +92,7 @@ impl Bytecode {
                     // A second result goes behind the first one.
                     let results = function.results().len().max(1);
                     let last = usize::from(to.0) + results;
-                    last <= code.registers && end <= code.registers
+                    !function.has_format() && last <= code.registers && end <= code.registers
                 }
                 Instruction::Format { to, from, index } => {
                     let kinds = code.formats.get(index as usize);

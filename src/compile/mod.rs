@@ -2,6 +2,7 @@
 
 mod expression;
 mod field;
+mod format;
 mod label;
 mod maths;
 mod vector;

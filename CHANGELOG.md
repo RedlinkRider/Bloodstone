@@ -4,7 +4,7 @@
 
 ### Features
 
-- **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()`, `text.IndexOf("a")` and `text.ToInt()`, and others change it, such as `text.Replace("a", "b")`. Also `text.MakeUpper()` and `String.CharUpper(97)` for the case of letters. A constant text with one character is a number beside one, as in `letter == "A"`.
+- **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()`, `text.IndexOf("a")` and `text.ToInt()`, and others change it, such as `text.Replace("a", "b")`. `String.Format("%s has %d lives", title, 3)` and `text.AppendFormat` fill a text with values. Also `text.MakeUpper()` and `String.CharUpper(97)` for the case of letters. A constant text with one character is a number beside one, as in `letter == "A"`.
 
 ## v0.1.0
 

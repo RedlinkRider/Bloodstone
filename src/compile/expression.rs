@@ -319,6 +319,9 @@ impl Compiler<'_> {
                 let from = to;
                 (to, Instruction::Quat { to, from, function })
             }
+            ExpressionKind::TextFunction(function, ref arguments) if function.has_format() => {
+                return self.format(function, arguments, span);
+            }
             ExpressionKind::TextFunction(function, ref arguments) => {
                 let from = arguments.first().map_or(Register(0), |it| self.place(*it));
                 self.release(from);

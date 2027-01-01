@@ -2,6 +2,7 @@
 
 mod arguments;
 mod constant;
+mod format;
 mod maths;
 mod named;
 mod object;

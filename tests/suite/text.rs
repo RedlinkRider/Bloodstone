@@ -309,3 +309,44 @@ fn an_error_points_at_all_parts_of_a_text() {
 
     assert_eq!(&script[error.errors()[0].range()], "\"ab\" \"cd\"");
 }
+
+#[test]
+fn a_wrong_format_is_an_error_at_its_place() {
+    let script = "class T {
+        static int Few() { return String.Format(\"%d %d\", 1).Length(); }
+        static int Kind() { string s; s.AppendFormat(\"%s\", 5); return 0; }
+        static int Mixed() { return String.Format(\"%1$d %d\", 1).Length(); }
+        static int Strange() { return String.Format(\"%7$d\", 1).Length(); }
+        static int Wide() { return String.Format(\"%999999999d\", 1).Length(); }
+        static int Loop() { string s; while (true) s.AppendFormat(\"%999999d\", 1); return 0; }
+        static int Good() { return String.Format(\"%d\", 12).Length(); }
+    }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+    let mut call = |name| {
+        let function = program.function::<(), i32>("T", name).unwrap();
+        session.call(&function, (), &mut ())
+    };
+
+    for (name, expected) in [
+        ("Few", "2: the format needs more values than 1"),
+        ("Kind", "3: `%s` in the format needs a text as value 1"),
+        (
+            "Mixed",
+            "4: a format has to number either all of its values or none",
+        ),
+        ("Strange", "5: the format asks for value `7`, but has 1"),
+    ] {
+        let error = call(name).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::WrongFormat);
+        assert_eq!(
+            error.to_string(),
+            format!("text.zs:{expected}, in T.{name}")
+        );
+    }
+    for name in ["Wide", "Loop"] {
+        let error = call(name).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::TooMuchMemory, "{name}");
+    }
+    assert_eq!(call("Good"), Ok(2));
+}
