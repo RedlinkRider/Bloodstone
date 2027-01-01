@@ -197,6 +197,9 @@ impl ClassId {
 pub(crate) struct TextId(pub(crate) u32);
 
 impl TextId {
+    /// The text without any bytes.
+    pub(crate) const EMPTY: Self = Self(0);
+
     pub(crate) const fn index(self) -> usize {
         self.0 as usize
     }

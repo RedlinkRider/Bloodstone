@@ -7,7 +7,7 @@ use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::text::TextRelation;
-use crate::types::{ClassId, Field, FunctionId, Type};
+use crate::types::{ClassId, Field, FunctionId, TextId, Type};
 
 /// The statements of a function, and all expressions in them that are values
 /// or calls. The parts of an expression always come before it.
@@ -220,6 +220,7 @@ pub(crate) enum ExpressionKind {
     /// The same bits, but a `double` is made of them without a sign.
     Unsigned(u32),
     Double(f64),
+    Text(TextId),
     Null,
     /// Creates an object of the class.
     New(ClassId),

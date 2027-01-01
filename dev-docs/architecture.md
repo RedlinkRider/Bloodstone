@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text can be passed on and compared, but not joined or changed yet. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 

@@ -17,6 +17,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **State.** One step of an actor's animation and behavior: a picture, a duration and optionally an action.
 * **State label.** A name for a position in an actor's states, such as `Spawn` or `Death`.
 * **Struct.** A group of values without inheritance.
+* **String.** The type of a text: a row of bytes, usually UTF-8. Its length and its positions count bytes, not characters.
 * **Vector.** Two to four fractions that are one value, such as a position. Assigning it copies it, unlike a struct.
 * **Virtual function.** A method that a derived class can replace with `override`.
 

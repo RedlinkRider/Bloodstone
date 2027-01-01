@@ -315,7 +315,6 @@ impl<'all, 'text> Scope<'all, 'text> {
                 }
                 Meaning::Value
             }
-            (ExpressionKind::Text(_), _) => self.unsupported("text", expression.span),
             (ExpressionKind::QuotedName(_), _) => {
                 self.unsupported("a name in quotes", expression.span)
             }
@@ -330,6 +329,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                 | ExpressionKind::Double(_)
                 | ExpressionKind::Truth(_)
                 | ExpressionKind::Null
+                | ExpressionKind::Text(_)
                 | ExpressionKind::Vector(_)
                 | ExpressionKind::Unary(..)
                 | ExpressionKind::Binary(..)
@@ -395,7 +395,7 @@ impl<'all, 'text> Scope<'all, 'text> {
             return Meaning::Function(function);
         }
         let needed = TypeName::find(text).and_then(TypeName::value);
-        if let Some(needed) = needed.filter(|it| !it.is_vector() || *it == Type::Quat) {
+        if let Some(needed) = needed.filter(|it| it.is_number() || *it == Type::Quat) {
             return Meaning::Cast(needed);
         }
         if let Some(found) = BuiltIn::find(text) {

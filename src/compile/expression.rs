@@ -278,6 +278,10 @@ impl Compiler<'_> {
                 let to = self.take()?;
                 (to, self.load_double(to, value))
             }
+            ExpressionKind::Text(text) => {
+                let to = self.take()?;
+                (to, Instruction::LoadText { to, text })
+            }
             ExpressionKind::Null => {
                 let to = self.take()?;
                 (to, Instruction::LoadInt { to, value: 0 })

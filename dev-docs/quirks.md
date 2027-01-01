@@ -524,9 +524,23 @@ A written number that does not fit 32 bits is no error. It loses the bits above 
 
 `010` is 8, as in C. A digit that octal numbers do not have ends the number without an error, so `09` is 0 and `019` is 1.
 
+### A constant text is false
+
+A `string` in a condition is true unless it is empty. But a text that stands there as a constant is always false.
+
+```c
+string text = "abc";
+if (text) { }                         // true
+if ("abc") { }                        // false
+```
+
 ### Texts are ordered by their bytes
 
 `<` and its relatives compare the bytes of two texts. So all capital letters come before the small ones, `"10"` before `"9"`, and letters with accents behind all others. `~==` ignores case, but only that of the letters A to Z: `"É" ~== "é"` is false.
+
+### Unknown escape sequences lose their backslash
+
+`"\q"` is `q`, without an error. That also holds for `\u`, which other languages have: `"\u2026"` is `u2026`.
 
 ### A backslash always hides a quotation mark
 
@@ -715,6 +729,18 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 ### An override across another name
 
 Between a `virtual` function and its `override`, a class can have a field or constant of the same name. UZDoom then crashes while loading. In Bloodstone the `override` works.
+
+### The truth of a text
+
+`if (text)` works, but UZDoom hangs while loading if a variable with text has to become a `bool` in another way, as in `!text` or `bool found = text;`. In Bloodstone, all of them ask whether the text is not empty.
+
+### Text that is set twice
+
+`string a = b = c = "x";` leaves `a` empty. In Bloodstone, all three are `x`, as they are with numbers.
+
+### Text behind a zero
+
+A text can contain the byte 0, as in `"a\0b"`, but UZDoom compares only what stands before it. Bloodstone compares everything.
 
 ### Let with null
 

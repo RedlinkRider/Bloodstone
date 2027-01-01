@@ -1,5 +1,30 @@
 use super::*;
 
+fn read(written: &str) -> Vec<u8> {
+    let mut text = Vec::new();
+    unescaped(written, &mut text);
+    text
+}
+
+#[test]
+fn escape_sequences_stand_for_bytes() {
+    for (written, expected) in [
+        ("", &b""[..]),
+        ("plain é", "plain é".as_bytes()),
+        (r"\a\b\c\t\n\v\f\r", &[7, 8, 28, 9, 10, 11, 12, 13]),
+        (r#"\"\\\'\?"#, br#""\'?"#),
+        (r"\q\u2026", b"qu2026"),
+        ("one \\\ntwo", b"one two"),
+        (r"\x41\X4a\x4g\x\xfff", b"AJ\x04g\x00\xfff"),
+        (r"\1012\0\78\377\777", b"A2\x00\x078\xff\xff"),
+        // Only a faulty script could end like this.
+        (r"end\", br"end\"),
+        (r"end\x", b"end\x00"),
+    ] {
+        assert_eq!(read(written), expected, "{written}");
+    }
+}
+
 #[test]
 fn texts_are_compared_by_their_bytes() {
     use TextRelation::{Equal, Greater, GreaterEqual, Less, LessEqual, Like, NotEqual};

@@ -7,7 +7,6 @@ mod maths;
 mod vector;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
@@ -23,7 +22,8 @@ use crate::types::{Parameter, Type};
 use expression::Use;
 use label::{Label, Labels};
 
-/// Compiles all functions, as the check stage gives them. The result may be used only if no error was reported.
+/// Compiles all functions, as the check stage gives them. The result may be used
+/// only if no error was reported.
 pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Errors) -> Bytecode {
     let functions = program.functions.iter().zip(&checked.bodies);
     let functions = functions.map(|(function, body)| {
@@ -59,7 +59,7 @@ pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Er
     Bytecode {
         classes: classes.collect(),
         functions: functions.collect(),
-        texts: Arc::default(),
+        texts: checked.texts.clone(),
     }
 }
 

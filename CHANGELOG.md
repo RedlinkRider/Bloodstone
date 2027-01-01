@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Features
+
+- **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts.
+
 ## v0.1.0
 
 Released on 2027-01-01.

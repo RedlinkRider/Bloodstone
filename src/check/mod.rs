@@ -11,6 +11,7 @@ mod vector;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use crate::error::{Errors, quoted};
 use crate::parse::tree as parsed;
@@ -21,7 +22,7 @@ use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use constant::Constant;
 use named::{DefaultValue, constants, defaults};
 use parsed::{Argument, BinaryOperator, Step, UnaryOperator};
-use text::NO_TEXT;
+use text::{NO_TEXT, Pool};
 use tree::{
     Block, Body, Expression, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch,
     Target, VectorMethod,
@@ -31,6 +32,10 @@ use tree::{
 pub(crate) struct Checked {
     /// One for each function, which is missing if the host implements it.
     pub(crate) bodies: Vec<Option<Body>>,
+    /// The constant texts, each at the place that its [`TextId`] names.
+    ///
+    /// [`TextId`]: crate::types::TextId
+    pub(crate) texts: Arc<Vec<Arc<[u8]>>>,
 }
 
 /// Checks all functions.
@@ -51,12 +56,14 @@ pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Checked {
     });
     Checked {
         bodies: bodies.collect(),
+        texts: shared.texts.into_texts(),
     }
 }
 
 /// What all functions of a program have in common while they are checked.
 #[derive(Default)]
 struct Shared {
+    texts: Pool,
     /// How many numbers the default values have that the calls of all scripts have
     /// added.
     added: usize,
@@ -718,6 +725,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.add_found(kind, span)
             }
             (parsed::ExpressionKind::Vector(parts), _) => self.vector(parts, span),
+            (parsed::ExpressionKind::Text(parts), Meaning::Value) => self.text(parts, span),
             (parsed::ExpressionKind::Null, _) => {
                 self.add(ExpressionKind::Null, Some(Type::Null), span)
             }

@@ -1,12 +1,68 @@
-//! Text: what scripts calculate with it.
+//! Text: the constants of the program, and what scripts calculate with it.
 
-use super::Checker;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use super::tree::{ExpressionId, ExpressionKind, relation};
+use super::{Checker, Found};
 use crate::parse::tree::BinaryOperator;
 use crate::source::Span;
-use crate::types::Type;
+use crate::text::unescaped;
+use crate::types::{TextId, Type};
+
+/// The constant texts of a program, each only once. The first one is empty.
+#[derive(Debug)]
+pub(super) struct Pool {
+    texts: Vec<Arc<[u8]>>,
+    numbers: BTreeMap<Arc<[u8]>, TextId>,
+}
+
+impl Default for Pool {
+    fn default() -> Self {
+        let empty = Arc::<[u8]>::default();
+        Self {
+            texts: vec![empty.clone()],
+            numbers: BTreeMap::from([(empty, TextId::EMPTY)]),
+        }
+    }
+}
+
+impl Pool {
+    fn add(&mut self, text: Vec<u8>) -> TextId {
+        if let Some(known) = self.numbers.get(&text[..]) {
+            return *known;
+        }
+        let text = Arc::<[u8]>::from(text);
+        // Each takes at least one byte of a script, which are fewer.
+        let id = TextId(u32::try_from(self.texts.len()).unwrap_or(u32::MAX));
+        self.texts.push(text.clone());
+        self.numbers.insert(text, id);
+        id
+    }
+
+    fn get(&self, id: TextId) -> &[u8] {
+        self.texts
+            .get(id.index())
+            .map(|it| &**it)
+            .unwrap_or_default()
+    }
+
+    pub(super) fn into_texts(self) -> Arc<Vec<Arc<[u8]>>> {
+        Arc::new(self.texts)
+    }
+}
 
 impl Checker<'_, '_> {
+    /// A text in quotes, which can have several parts.
+    pub(super) fn text(&mut self, parts: &[&str], span: Span) -> Found {
+        let mut text = Vec::new();
+        for part in parts {
+            unescaped(part, &mut text);
+        }
+        let id = self.shared.texts.add(text);
+        self.add(ExpressionKind::Text(id), Some(Type::String), span)
+    }
+
     /// Checks an operator with at least one text.
     pub(super) fn with_text(
         &mut self,
@@ -21,12 +77,26 @@ impl Checker<'_, '_> {
             return None;
         }
         if first == second {
-            return Some((ExpressionKind::Binary(operator, left, right), Type::Bool));
+            let are_known = self.constant(left).and(self.constant(right)).is_some();
+            // QUIRK(a-constant-cannot-be-a-bool): as with numbers.
+            let result = if are_known { Type::Int } else { Type::Bool };
+            return Some((ExpressionKind::Binary(operator, left, right), result));
         }
         let (first, second) = (self.described(first), self.described(second));
         let message = format!("{first} cannot be compared with {second}");
         self.errors.report(span, message);
         None
+    }
+
+    /// Whether a comparison of two constant texts is true.
+    pub(super) fn compared_texts(
+        &self,
+        operator: BinaryOperator,
+        left: TextId,
+        right: TextId,
+    ) -> Option<bool> {
+        let texts = &self.shared.texts;
+        Some(relation(operator)?.holds(texts.get(left), texts.get(right)))
     }
 
     pub(super) fn is_text(&self, id: ExpressionId) -> bool {

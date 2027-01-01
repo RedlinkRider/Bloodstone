@@ -20,7 +20,7 @@ class Hides
 {
 	static int New(int a) { return a; }
 	static int Call() { return new(5); }
-	const MADE = new("Hides"); // ERROR: text is not supported yet
+	const MADE = new("Hides");
 }
 
 class Object3
