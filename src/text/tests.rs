@@ -1,5 +1,4 @@
 use super::*;
-use crate::types::Type;
 
 fn read(written: &str) -> Vec<u8> {
     let mut text = Vec::new();
@@ -120,17 +119,6 @@ fn the_first_bytes_that_differ_count() {
     assert_eq!(difference(b"ab", b"a", u8::clone), 98);
     assert_eq!(difference(b"", b"\xff", u8::clone), -255);
     assert_eq!(difference(b"AB", b"ac", u8::to_ascii_lowercase), -1);
-}
-
-#[test]
-fn functions_are_found_by_their_names() {
-    let found = TextFunction::find("codepointCOUNT");
-    assert_eq!(found, Some(TextFunction::CodePointCount));
-    assert_eq!(TextFunction::find("Len"), None);
-    assert_eq!(TextFunction::Mid.name(), "Mid");
-    assert_eq!(TextFunction::Mid.result(), Some(Type::String));
-    assert_eq!(TextFunction::Replace.result(), None);
-    assert_eq!(TextFunction::Mid.width(), 3);
 }
 
 #[test]

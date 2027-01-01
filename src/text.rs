@@ -4,6 +4,7 @@
 //! A text is a row of bytes, which scripts usually mean as UTF-8. Nothing
 //! makes sure that it is.
 
+pub(crate) mod case;
 mod function;
 pub(crate) mod number;
 pub(crate) mod search;

@@ -576,6 +576,14 @@ It gives the position of the last byte of what it finds, not of the first: `text
 
 It adds the length of the searched text to the second argument, and then looks at the whole text if the sum is negative. So `text.RightIndexOf("a", -2)` searches everything, but `text.RightIndexOf("a", -1)` finds nothing.
 
+### Upper and lower case of few characters
+
+`CharUpper`, `CharLower`, `MakeUpper` and `MakeLower` know about 715 letters, such as those of most European languages, but not for example the Coptic ones. `ß` becomes the capital `ẞ` and not `SS`, and `µ` has no capital. Rust's own functions differ for more than 500 characters.
+
+### Other functions repair UTF-8
+
+`MakeUpper` and `MakeLower` read a byte that is no UTF-8 as a character of Windows-1252, and write it as UTF-8. `"\xe9"` becomes `"É"` with two bytes. The result can therefore be up to three times as long as the text.
+
 ### StripRight leaves one character
 
 It never looks at the first character, so `"   "` becomes `" "`. `StripLeft` and `StripLeftRight` leave nothing.
@@ -799,6 +807,10 @@ Between a `virtual` function and its `override`, a class can have a field or con
 ### The truth of a text
 
 `if (text)` works, but UZDoom hangs while loading if a variable with text has to become a `bool` in another way, as in `!text` or `bool found = text;`. In Bloodstone, all of them ask whether the text is not empty.
+
+### Upper case in Turkish
+
+With Turkish as the language of the game, UZDoom gives `i` the capital `İ`, and `I` the small letter `ı`. In Bloodstone, the results never depend on a setting.
 
 ### IndexOf with a negative start
 

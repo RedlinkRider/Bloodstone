@@ -88,6 +88,7 @@ const SEARCHED_BACK: &[TextParameter] = &[
 ];
 const JUNK: &[TextParameter] = &[("junk", Type::String, Some(0))];
 
+/// All functions, in the order of [`TextFunction`].
 const ALL: &[Entry] = &[
     // QUIRK(the-length-of-a-text-has-no-sign): seen in UZDoom 5.0.4.
     entry(TextFunction::Length, "Length", &[], Type::Uint),
@@ -201,7 +202,7 @@ impl TextFunction {
     }
 
     fn entry(self) -> Option<&'static Entry> {
-        ALL.iter().find(|it| it.function == self)
+        ALL.get(self as usize)
     }
 
     pub(crate) fn name(self) -> &'static str {
@@ -229,3 +230,6 @@ impl TextFunction {
         1 + self.parameters().len()
     }
 }
+
+#[cfg(test)]
+mod tests;
