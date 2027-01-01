@@ -205,15 +205,15 @@ impl<'all> Checker<'all, '_> {
 
     /// Counts the numbers of default values, and tells whether a call may add them.
     fn may_add(&mut self, count: usize, span: Span) -> bool {
-        let before = *self.added;
-        *self.added += count;
-        if before <= MAX_ADDED && *self.added > MAX_ADDED {
+        let before = self.shared.added;
+        self.shared.added += count;
+        if before <= MAX_ADDED && self.shared.added > MAX_ADDED {
             let message = format!(
                 "calls add default values with more than {MAX_ADDED} numbers in all scripts together"
             );
             self.errors.report(span, message);
         }
-        count == 0 || *self.added <= MAX_ADDED
+        count == 0 || self.shared.added <= MAX_ADDED
     }
 
     /// Adds the default value of a parameter.

@@ -1,8 +1,8 @@
 //! The values of constants with a name and of parameters.
 
-use super::Checker;
 use super::constant::Constant;
 use super::tree::{ExpressionId, ExpressionKind};
+use super::{Checker, Shared};
 use crate::error::{Errors, quoted};
 use crate::parse::tree::Root;
 use crate::resolve::{self, ConstantId, Meaning, Resolved};
@@ -31,7 +31,7 @@ enum Progress {
 /// of them.
 pub(super) fn constants(
     program: &Resolved<'_>,
-    added: &mut usize,
+    shared: &mut Shared,
     errors: &mut Errors,
 ) -> Vec<Option<Constant>> {
     let count = program.constants.len();
@@ -68,7 +68,7 @@ pub(super) fn constants(
                     *state = Progress::Done;
                     waiting.pop();
                     let value = body.and_then(|body| {
-                        Checker::new(program, &values, body, added, errors).named(constant)
+                        Checker::new(program, &values, body, shared, errors).named(constant)
                     });
                     if let Some(place) = values.get_mut(id.0) {
                         *place = value;
@@ -101,7 +101,7 @@ fn named_in(
 pub(super) fn defaults(
     program: &Resolved<'_>,
     constants: &[Option<Constant>],
-    added: &mut usize,
+    shared: &mut Shared,
     errors: &mut Errors,
 ) -> Vec<Vec<Option<DefaultValue>>> {
     let functions = program.functions.iter().map(|function| {
@@ -115,7 +115,7 @@ pub(super) fn defaults(
         let values = function.defaults.iter().zip(needed).map(|(value, needed)| {
             let mut checker = Checker {
                 class: Some(function.class),
-                ..Checker::new(program, constants, body, added, errors)
+                ..Checker::new(program, constants, body, shared, errors)
             };
             let (constant, found) = checker.default_value(*value)?;
             if let Some(found) = found.filter(|it| !checker.fits(*it, needed)) {

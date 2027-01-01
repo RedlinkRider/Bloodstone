@@ -82,11 +82,11 @@ impl Program {
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
-        let bodies = check(&resolved, &mut errors);
+        let checked = check(&resolved, &mut errors);
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();
-        let bytecode = compile(&resolved, &bodies, &mut errors);
+        let bytecode = compile(&resolved, &checked, &mut errors);
         errors.finish(&sources)?;
 
         let mut errors = Errors::default();

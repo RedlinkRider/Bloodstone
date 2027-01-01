@@ -12,6 +12,7 @@ use std::sync::Arc;
 use crate::bytecode::{
     Bytecode, Cases, Class, Code, Function, Instruction, MAX_REGISTERS, Register,
 };
+use crate::check::Checked;
 use crate::check::tree::{
     Block, Body, ExpressionId, ExpressionKind, Loop, Place, Root, Statement, Switch, Target,
 };
@@ -22,14 +23,9 @@ use crate::types::{Parameter, Type};
 use expression::Use;
 use label::{Label, Labels};
 
-/// Compiles all functions. `bodies` has one entry for each, as the check stage
-/// gives them. The result may be used only if no error was reported.
-pub(crate) fn compile(
-    program: &Resolved<'_>,
-    bodies: &[Option<Body>],
-    errors: &mut Errors,
-) -> Bytecode {
-    let functions = program.functions.iter().zip(bodies);
+/// Compiles all functions, as the check stage gives them. The result may be used only if no error was reported.
+pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Errors) -> Bytecode {
+    let functions = program.functions.iter().zip(&checked.bodies);
     let functions = functions.map(|(function, body)| {
         let parameters = &function.signature.parameters;
         let code = body.as_ref().map(|body| {

@@ -19,8 +19,8 @@ fn compiled(functions: &str) -> Program {
     let mut errors = Errors::default();
     let trees = vec![parse(&text, whole.start, &mut errors)];
     let resolved = resolve(trees, &mut errors);
-    let bodies = check(&resolved, &mut errors);
-    let bytecode = compile(&resolved, &bodies, &mut errors);
+    let checked = check(&resolved, &mut errors);
+    let bytecode = compile(&resolved, &checked, &mut errors);
     errors.finish(&sources).unwrap();
     bytecode.verify().unwrap();
     Program::new(resolved.index, bytecode, sources)

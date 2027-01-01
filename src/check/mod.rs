@@ -25,26 +25,39 @@ use tree::{
     Target, VectorMethod,
 };
 
-/// Checks all functions. The result has one entry for each, which is missing
-/// if the host implements the function. It may be used only if no error was
-/// reported.
-pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Vec<Option<Body>> {
-    let mut added = 0;
-    let constants = constants(program, &mut added, errors);
-    let defaults = defaults(program, &constants, &mut added, errors);
+/// What the check stage gives. It may be used only if no error was reported.
+pub(crate) struct Checked {
+    /// One for each function, which is missing if the host implements it.
+    pub(crate) bodies: Vec<Option<Body>>,
+}
+
+/// Checks all functions.
+pub(crate) fn check(program: &Resolved<'_>, errors: &mut Errors) -> Checked {
+    let mut shared = Shared::default();
+    let constants = constants(program, &mut shared, errors);
+    let defaults = defaults(program, &constants, &mut shared, errors);
     let functions = program.functions.iter();
-    functions
-        .map(|function| {
-            let body = function.body.as_ref()?;
-            let checker = Checker {
-                defaults: &defaults,
-                class: Some(function.class),
-                is_method: function.is_method,
-                ..Checker::new(program, &constants, body, &mut added, errors)
-            };
-            Some(checker.body(&function.signature))
-        })
-        .collect()
+    let bodies = functions.map(|function| {
+        let body = function.body.as_ref()?;
+        let checker = Checker {
+            defaults: &defaults,
+            class: Some(function.class),
+            is_method: function.is_method,
+            ..Checker::new(program, &constants, body, &mut shared, errors)
+        };
+        Some(checker.body(&function.signature))
+    });
+    Checked {
+        bodies: bodies.collect(),
+    }
+}
+
+/// What all functions of a program have in common while they are checked.
+#[derive(Default)]
+struct Shared {
+    /// How many numbers the default values have that the calls of all scripts have
+    /// added.
+    added: usize,
 }
 
 /// What became of an expression of the syntax tree.
@@ -107,9 +120,7 @@ struct Checker<'all, 'text> {
     /// The open loops and `switch` statements, the innermost last.
     open: Vec<Open>,
     checked: Body,
-    /// How many numbers the default values have that the calls of all scripts have
-    /// added.
-    added: &'all mut usize,
+    shared: &'all mut Shared,
     errors: &'all mut Errors,
 }
 
@@ -118,7 +129,7 @@ impl<'all, 'text> Checker<'all, 'text> {
         program: &'all Resolved<'text>,
         constants: &'all [Option<Constant>],
         body: &'all resolve::Body<'text>,
-        added: &'all mut usize,
+        shared: &'all mut Shared,
         errors: &'all mut Errors,
     ) -> Self {
         Self {
@@ -136,7 +147,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             left_out: Vec::new(),
             open: Vec::new(),
             checked: Body::default(),
-            added,
+            shared,
             errors,
         }
     }

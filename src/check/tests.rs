@@ -13,7 +13,7 @@ fn checked(text: &str) -> Vec<Option<Body>> {
     let mut errors = Errors::default();
     let trees = vec![parse(text, whole.start, &mut errors)];
     let resolved = resolve(trees, &mut errors);
-    let bodies = check(&resolved, &mut errors);
+    let bodies = check(&resolved, &mut errors).bodies;
     errors.finish(&sources).unwrap();
     bodies
 }
