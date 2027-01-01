@@ -3,11 +3,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::constant::Constant;
 use super::tree::{ExpressionId, ExpressionKind, relation};
 use super::{Checker, Found};
 use crate::parse::tree::BinaryOperator;
 use crate::source::Span;
-use crate::text::unescaped;
+use crate::text::{only_character, unescaped};
 use crate::types::{TextId, Type};
 
 /// The constant texts of a program, each only once. The first one is empty.
@@ -63,6 +64,23 @@ impl Checker<'_, '_> {
         self.add(ExpressionKind::Text(id), Some(Type::String), span)
     }
 
+    /// Makes a number of a constant text with one character, and tells whether it is
+    /// one.
+    // QUIRK(a-text-with-one-character-is-a-number): seen in UZDoom 5.0.4.
+    pub(super) fn becomes_character(&mut self, id: ExpressionId, needed: Type) -> bool {
+        let Some(Constant::Text(text)) = self.constant(id) else {
+            return false;
+        };
+        let character = only_character(self.shared.texts.get(text));
+        let expression = self.checked.expressions.get_mut(id.0);
+        let Some((character, expression)) = character.zip(expression) else {
+            return false;
+        };
+        expression.kind = ExpressionKind::Integer(character);
+        expression.result = Some(needed);
+        true
+    }
+
     /// Checks an operator with at least one text.
     pub(super) fn with_text(
         &mut self,
@@ -81,6 +99,11 @@ impl Checker<'_, '_> {
             // QUIRK(a-constant-cannot-be-a-bool): as with numbers.
             let result = if are_known { Type::Int } else { Type::Bool };
             return Some((ExpressionKind::Binary(operator, left, right), result));
+        }
+        if second.is_number() && self.becomes_character(left, Type::Int)
+            || first.is_number() && self.becomes_character(right, Type::Int)
+        {
+            return self.binary(operator, left, right, span);
         }
         let (first, second) = (self.described(first), self.described(second));
         let message = format!("{first} cannot be compared with {second}");

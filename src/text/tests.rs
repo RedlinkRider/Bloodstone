@@ -26,6 +26,38 @@ fn escape_sequences_stand_for_bytes() {
 }
 
 #[test]
+fn characters_are_utf_8_or_single_bytes() {
+    for (text, expected) in [
+        (&b""[..], None),
+        (b"A", Some((0x41, 1))),
+        (b"AB", Some((0x41, 1))),
+        (b"\0", Some((0, 1))),
+        ("é".as_bytes(), Some((0xE9, 2))),
+        ("€ and more".as_bytes(), Some((0x20AC, 3))),
+        ("😀".as_bytes(), Some((0x1F600, 4))),
+        (b"\x80", Some((0x20AC, 1))),
+        (b"\x85", Some((0x2026, 1))),
+        (b"\x9F", Some((0x178, 1))),
+        (b"\xA9", Some((0xA9, 1))),
+        // These are cut off, too long for their character, or half of one.
+        (b"\xC3", Some((0xC3, 1))),
+        (b"\xE2\x82", Some((0xE2, 1))),
+        (b"\xC1\x81", Some((0xC1, 1))),
+        (b"\xED\xA0\x80", Some((0xED, 1))),
+        (b"\xFF\x80\x80\x80", Some((0xFF, 1))),
+    ] {
+        assert_eq!(first_character(text), expected, "{text:?}");
+    }
+}
+
+#[test]
+fn only_a_text_with_one_character_is_a_character() {
+    assert_eq!(only_character("é".as_bytes()), Some(0xE9));
+    assert_eq!(only_character(b""), None);
+    assert_eq!(only_character(b"ab"), None);
+}
+
+#[test]
 fn texts_are_compared_by_their_bytes() {
     use TextRelation::{Equal, Greater, GreaterEqual, Less, LessEqual, Like, NotEqual};
     let smaller = &[NotEqual, Less, LessEqual][..];

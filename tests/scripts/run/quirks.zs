@@ -110,10 +110,27 @@ class Checks
 		Test.Equal(made is "None", 0);
 	}
 
+	static void Texts()
+	{
+		int letter = "A"; Test.Equal(letter, 65);
+		Test.Equal(letter == "A", 1);
+		letter = "é"; Test.Equal(letter, 233);
+		string text = "abc";
+		Test.Equal(text ? 1 : 2, 1);
+		if ("abc") Test.Equal(1, 2);
+		Test.Equal("B" < "a", 1);
+		Test.Equal("10" < "9", 1);
+		Test.Equal("z" < "é", 1);
+		Test.Equal("É" ~== "é", 0);
+		Test.Equal("\q" == "q", 1);
+		Test.Equal("\u2026" == "u2026", 1);
+		Test.Equal("\\" == " == "\x5c\" == ", 1);
+	}
+
 	static void Run()
 	{
 		Objects();
-		Order(); Constants(); Operators(); Numbers(); Results(); Names();
+		Order(); Constants(); Operators(); Numbers(); Results(); Names(); Texts();
 	}
 }
 /* never closed

@@ -520,10 +520,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             // Seen in UZDoom 5.0.4.
             match statement {
                 parsed::Statement::Case(_, Some(root)) => {
-                    if let Some((value, result)) = self.known(*root) {
-                        if result == Some(Type::Null) {
-                            self.mismatch(self.span(root.id), Type::Null, Type::Int);
-                        }
+                    if let Some(value) = self.known_as(*root, Type::Int) {
                         cases.insert(value.int(), statements.len());
                     }
                 }

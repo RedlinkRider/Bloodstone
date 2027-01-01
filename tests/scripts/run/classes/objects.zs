@@ -21,7 +21,7 @@ class Checks
 		let third = new(("Imp"));
 		third = first;
 		Checks own = new();
-		Object any = new("Obj" "ect");
+		Object any = new("Object");
 		new("Baron");
 		Imp none;
 		Shape shape;

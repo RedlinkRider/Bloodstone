@@ -524,6 +524,16 @@ A written number that does not fit 32 bits is no error. It loses the bits above 
 
 `010` is 8, as in C. A digit that octal numbers do not have ends the number without an error, so `09` is 0 and `019` is 1.
 
+### A text with one character is a number
+
+A constant text with exactly one character becomes the number of that character where an `int` is needed, and beside a number in a comparison. There is no other way to write a character: single quotes mark a name. Calculations such as `"A" + 1` and a `double` variable still refuse it.
+
+```c
+int letter = "A";                     // 65
+letter == "A"                         // true
+letter = "é";                         // 233, although it takes two bytes
+```
+
 ### A constant text is false
 
 A `string` in a condition is true unless it is empty. But a text that stands there as a constant is always false.

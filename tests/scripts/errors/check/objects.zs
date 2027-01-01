@@ -1,4 +1,4 @@
-const NOTHING = null; // ERROR: a constant has to be a number
+const NOTHING = null; // ERROR: a constant has to be a number or text
 
 class Monster {}
 class Imp : Monster {}

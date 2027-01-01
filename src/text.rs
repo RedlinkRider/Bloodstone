@@ -79,5 +79,38 @@ fn digits(rest: &mut &[u8], mut number: u8, base: u8) -> u8 {
     number
 }
 
+/// What the bytes from 128 to 159 mean on their own, as in Windows-1252.
+const WINDOWS_1252: [i32; 32] = [
+    0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
+    0x0152, 0x8D, 0x017D, 0x8F, 0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014,
+    0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178,
+];
+
+/// The first character, and how many bytes it takes. Bytes that are no UTF-8
+/// stand for a character each.
+pub(crate) fn first_character(text: &[u8]) -> Option<(i32, usize)> {
+    let first = *text.first()?;
+    let length = match first {
+        0xF0.. => 4,
+        0xE0.. => 3,
+        0xC0.. => 2,
+        0x80..0xA0 => {
+            let code = WINDOWS_1252.get(usize::from(first - 0x80));
+            return Some((code.copied().unwrap_or_default(), 1));
+        }
+        _ => 1,
+    };
+    let character = text.get(..length).and_then(|it| str::from_utf8(it).ok());
+    let character = character.and_then(|it| it.chars().next());
+    let code = character.and_then(|it| i32::try_from(u32::from(it)).ok());
+    Some(code.map_or((first.into(), 1), |it| (it, length)))
+}
+
+/// The character of a text that has only one.
+pub(crate) fn only_character(text: &[u8]) -> Option<i32> {
+    let (character, length) = first_character(text)?;
+    (length == text.len()).then_some(character)
+}
+
 #[cfg(test)]
 mod tests;

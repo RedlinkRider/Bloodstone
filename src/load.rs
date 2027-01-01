@@ -48,8 +48,8 @@ impl Program {
     ///
     /// For now they can contain classes with fields, methods, constants and
     /// enumerations. Classes can inherit from each other and override virtual
-    /// functions. Values are `int`, `uint`, `double`, `bool` or objects. Anything
-    /// else, such as a struct or text, is an error.
+    /// functions. Values are numbers, vectors, text or objects. Anything else, such
+    /// as an array, is an error.
     ///
     /// # Errors
     ///

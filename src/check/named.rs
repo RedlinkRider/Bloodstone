@@ -117,7 +117,7 @@ pub(super) fn defaults(
                 class: Some(function.class),
                 ..Checker::new(program, constants, body, shared, errors)
             };
-            let (constant, found) = checker.default_value(*value)?;
+            let (constant, found) = checker.default_value(*value, needed)?;
             if let Some(found) = found.filter(|it| !checker.fits(*it, needed)) {
                 checker.mismatch(checker.span(value.id), found, needed);
                 return None;
@@ -146,7 +146,7 @@ pub(super) fn defaults(
 
 impl Checker<'_, '_> {
     /// The value and type of an expression that has to be a constant.
-    pub(super) fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
+    fn known(&mut self, root: Root) -> Option<(Constant, Option<Type>)> {
         let checked = self.root(root)?;
         let Some(value) = self.constant(checked.id) else {
             return self.not_known(root);
@@ -154,11 +154,24 @@ impl Checker<'_, '_> {
         Some((value, self.type_of(checked.id)))
     }
 
+    /// The value of an expression that has to be a constant and fit a type.
+    pub(super) fn known_as(&mut self, root: Root, needed: Type) -> Option<Constant> {
+        let checked = self.root(root)?;
+        if self.constant(checked.id).is_none() {
+            return self.not_known(root);
+        }
+        let fits = self.expect(checked.id, needed);
+        self.constant(checked.id).filter(|_| fits)
+    }
+
     /// The value and type of an expression that is the default of a parameter.
     // QUIRK(a-default-value-is-known-while-loading): `(1, 2)` can be one, but
     // `(1, 2) * 2` or `-(1, 2)` cannot. Seen in UZDoom 5.0.4.
-    fn default_value(&mut self, root: Root) -> Option<(DefaultValue, Option<Type>)> {
+    fn default_value(&mut self, root: Root, needed: Type) -> Option<(DefaultValue, Option<Type>)> {
         let checked = self.root(root)?;
+        if needed.is_whole() {
+            self.becomes_character(checked.id, needed);
+        }
         let result = self.type_of(checked.id);
         let value = match result.filter(|it| it.is_vector()) {
             Some(vector) => {
@@ -203,11 +216,11 @@ impl Checker<'_, '_> {
             return None;
         }
         if matches!(value, Constant::Null) {
-            let message = "a constant has to be a number";
+            let message = "a constant has to be a number or text";
             self.errors.report(self.span(constant.value.id), message);
             return None;
         }
-        if constant.is_enumerator && matches!(value, Constant::Double(_)) {
+        if constant.is_enumerator && !matches!(value, Constant::Int(_) | Constant::Uint(_)) {
             let message = "a name in an enumeration needs a whole number";
             self.errors.report(self.span(constant.value.id), message);
             return None;

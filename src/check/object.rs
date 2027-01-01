@@ -30,6 +30,9 @@ impl Checker<'_, '_> {
 
     /// Reports a value that does not fit, and tells whether it does.
     pub(super) fn expect(&mut self, id: ExpressionId, needed: Type) -> bool {
+        if needed.is_whole() && self.becomes_character(id, needed) {
+            return true;
+        }
         let Some(expression) = self.checked.expressions.get(id.0) else {
             return false;
         };

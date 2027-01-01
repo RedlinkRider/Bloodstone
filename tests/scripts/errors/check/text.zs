@@ -1,21 +1,34 @@
 class Texts
 {
+	const Zero = null; // ERROR: a constant has to be a number or text
+	enum Numbers { Letter = "A" } // ERROR: a name in an enumeration needs a whole number
 	static string Number() { return 5; } // ERROR: expected a `string`, found an `int`
 	static string Nothing() { return null; } // ERROR: expected a `string`, found `null`
 	static void Take(string a) { Take(1.5); Take(a); } // ERROR: expected a `string`, found a `double`
 	static void Default(string a = 5) { } // ERROR: expected a `string`, found an `int`
 	static int ToNumber(string a) { return a; } // ERROR: expected an `int`, found a `string`
+	static int Words() { return "ab"; } // ERROR: expected an `int`, found a `string`
+	static int Empty() { return ""; } // ERROR: expected an `int`, found a `string`
+	static double Fraction() { return "A"; } // ERROR: expected a `double`, found a `string`
 	static int Cast(string a) { return int(a); } // ERROR: expected an `int`, found a `string`
 	static int Add(string a) { return a + 1; } // ERROR: this operator needs a number, not a text
+	static int AddLetter(int a) { return a + "A"; } // ERROR: this operator needs a number, not a text
+	static int Negate() { return -"A"; } // ERROR: this operator needs a number, not a text
 	static int Turn(string a) { return ~a; } // ERROR: this operator needs a number, not a text
 	static int Order(string a) { return a <>= a; } // ERROR: this operator needs a number, not a text
+	static void Change(string a) { a += "x"; } // ERROR: this operator needs a number, not a text
+	static void ChangeNumber(int a) { a += "A"; } // ERROR: this operator needs a number, not a text
 	static void Step(string a) { a++; } // ERROR: this operator needs a number, not a text
 	static bool Compare(string a) { return a == 5; } // ERROR: a `string` cannot be compared with an `int`
+	static bool CompareLong(int a) { return a == "ab"; } // ERROR: an `int` cannot be compared with a `string`
 	static bool CompareNull(string a) { return a == null; } // ERROR: a `string` cannot be compared with `null`
+	static bool LetterAndNull() { return "A" == null; } // ERROR: a `string` cannot be compared with `null`
+	static bool CompareLetter(int a) { return a ~== "A"; } // ERROR: `~==` needs a `double`; whole numbers have `==`
+	static string Choose(bool a) { return a ? "x" : 5; } // ERROR: `?:` cannot give either a `string` or an `int`
 	static void Choice(string a) { switch (a) { case 1: } } // ERROR: expected an `int`, found a `string`
+	static void CaseOfWords(int a) { switch (a) { case "ab": } } // ERROR: expected an `int`, found a `string`
+	static int Largest() { return max(5, "A"); } // ERROR: expected a `double`, found a `string`
 	static void Vector(string a) { let b = (1, a); } // ERROR: expected a `double`, found a `string`
 	static void Member(string a) { a.x = 5; } // ERROR: a `string` has no member `x`
 	static int Method(string a) { return a.Missing(); } // ERROR: a `string` has no function `Missing`
-	static void Change(string a, string b) { a += b; } // ERROR: this operator needs a number, not a text
-	static string Choose(bool a, string b) { return a ? b : 5; } // ERROR: `?:` cannot give either a `string` or an `int`
 }

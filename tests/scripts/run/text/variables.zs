@@ -4,11 +4,13 @@ class Checks
 {
 	const Own = "own";
 	const Same = Own;
+	const Letter = "A";
 	const Compared = "a" == "a";
 
 	static string Echo(string text = "default") { return text; }
 	static string, int Two(string text) { return text, 2; }
 	static void Set(out string text, string value) { text = value; }
+	static int Number(int a = "A") { return a; }
 	static int Truth(bool a) { return a ? 1 : 2; }
 
 	static void Run()
@@ -64,6 +66,7 @@ class Checks
 		}
 		Escapes();
 		Conditions();
+		Characters();
 	}
 
 	static void Escapes()
@@ -77,7 +80,9 @@ class Checks
 b" == "ab", 1);
 		Test.Equal("a
 b" == "a\nb", 1);
-		Test.Equal("\n\c\"" == "\x0a\x1c\x22", 1);
+		int code = "\n"; Test.Equal(code, 10);
+		code = "\c"; Test.Equal(code, 28);
+		code = "\""; Test.Equal(code, 34);
 		Test.Equal("\\x41" == "\x5cx41", 1);
 	}
 
@@ -101,6 +106,29 @@ b" == "a\nb", 1);
 		Test.Equal((found == 13 ? "yes" : "no") == "yes", 1);
 		Test.Equal((found == 12 ? text : Own) == "own", 1);
 		Test.Equal((true ? "yes" : "no") == "yes", 1);
+	}
+
+	// A constant text with one character is a number beside one.
+	static void Characters()
+	{
+		int code = "A"; Test.Equal(code, 65);
+		code = Letter; Test.Equal(code, 65);
+		code = "é"; Test.Equal(code, 233);
+		code = "\xe9"; Test.Equal(code, 233);
+		code = "€"; Test.Equal(code, 8364);
+		code = "\x80"; Test.Equal(code, 8364);
+		Test.Equal(Number(), 65);
+		Test.Equal(Number("B"), 66);
+		Test.Equal(int("C"), 67);
+		Test.Equal(code == "€", 1);
+		Test.Equal("€" == code, 1);
+		Test.Equal(code > "A", 1);
+		uint unsigned = "B"; Test.Equal(unsigned == 66, 1);
+		double fraction = 65;
+		Test.Equal(fraction == "A", 1);
+		Test.Equal(65 == "A", 1);
+		switch (code) { case "A": code = 1; break; case "€": code = 2; }
+		Test.Equal(code, 2);
 	}
 }
 
