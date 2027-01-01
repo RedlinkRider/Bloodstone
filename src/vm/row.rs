@@ -1,7 +1,5 @@
 //! Instructions for values that take several registers in a row.
 
-use std::array;
-
 use super::place::Place;
 use super::run::{Shared, Step, Stop, Window, get, uint};
 use crate::bytecode::{Instruction, Register};
@@ -21,10 +19,11 @@ pub(super) fn use_row(
         place.field(field).ok_or(Stop::Broken)
     };
     match instruction {
-        Instruction::MoveRow { to, from, width } => {
-            let values = row(registers, from);
-            fill(registers, to, width, &values);
-        }
+        Instruction::MoveRow { to, from, width } => match width {
+            2 => set_row(registers, to, row::<2>(registers, from)),
+            3 => set_row(registers, to, row::<3>(registers, from)),
+            _ => set_row(registers, to, row::<MAX_WIDTH>(registers, from)),
+        },
         Instruction::LoadFields {
             to,
             object,
@@ -47,7 +46,8 @@ pub(super) fn use_row(
         } => {
             let object = uint(registers, object);
             let fields = shared.objects.row_mut(object, field, width)?;
-            copy(fields, &row(registers, from));
+            let values = registers.iter().skip(from.0.into());
+            copy(fields, values);
         }
         Instruction::LoadPlaces {
             to,
@@ -74,7 +74,8 @@ pub(super) fn use_row(
         } => match behind(registers, place, field)? {
             Place::Field(object, field) => {
                 let fields = shared.objects.row_mut(object, field, width)?;
-                copy(fields, &row(registers, from));
+                let values = registers.iter().skip(from.0.into());
+                copy(fields, values);
             }
             Place::Register(index) => return Ok(Some(Step::StorePlaces(index, from, width))),
             Place::Nowhere => return Err(Stop::NullObject),
@@ -84,19 +85,31 @@ pub(super) fn use_row(
     Ok(None)
 }
 
-/// The values from a register on, of which the first ones are meant.
-fn row(registers: &Window, from: Register) -> [u64; MAX_WIDTH] {
-    let first = usize::from(from.0);
-    array::from_fn(|index| registers.get(first + index).copied().unwrap_or(0))
+/// The values from a register on.
+///
+/// Reads no more than that, because processors wait when they read at once what was
+/// just written in parts.
+pub(super) fn row<const WIDTH: usize>(registers: &Window, from: Register) -> [u64; WIDTH] {
+    let rest = registers.get(from.0.into()..).unwrap_or_default();
+    rest.first_chunk().copied().unwrap_or([0; WIDTH])
+}
+
+pub(super) fn set_row<const WIDTH: usize>(
+    registers: &mut Window,
+    to: Register,
+    values: [u64; WIDTH],
+) {
+    let rest = registers.get_mut(to.0.into()..).unwrap_or_default();
+    if let Some(row) = rest.first_chunk_mut() {
+        *row = values;
+    }
 }
 
 fn fill(registers: &mut Window, to: Register, width: u8, values: &[u64]) {
     let row = registers.iter_mut().skip(to.0.into());
-    row.take(width.into())
-        .zip(values)
-        .for_each(|(to, from)| *to = *from);
+    copy(row.take(width.into()), values);
 }
 
-fn copy(to: &mut [u64], from: &[u64]) {
-    to.iter_mut().zip(from).for_each(|(to, from)| *to = *from);
+fn copy<'a>(to: impl IntoIterator<Item = &'a mut u64>, from: impl IntoIterator<Item = &'a u64>) {
+    to.into_iter().zip(from).for_each(|(to, from)| *to = *from);
 }

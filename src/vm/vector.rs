@@ -2,6 +2,7 @@
 
 use std::array;
 
+use super::row::{row, set_row};
 use super::run::{Stop, Window, set};
 use crate::bytecode::{Instruction, Register};
 use crate::double;
@@ -18,19 +19,13 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
             left,
             right,
             width,
-        } => {
-            let sums = pairs(registers, left, right).map(|(left, right)| left + right);
-            fill(registers, to, width, &sums);
-        }
+        } => join(registers, to, left, right, width, |a, b| a + b),
         Instruction::SubVector {
             to,
             left,
             right,
             width,
-        } => {
-            let differences = pairs(registers, left, right).map(|(left, right)| left - right);
-            fill(registers, to, width, &differences);
-        }
+        } => join(registers, to, left, right, width, |a, b| a - b),
         Instruction::ScaleVector {
             to,
             from,
@@ -38,8 +33,7 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
             width,
         } => {
             let factor = number(registers, by.0.into());
-            let products = numbers(registers, from).map(|it| it * factor);
-            fill(registers, to, width, &products);
+            change(registers, to, from, width, |it| it * factor);
         }
         // QUIRK(vectors-can-be-divided-by-0): seen in UZDoom 5.0.4.
         Instruction::DivideVector {
@@ -49,41 +43,37 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
             width,
         } => {
             let divisor = number(registers, by.0.into());
-            let quotients = numbers(registers, from).map(|it| it / divisor);
-            fill(registers, to, width, &quotients);
+            change(registers, to, from, width, |it| it / divisor);
         }
-        Instruction::NegVector { to, from, width } => {
-            let opposites = numbers(registers, from).map(|it| -it);
-            fill(registers, to, width, &opposites);
-        }
+        Instruction::NegVector { to, from, width } => change(registers, to, from, width, |it| -it),
         Instruction::Dot {
             to,
             left,
             right,
             width,
         } => {
-            let products = pairs(registers, left, right).map(|(left, right)| left * right);
-            let sum = products.into_iter().take(width.into()).reduce(|a, b| a + b);
+            let products = pairs(registers, left, right, width).map(|(a, b)| a * b);
+            let sum = products.reduce(|a, b| a + b);
             set(registers, to, sum.unwrap_or_default().to_bits());
         }
         Instruction::Cross { to, left, right } => {
-            let [(ax, bx), (ay, by), (az, bz), _] = pairs(registers, left, right);
+            let ([ax, ay, az], [bx, by, bz]) =
+                (numbers(registers, left), numbers(registers, right));
             let product = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
-            fill(registers, to, 3, &product);
+            fill(registers, to, &product);
         }
         Instruction::MulQuat { to, left, right } => {
             let product = product(numbers(registers, left), numbers(registers, right));
-            fill(registers, to, 4, &product);
+            fill(registers, to, &product);
         }
         Instruction::TurnVector { to, quat, vector } => {
-            let [a, b, c, _] = numbers(registers, vector);
-            let turned = turned(numbers(registers, quat), [a, b, c]);
-            fill(registers, to, 3, &turned);
+            let turned = turned(numbers(registers, quat), numbers(registers, vector));
+            fill(registers, to, &turned);
         }
         Instruction::Quat { to, from, function } => {
             let from = usize::from(from.0);
             let numbers = array::from_fn(|index| number(registers, from + index));
-            fill(registers, to, 4, &function.of(numbers));
+            fill(registers, to, &function.of(numbers));
         }
         Instruction::EqualVector {
             to,
@@ -93,8 +83,7 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
         } => {
             #[expect(clippy::float_cmp, reason = "scripts ask for exactly this")]
             let is_same = |(left, right): (f64, f64)| left == right;
-            let pairs = pairs(registers, left, right).into_iter();
-            let is_so = pairs.take(width.into()).all(is_same);
+            let is_so = pairs(registers, left, right, width).all(is_same);
             set(registers, to, is_so.into());
         }
         Instruction::LikeVector {
@@ -103,9 +92,8 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
             right,
             width,
         } => {
-            let pairs = pairs(registers, left, right).into_iter();
-            let mut pairs = pairs.take(width.into());
-            let is_so = pairs.all(|(left, right)| double::is_like(left, right));
+            let is_so = pairs(registers, left, right, width)
+                .all(|(left, right)| double::is_like(left, right));
             set(registers, to, is_so.into());
         }
         _ => return Err(Stop::Broken),
@@ -113,23 +101,76 @@ pub(super) fn use_vector(instruction: Instruction, registers: &mut Window) -> Re
     Ok(())
 }
 
-/// The numbers from a register on, of which the first ones are meant.
-fn numbers(registers: &Window, from: Register) -> [f64; MAX_WIDTH] {
-    array::from_fn(|index| number(registers, usize::from(from.0) + index))
+/// Calculates each number of a vector from those of two others.
+fn join(
+    registers: &mut Window,
+    to: Register,
+    left: Register,
+    right: Register,
+    width: u8,
+    with: impl Fn(f64, f64) -> f64,
+) {
+    match width {
+        2 => join_row::<2>(registers, to, left, right, with),
+        3 => join_row::<3>(registers, to, left, right, with),
+        _ => join_row::<MAX_WIDTH>(registers, to, left, right, with),
+    }
 }
 
-fn pairs(registers: &Window, left: Register, right: Register) -> [(f64, f64); MAX_WIDTH] {
-    let (left, right) = (usize::from(left.0), usize::from(right.0));
-    array::from_fn(|it| (number(registers, left + it), number(registers, right + it)))
+fn join_row<const WIDTH: usize>(
+    registers: &mut Window,
+    to: Register,
+    left: Register,
+    right: Register,
+    with: impl Fn(f64, f64) -> f64,
+) {
+    let left = numbers::<WIDTH>(registers, left);
+    let mut right = numbers::<WIDTH>(registers, right).into_iter();
+    let joined = left.map(|left| with(left, right.next().unwrap_or_default()));
+    fill::<WIDTH>(registers, to, &joined);
+}
+
+/// Calculates each number of a vector from that of another.
+fn change(
+    registers: &mut Window,
+    to: Register,
+    from: Register,
+    width: u8,
+    with: impl Fn(f64) -> f64,
+) {
+    match width {
+        2 => fill(registers, to, &numbers::<2>(registers, from).map(with)),
+        3 => fill(registers, to, &numbers::<3>(registers, from).map(with)),
+        _ => fill(
+            registers,
+            to,
+            &numbers::<MAX_WIDTH>(registers, from).map(with),
+        ),
+    }
+}
+
+/// The numbers from a register on.
+fn numbers<const WIDTH: usize>(registers: &Window, from: Register) -> [f64; WIDTH] {
+    row(registers, from).map(f64::from_bits)
+}
+
+fn pairs(
+    registers: &Window,
+    left: Register,
+    right: Register,
+    width: u8,
+) -> impl Iterator<Item = (f64, f64)> {
+    let numbers = move |from: Register| {
+        let row = registers.iter().skip(from.0.into());
+        row.take(width.into()).map(|bits| f64::from_bits(*bits))
+    };
+    numbers(left).zip(numbers(right))
 }
 
 fn number(registers: &Window, index: usize) -> f64 {
     f64::from_bits(registers.get(index).copied().unwrap_or(0))
 }
 
-fn fill(registers: &mut Window, to: Register, width: u8, values: &[f64]) {
-    let row = registers.iter_mut().skip(to.0.into());
-    row.take(width.into())
-        .zip(values)
-        .for_each(|(to, from)| *to = from.to_bits());
+fn fill<const WIDTH: usize>(registers: &mut Window, to: Register, values: &[f64; WIDTH]) {
+    set_row(registers, to, values.map(f64::to_bits));
 }
