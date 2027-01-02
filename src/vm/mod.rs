@@ -17,6 +17,7 @@ mod texts;
 mod vector;
 
 pub use convert::{Arguments, Parameters, Quat, Returned, Value};
+pub use names::Name;
 pub use natives::{Call, LinkError, NativeFunction, Natives};
 pub use objects::Object;
 pub use out::Out;

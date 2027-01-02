@@ -1,6 +1,8 @@
-//! Text that the host and scripts pass to each other.
+//! Text and names that the host and scripts pass to each other.
 
-use bloodstone::{Call, CallErrorKind, Limits, Natives, Out, Session};
+use std::collections::{BTreeSet, HashSet};
+
+use bloodstone::{Call, CallErrorKind, Limits, Name, Natives, Out, Program, Session};
 
 use crate::interface::load;
 
@@ -31,7 +33,7 @@ const SCRIPT: &str = "class T {
 type Mixed = (i32, String, [f64; 2], String);
 
 /// Starts a session whose host answers `Given` and `Fill` with its own text.
-fn session(limits: Limits) -> (bloodstone::Program, Session<String>) {
+fn session(limits: Limits) -> (Program, Session<String>) {
     let program = load(&[("t.zs", SCRIPT)]).unwrap();
     let mut natives = Natives::new();
     natives.add("T", "Given", |call: &mut Call<String>, a: String| {
@@ -153,4 +155,149 @@ fn copying_texts_for_the_host_counts_as_instructions() {
     // Freeing much longer ones would count as well.
     let error = run(10_000).unwrap_err();
     assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
+}
+
+const NAMES: &str = "class N {
+    native static name Given(name a);
+    native static void Fill(out name a);
+
+    static name Same(name a) { return a; }
+    static name Unset() { name a; return a; }
+    static name Empty() { return ''; }
+    static name Kumquat() { return 'Kumquat'; }
+    static bool IsKumquat(name a) { return a == 'KUMQUAT'; }
+    static name, name Both(name a, string b) { return a, b; }
+    static name Asked(name a) { return Given(a); }
+    static name Filled(name a) { Fill(a); return a; }
+    static int Count(name a, int n) { int s; while (n-- > 0) s += Given(a) == a; return s; }
+}";
+
+/// A host that always answers with its own name, if it has one.
+fn names(limits: Limits) -> (Program, Session<Option<Name>>) {
+    let program = load(&[("n.zs", NAMES)]).unwrap();
+    let mut natives = Natives::new();
+    natives.add("N", "Given", |call: &mut Call<Option<Name>>, a: Name| {
+        Ok(call.host().clone().unwrap_or(a))
+    });
+    natives.add(
+        "N",
+        "Fill",
+        |call: &mut Call<Option<Name>>, a: Out<Name>| {
+            let old = call.get(a)?;
+            call.set(a, Name::new(&format!("{old}!")))
+        },
+    );
+    let session = Session::start(&program, &natives, limits).unwrap();
+    (program, session)
+}
+
+#[test]
+fn names_are_the_same_in_any_case_for_the_host() {
+    let imp = Name::new("Imp");
+    assert_eq!(imp, Name::from("iMP"));
+    assert!(imp == *"IMP" && imp != "Imps" && imp != *"Im");
+    assert_eq!(
+        (imp.as_str(), format!("{imp:>4}")),
+        ("Imp", " Imp".to_owned())
+    );
+    assert!(Name::default().is_none() && Name::new("NONE").is_none() && !imp.is_none());
+    assert_eq!(Name::default(), "none");
+    assert_ne!(Name::new(""), Name::default());
+    // Only the 26 letters have a case.
+    assert_ne!(Name::new("é"), Name::new("É"));
+
+    let all = ["b", "A", "a", "B", "ab"].map(Name::new);
+    assert_eq!(all.iter().collect::<HashSet<_>>().len(), 3);
+    let sorted: Vec<_> = all.iter().collect::<BTreeSet<_>>().into_iter().collect();
+    assert_eq!(sorted, ["A", "ab", "b"]);
+}
+
+#[test]
+fn a_name_goes_to_a_script_and_back() {
+    let (program, mut session) = names(Limits::default());
+    let host = &mut None;
+    let one = |name| program.function::<(Name,), Name>("N", name).unwrap();
+    for text in ["Medlar", "", "kiváló", "None"] {
+        for function in [one("Same"), one("Asked")] {
+            let result = session.call(&function, (Name::new(text),), host).unwrap();
+            assert_eq!(result.as_str(), text);
+        }
+    }
+    // The spelling that was first stays.
+    let result = session.call(&one("Same"), (Name::new("MEDLAR"),), host);
+    assert_eq!(result.unwrap().as_str(), "Medlar");
+    let filled = session.call(&one("Filled"), (Name::new("Plum"),), host);
+    assert_eq!(filled.unwrap().as_str(), "Plum!");
+
+    for (name, expected) in [("Unset", "None"), ("Empty", ""), ("Kumquat", "Kumquat")] {
+        let function = program.function::<(), Name>("N", name).unwrap();
+        let result = session.call(&function, (), host).unwrap();
+        assert_eq!(result.as_str(), expected);
+    }
+    let both = program.function::<(Name, String), (Name, Name)>("N", "Both");
+    let arguments = (Name::new("Loquat"), "loquat".to_owned());
+    let (first, second) = session.call(&both.unwrap(), arguments, host).unwrap();
+    assert_eq!([first.as_str(), second.as_str()], ["Loquat"; 2]);
+}
+
+#[test]
+fn a_name_works_in_every_session() {
+    let kumquat = Name::new("kumquat");
+    for _ in 0..2 {
+        let (program, mut session) = names(Limits::default());
+        let same = program.function::<(Name,), Name>("N", "Same").unwrap();
+        let is_it = program.function::<(Name,), bool>("N", "IsKumquat").unwrap();
+        for (name, expected) in [(&kumquat, true), (&Name::new("Quince"), false)] {
+            assert_eq!(
+                session.call(&same, (name.clone(),), &mut None).as_ref(),
+                Ok(name)
+            );
+            assert_eq!(
+                session.call(&is_it, (name.clone(),), &mut None),
+                Ok(expected)
+            );
+        }
+    }
+}
+
+#[test]
+fn names_of_the_host_count_towards_the_limits() {
+    let (program, mut session) = names(Limits::default().with_memory(200_000));
+    let same = program.function::<(Name,), Name>("N", "Same").unwrap();
+    // The same one again takes no more.
+    for _ in 0..5000 {
+        assert!(
+            session
+                .call(&same, (Name::new("Medlar"),), &mut None)
+                .is_ok()
+        );
+    }
+    let mut made = 0;
+    let error = loop {
+        // No name is ever freed.
+        match session.call(&same, (Name::new(&format!("made{made}")),), &mut None) {
+            Ok(_) => made += 1,
+            Err(error) => break error,
+        }
+        assert!(made < 10_000);
+    };
+    assert_eq!(error.kind(), CallErrorKind::TooMuchMemory);
+    assert!(made > 1000);
+
+    let limits = Limits::default().with_instructions(100_000);
+    let (program, mut session) = names(limits);
+    let count = program.function::<(Name, i32), i32>("N", "Count").unwrap();
+    let mut run = |name: &str, host: Option<Name>| {
+        session.call(&count, (Name::new(name), 1000), &mut host.clone())
+    };
+    assert_eq!(run("Kumquat", None), Ok(1000));
+    // Once for a long name that the host gets, and once for one that it gives.
+    let long = "x".repeat(10_000);
+    for (name, host) in [
+        (&*long, Some(Name::new("a"))),
+        ("a", Some(Name::new(&long))),
+    ] {
+        let error = run(name, host).unwrap_err();
+        assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
+    }
 }

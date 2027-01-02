@@ -2,6 +2,7 @@
 
 use std::mem;
 
+use super::names::{self, Name};
 use super::objects::Object;
 use super::out::NativeCall;
 use super::run::{Shared, int_from_bits, int_to_bits};
@@ -21,6 +22,7 @@ use private::Reader;
 /// | `Vector2`, `Vector3`, `Vector4` | `[f64; 2]`, `[f64; 3]`, `[f64; 4]` |
 /// | `Quat` | [`Quat`] |
 /// | `string` | [`String`], with `�` for what is not UTF-8 |
+/// | `name` | [`Name`](crate::Name) |
 /// | an object of any class | `Option<Object>`, which is `None` for `null` |
 ///
 /// ```
@@ -80,6 +82,7 @@ pub struct Quat {
 
 /// What the traits do, hidden so that it can change.
 pub(super) mod private {
+    use std::borrow::Cow;
     use std::cell::Cell;
 
     use super::NativeCall;
@@ -125,6 +128,15 @@ pub(super) mod private {
         pub(in crate::vm) shared: &'a Shared,
         /// How many bytes of text the host has copied.
         pub(in crate::vm) copied: &'a Cell<usize>,
+    }
+
+    impl Reader<'_> {
+        /// A text for the host, with what it costs counted.
+        pub(in crate::vm) fn copy<'b>(&self, text: &'b [u8]) -> Cow<'b, str> {
+            let copied = self.copied.get().saturating_add(text.len());
+            self.copied.set(copied);
+            String::from_utf8_lossy(text)
+        }
     }
 
     /// The registers with what a native function gets, taken one after another.
@@ -284,11 +296,26 @@ impl private::Value for String {
 
     fn read(from: &[u64], reader: &Reader<'_>) -> Self {
         let number = int_from_bits(first(from)).cast_unsigned();
-        let text = reader.shared.texts.get(number);
-        reader
-            .copied
-            .set(reader.copied.get().saturating_add(text.len()));
-        Self::from_utf8_lossy(text).into_owned()
+        reader.copy(reader.shared.texts.get(number)).into_owned()
+    }
+}
+
+impl private::Value for Name {
+    const TYPE: Type = Type::Name;
+
+    fn bytes(&self) -> usize {
+        names::bytes_for(self)
+    }
+
+    fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
+        let number = shared.names.number(&self);
+        set_first(to, number.map_err(|_| CallErrorKind::TooMuchMemory)?.into());
+        Ok(())
+    }
+
+    fn read(from: &[u64], reader: &Reader<'_>) -> Self {
+        let number = int_from_bits(first(from)).cast_unsigned();
+        Self::new(&reader.copy(reader.shared.names.get(number)))
     }
 }
 
@@ -347,6 +374,7 @@ impl Returned for u32 {}
 impl Returned for f64 {}
 impl Returned for bool {}
 impl Returned for Quat {}
+impl Returned for Name {}
 impl Returned for String {}
 
 impl<T: private::Value> private::Returned for T {

@@ -48,6 +48,6 @@ pub use excerpt::Excerpt;
 pub use load::Package;
 pub use vm::{
     Arguments, Call, CallError, CallErrorKind, CallPlace, FindError, FindErrorKind, FunctionHandle,
-    FunctionInfo, Limits, LinkError, Listing, NativeFunction, Natives, Object, Out, Parameters,
-    Program, Quat, Returned, Session, Value,
+    FunctionInfo, Limits, LinkError, Listing, Name, NativeFunction, Natives, Object, Out,
+    Parameters, Program, Quat, Returned, Session, Value,
 };

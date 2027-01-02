@@ -5,7 +5,7 @@
 ### Features
 
 - **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()`, `text.IndexOf("a")` and `text.ToInt()`, and others change it, such as `text.Replace("a", "b")`. `String.Format("%s has %d lives", title, 3)` and `text.AppendFormat` fill a text with values. Also `text.MakeUpper()` and `String.CharUpper(97)` for the case of letters. A constant text with one character is a number beside one, as in `letter == "A"`.
-- **Text for the game**: functions of scripts and of the game can take and return a `string`, which is a `String` in Rust, also as `Out<String>`.
+- **Text and names for the game**: functions of scripts and of the game can take and return a `string`, which is a `String` in Rust, and a `name`, which is the new type `Name`. Both also work as `Out`.
 - **Names**: the type `name` for variables, fields, parameters and results, and names in quotes, such as `'Imp'`. They are compared without regard to case, and `kind == 'Imp'` is as fast as with numbers. So is `switch`, as in `case 'Imp':`. An unset one is `'None'` and counts as false. They can be joined with `..` and used in a format. Names and texts become each other where needed, also with `name(text)`, and `kind == text` compares them as names. `monster.GetClassName()` tells the class of an object.
 
 ## v0.1.0
