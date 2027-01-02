@@ -99,6 +99,14 @@ impl Names {
         }
     }
 
+    /// The same without adding it.
+    pub(crate) fn find_value(&self, name: &[u8]) -> Option<NameValue> {
+        if NameValue::is_none(name) {
+            return Some(NameValue::NONE);
+        }
+        self.find(name).map(NameValue::of)
+    }
+
     /// The number of a name, if it was added.
     pub(crate) fn find(&self, name: impl AsRef<[u8]>) -> Option<NameId> {
         self.search(name.as_ref()).0

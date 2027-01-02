@@ -10,6 +10,7 @@ use crate::check::check;
 use crate::compile::compile;
 use crate::error::Errors;
 use crate::maths::{Extreme, Maths};
+use crate::names::NameValue;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
@@ -71,6 +72,7 @@ fn class(name: &str, fields: usize) -> Class {
     let name = name.into();
     Class {
         name,
+        value: Some(NameValue(7)),
         parent: None,
         fields,
         references: References::default(),
@@ -687,6 +689,25 @@ fn objects_keep_their_fields_apart() {
     assert_eq!(call(&mut machine, &pair(1), &[-1, 5]), Ok(-6));
     // An object without fields shows a fault in Bloodstone, not in a script.
     assert_eq!(call(&mut machine, &pair(0), &[7, 5]), Err(Stop::Broken));
+}
+
+#[test]
+fn an_object_knows_the_name_of_its_class() {
+    let [object, name] = [0, 1].map(Register);
+    let asked = |first: Instruction| {
+        let ask = Instruction::ClassName { to: name, object };
+        let back = Instruction::ReturnValue { from: name };
+        assembled(0, 2, vec![first, ask, back])
+    };
+    let class = ClassId::new(1);
+    let made = asked(Instruction::New { to: object, class });
+    let null = asked(Instruction::LoadInt {
+        to: object,
+        value: 0,
+    });
+
+    assert_eq!(call(&mut machine(), &made, &[]), Ok(7));
+    assert_eq!(call(&mut machine(), &null, &[]), Err(Stop::NullObject));
 }
 
 #[test]

@@ -43,11 +43,8 @@ impl SessionNames {
     }
 
     fn find(&self, name: &[u8]) -> Option<u32> {
-        if NameValue::is_none(name) {
-            return Some(NameValue::NONE.0);
-        }
-        let known = self.known.find(name).map(|it| NameValue::of(it).0);
-        known.or_else(|| {
+        let known = self.known.find_value(name);
+        known.map(|it| it.0).or_else(|| {
             let number = self.made.find(name).map(NameValue::of)?;
             number
                 .0

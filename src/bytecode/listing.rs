@@ -438,6 +438,9 @@ impl Bytecode {
                 let class = self.type_name(Type::Object(class));
                 writeln!(out, "is        r{} = r{} is {class}", to.0, object.0)
             }
+            Instruction::ClassName { to, object } => {
+                writeln!(out, "classname r{} = r{}", to.0, object.0)
+            }
             Instruction::Cast { to, object, class } => {
                 let class = self.type_name(Type::Object(class));
                 writeln!(out, "cast      r{} = {class}(r{})", to.0, object.0)

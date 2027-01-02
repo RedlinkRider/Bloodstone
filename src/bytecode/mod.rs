@@ -34,6 +34,8 @@ pub(crate) struct Bytecode {
 #[derive(Debug)]
 pub(crate) struct Class {
     pub(crate) name: Arc<str>,
+    /// The same as a value for scripts.
+    pub(crate) value: Option<NameValue>,
     pub(crate) parent: Option<ClassId>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
@@ -521,6 +523,12 @@ pub(crate) enum Instruction {
         object: Register,
         class: ClassId,
     },
+    /// Sets `to` to the name of the class that the object has. `null` ends the call.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    ClassName {
+        to: Register,
+        object: Register,
+    },
     /// Sets `to` to the object if it is one of the class or of one below it,
     /// otherwise to `null`.
     Cast {
@@ -777,6 +785,7 @@ impl Instruction {
             | Self::DoubleToFloat { to, .. }
             | Self::New { to, .. }
             | Self::IsClass { to, .. }
+            | Self::ClassName { to, .. }
             | Self::Cast { to, .. }
             | Self::LoadField { to, .. }
             | Self::LoadObject { to, .. }

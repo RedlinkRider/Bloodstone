@@ -52,6 +52,7 @@ pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Er
     let index = &program.index;
     let classes = index.classes().map(|id| Class {
         name: index.class_name(id),
+        value: checked.names.find_value(index.class_name(id).as_bytes()),
         parent: index.parent(id),
         fields: index.field_count(id),
         references: index.references(id),

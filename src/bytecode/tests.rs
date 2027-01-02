@@ -57,6 +57,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
     ];
     let class = Class {
         name: "Monster".into(),
+        value: None,
         parent: None,
         fields: 2,
         references: References {
@@ -689,6 +690,7 @@ fn with_objects(to: Register, object: Register, class: usize) -> Vec<Instruction
         Instruction::IsClass { to, object, class },
         Instruction::Cast { to, object, class },
         Instruction::LoadObject { to, object, field },
+        Instruction::ClassName { to, object },
     ]
 }
 
@@ -714,6 +716,7 @@ fn the_listing_shows_objects() {
             "is        r1 = r2 is Monster",
             "cast      r1 = Monster(r2)",
             "load.obj  r1 = r2[300]",
+            "classname r1 = r2",
             "new       r2 = a missing class",
         ]
     );
@@ -725,7 +728,7 @@ fn faulty_instructions_for_objects_are_refused() {
         let back = Instruction::ReturnValue { from: R0 };
         program(2, &[code[index], back]).verify().is_ok()
     };
-    for index in 0..7 {
+    for index in 0..8 {
         assert!(verified(with_objects(R0, R1, 0), index));
         assert!(!verified(with_objects(R0, R2, 0), index));
         assert!(index == 0 || !verified(with_objects(R2, R1, 0), index));
@@ -753,6 +756,7 @@ fn faulty_parents_are_refused() {
         let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
         let classes = parents.map(|it| Class {
             name: "Imp".into(),
+            value: None,
             parent: it.map(ClassId::new),
             fields: 0,
             references: References::default(),

@@ -376,6 +376,15 @@ impl Machine {
                     let place = self.registers.get_mut(base + to);
                     *place.ok_or(Stop::Broken)? = is_so.into();
                 }
+                Step::ClassName(object, to) => {
+                    let base = frame.base;
+                    let object = self.registers.get(base + usize::from(object.0));
+                    let object = int_from_bits(*object.ok_or(Stop::Broken)?).cast_unsigned();
+                    let class = self.shared.objects.class(object)?;
+                    let name = bytecode.classes.get(class.index()).and_then(|it| it.value);
+                    let place = self.registers.get_mut(base + usize::from(to.0));
+                    *place.ok_or(Stop::Broken)? = name.ok_or(Stop::Broken)?.0.into();
+                }
                 Step::Cast(object, class, to) => {
                     let base = frame.base;
                     let (from, to) = (base + usize::from(object.0), base + usize::from(to.0));
@@ -532,7 +541,9 @@ pub(super) enum Step {
     FreeTexts,
     /// Whether an object is one of the class, with the register for the answer.
     IsClass(Register, ClassId, Register),
-    /// The same, but the object itself or `null` is the answer.
+    /// The name of the class of an object, with the register for it.
+    ClassName(Register, Register),
+    /// Like `IsClass`, but the object itself or `null` is the answer.
     Cast(Register, ClassId, Register),
     /// Sets the second register to the place of the first.
     PlaceOfRegister(Register, Register),
@@ -809,6 +820,7 @@ fn run_function(
             Instruction::IsClass { to, object, class } => {
                 return Ok(Step::IsClass(object, class, to));
             }
+            Instruction::ClassName { to, object } => return Ok(Step::ClassName(object, to)),
             Instruction::Cast { to, object, class } => {
                 return Ok(Step::Cast(object, class, to));
             }
