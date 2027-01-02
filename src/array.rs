@@ -16,7 +16,6 @@ pub(crate) enum ArrayParameter {
 
 /// What a script has to know of a function.
 struct Entry {
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     function: ArrayFunction,
     name: &'static str,
     /// Without the array itself.
@@ -48,6 +47,11 @@ const ALL: &[Entry] = &[
 ];
 
 impl ArrayFunction {
+    pub(crate) fn find(name: &str) -> Option<Self> {
+        let found = ALL.iter().find(|it| it.name.eq_ignore_ascii_case(name));
+        found.map(|it| it.function)
+    }
+
     fn entry(self) -> Option<&'static Entry> {
         ALL.get(self as usize)
     }

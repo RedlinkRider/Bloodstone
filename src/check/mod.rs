@@ -1,6 +1,7 @@
 //! The third stage: whether the types fit.
 
 mod arguments;
+mod array;
 mod constant;
 mod format;
 mod maths;
@@ -15,6 +16,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
+use crate::array::ArrayFunction;
 use crate::error::{Errors, quoted};
 use crate::names::Names;
 use crate::parse::tree as parsed;
@@ -23,6 +25,7 @@ use crate::resolve::{self, ConstantId, Meaning, Resolved};
 use crate::source::Span;
 use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
+use array::NO_WHOLE_ARRAY;
 use constant::Constant;
 use name::NO_NAME;
 use named::{DefaultValue, constants, defaults};
@@ -93,6 +96,8 @@ enum Found {
     VectorMethod(VectorMethod, ExpressionId),
     /// A function of a text that a call names, and the text, if it needs one.
     TextFunction(TextFunction, Option<ExpressionId>),
+    /// A function of an array that a call names, and the array.
+    ArrayFunction(ArrayFunction, ExpressionId),
     /// A function of the type `Quat` that a call names.
     QuatFunction(QuatFunction),
     /// A name that is only part of a call, or something reported already.
@@ -293,17 +298,36 @@ impl<'all, 'text> Checker<'all, 'text> {
             // All of them are there from the start of the function.
             let size = self.program.index.field_count(id);
             self.checked.structs.push((index, size));
-            return Some(Statement::Block(Block {
-                start: span,
-                end: span,
-                ..Block::default()
-            }));
+            return Some(nothing(span));
+        }
+        if let Type::Array(layout) = declared {
+            if local.value.is_some() {
+                self.errors.report(span, NO_WHOLE_ARRAY);
+            }
+            self.checked.structs.push((index, 1));
+            self.checked.arrays.push((index, 0, layout));
+            return Some(self.emptied(index, span));
         }
         let value = match value {
             None => None,
             Some(value) => Some(self.converted(value?, declared)),
         };
         Some(Statement::Local(span, index, declared, value))
+    }
+
+    /// What the declaration of an array does, which is there from the start of the
+    /// function: in a loop, it has to be empty again.
+    fn emptied(&mut self, local: usize, span: Span) -> Statement {
+        let first = ExpressionId(self.checked.expressions.len());
+        if self.open.iter().any(|it| it.is_loop)
+            && let result = self.locals.get(local).copied().flatten()
+            && let Found::Value(array) = self.add(ExpressionKind::Local(local, 0), result, span)
+            && let clear = ExpressionKind::ArrayFunction(ArrayFunction::Clear, vec![array])
+            && let Found::Nothing(id) = self.add(clear, None, span)
+        {
+            return Statement::Evaluate(Root { id, first });
+        }
+        nothing(span)
     }
 
     /// Checks a statement. What is missing has been reported.
@@ -517,6 +541,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             | Found::VectorMethod(..)
             | Found::QuatFunction(_)
             | Found::TextFunction(..)
+            | Found::ArrayFunction(..)
             | Found::Neither => None,
         }
     }
@@ -745,6 +770,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             (_, Meaning::New(class)) => {
                 self.add(ExpressionKind::New(class), Some(Type::Object(class)), span)
             }
+            (&parsed::ExpressionKind::Index(array, index), _) => self.element(array, index, span),
             (&parsed::ExpressionKind::Is(object, _), Meaning::Is(class)) => {
                 let object = self.value(object);
                 let object = object.filter(|it| self.object(*it).is_some());
@@ -765,6 +791,9 @@ impl<'all, 'text> Checker<'all, 'text> {
                     }
                     (_, Found::TextFunction(function, text)) => {
                         self.text_function(function, text, arguments, span)
+                    }
+                    (_, Found::ArrayFunction(function, array)) => {
+                        self.array_function(function, array, arguments, span)
                     }
                     (_, Found::VectorMethod(method, vector)) => {
                         self.vector_method(method, vector, arguments, span)
@@ -856,7 +885,6 @@ impl<'all, 'text> Checker<'all, 'text> {
                 | parsed::ExpressionKind::Text(_)
                 | parsed::ExpressionKind::QuotedName(_)
                 | parsed::ExpressionKind::Super
-                | parsed::ExpressionKind::Index(..)
                 | parsed::ExpressionKind::Is(..),
                 _,
             ) => Found::Neither,
@@ -1288,10 +1316,15 @@ impl<'all, 'text> Checker<'all, 'text> {
             self.errors.report(self.span(id), message);
             return None;
         }
+        if matches!(self.type_of(value), Some(Type::Array(_))) {
+            let message = "an array is not a value, but its elements are";
+            self.errors.report(self.span(id), message);
+            return None;
+        }
         Some(value)
     }
 
-    /// An expression whose member is needed. It can be a struct.
+    /// An expression whose member is needed. It can be a struct or an array.
     fn owner(&mut self, id: parsed::ExpressionId) -> Option<ExpressionId> {
         match self.found(id) {
             Found::Value(id) => Some(id),
@@ -1304,6 +1337,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             | Found::VectorMethod(..)
             | Found::QuatFunction(_)
             | Found::TextFunction(..)
+            | Found::ArrayFunction(..)
             | Found::Neither => None,
         }
     }
@@ -1318,6 +1352,15 @@ impl<'all, 'text> Checker<'all, 'text> {
         let found = index.and_then(|it| self.found.get(it));
         found.copied().unwrap_or(Found::Neither)
     }
+}
+
+/// A statement that does nothing.
+fn nothing(span: Span) -> Statement {
+    Statement::Block(Block {
+        start: span,
+        end: span,
+        ..Block::default()
+    })
 }
 
 const NO_VECTOR: &str = "this operator needs an `int`, not a vector";

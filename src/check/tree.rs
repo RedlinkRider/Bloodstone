@@ -271,7 +271,6 @@ pub(crate) enum ExpressionKind {
     Owner(ExpressionId),
     /// The place of an element of an array, which stands before the index. It has no value
     /// itself, but the field that reads or sets one has.
-    #[expect(dead_code, reason = "scripts cannot use it yet")]
     Element(ExpressionId, ExpressionId),
     /// A vector or `Quat` made of numbers and smaller vectors.
     Vector(Vec<ExpressionId>),
@@ -281,7 +280,6 @@ pub(crate) enum ExpressionKind {
     /// parameters.
     TextFunction(TextFunction, Vec<ExpressionId>),
     /// Has the array first, and then as many arguments as the function has parameters.
-    #[expect(dead_code, reason = "scripts cannot use it yet")]
     ArrayFunction(ArrayFunction, Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has
     /// an argument, a `double`.
@@ -314,7 +312,6 @@ pub(crate) enum ExpressionKind {
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
     /// A `double` with the precision of a `float`.
-    #[expect(dead_code, reason = "scripts cannot use it yet")]
     Rounded(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
     /// Both parts are a `double`, or neither is. The same goes for text. The result tells whether a

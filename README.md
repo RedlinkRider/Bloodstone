@@ -9,7 +9,7 @@
 
 Bloodstone is a work-in-progress (but intended to be full-fledged) implementation of [ZScript](https://zdoom.org/wiki/ZScript), the scripting language of the ZDoom family of source ports of video game Doom.
 
-> **Status: early.** Bloodstone runs functions that calculate with `int`, `uint`, `double` and `bool`, classes with fields, methods, inheritance and virtual functions, structs, `out` parameters, vectors with functions such as `sin` and `clamp`, text and names. Scripts and the game can call each other and pass objects, vectors, text and names. There are no arrays or actors yet.
+> **Status: early.** Bloodstone runs functions that calculate with `int`, `uint`, `double` and `bool`, classes with fields, methods, inheritance and virtual functions, structs, `out` parameters, vectors with functions such as `sin` and `clamp`, text and names. Scripts and the game can call each other and pass objects, vectors, text and names. Arrays are being added, and there are no actors yet.
 
 Bloodstone is developed with the help of AI tools; see [how they are used](#use-of-ai-tools).
 

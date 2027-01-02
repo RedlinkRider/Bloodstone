@@ -336,11 +336,6 @@ impl<'all, 'text> Scope<'all, 'text> {
                 self.errors.report(expression.span, message);
                 Meaning::Unknown
             }
-            (ExpressionKind::Index(..), _) => {
-                let message = "arrays are not supported yet";
-                self.errors.report(expression.span, message);
-                Meaning::Unknown
-            }
             (&ExpressionKind::Is(_, class), _) => self.asked(class),
             (
                 ExpressionKind::Integer { .. }
@@ -350,6 +345,7 @@ impl<'all, 'text> Scope<'all, 'text> {
                 | ExpressionKind::Text(_)
                 | ExpressionKind::QuotedName(_)
                 | ExpressionKind::Vector(_)
+                | ExpressionKind::Index(..)
                 | ExpressionKind::Unary(..)
                 | ExpressionKind::Binary(..)
                 | ExpressionKind::Logical(..)

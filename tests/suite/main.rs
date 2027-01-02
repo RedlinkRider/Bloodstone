@@ -2,6 +2,7 @@
 //!
 //! Most of them are only a script in `tests/scripts`.
 
+mod arrays;
 mod cli;
 mod collect;
 mod command;

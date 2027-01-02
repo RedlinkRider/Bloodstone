@@ -422,6 +422,9 @@ impl<'text> Resolved<'text> {
             let (name, class) = (field.type_name, Some(id));
             let names = &index.names;
             let result = index.type_named(name, names, &mut arrays, class, package, errors);
+            if matches!(result, Some(Type::Array(_))) {
+                errors.report(field.name.span, "an array cannot be a field yet");
+            }
             (field, result)
         });
         let fields = fields.collect();
@@ -527,9 +530,7 @@ impl Index {
         let name = match type_name {
             TypeName::Named(name) => name,
             TypeName::Array(element) => {
-                self.array_named(element, names, arrays, class, package, errors)?;
-                errors.report(element.span, "arrays are not supported yet");
-                return None;
+                return self.array_named(element, names, arrays, class, package, errors);
             }
             _ => return type_name.value(),
         };
@@ -572,6 +573,10 @@ impl Index {
             }
             let (name, class) = (parameter.type_name, Some(class));
             let found = self.type_named(name, &self.names, arrays, class, package, errors);
+            if matches!(found, Some(Type::Array(_))) {
+                let message = "an array cannot be a parameter yet";
+                errors.report(parameter.name.span, message);
+            }
             let is_native = function.modifiers.has(Modifier::Native);
             if is_native && matches!(found, Some(Type::Struct(_))) {
                 let message = "a `native` function cannot take a struct yet";
@@ -595,6 +600,10 @@ impl Index {
             .filter_map(|it| self.type_named(*it, names, arrays, in_class, package, errors))
             .collect();
         let results: Vec<_> = results;
+        if results.iter().any(|it| matches!(it, Type::Array(_))) {
+            let message = "a function cannot give an array, but it can fill one that it gets";
+            errors.report(function.name.span, message);
+        }
         if function.modifiers.has(Modifier::Native)
             && results.iter().any(|it| matches!(it, Type::Struct(_)))
         {

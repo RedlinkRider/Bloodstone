@@ -658,3 +658,37 @@ fn a_row_of_texts_grows_in_one_place() {
     let body = "string s = \"x\" .. \"y\" .. a .. \"-\" .. b; return a;";
     assert_eq!(instructions(body), expected);
 }
+
+#[test]
+fn elements_are_read_without_a_place() {
+    let expected = [
+        "load.int r2 = 0",
+        "array r2, layout 0",
+        "load.int r3 = 7",
+        "array r3 = Push r2, r3",
+        "place r3 = @r2[r1]",
+        "load.elem r4 = r2[r0]",
+        "add.int r4 = r4 + 1",
+        "store.at @r3[0] = r4",
+        "array r3 = Size r2",
+        "return r3",
+    ];
+    let body = "Array<int> s; s.Push(7); s[b] = s[a] + 1; return s.Size();";
+    assert_eq!(instructions(body), expected);
+
+    // A variable needs no copy.
+    let found = instructions("Array<int> s; return s.Push(a);");
+    assert!(
+        found.contains(&"array r3 = Push r2, r0".to_owned()),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn an_array_in_a_loop_is_cleared() {
+    let has_clear = |body: &str| instructions(body).iter().any(|it| it == "array Clear r2");
+    assert!(!has_clear("Array<int> s; return s.Size();"));
+    assert!(has_clear(
+        "while (a) { if (b) { Array<int> s; return s.Size(); } } return 0;"
+    ));
+}

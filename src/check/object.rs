@@ -1,8 +1,10 @@
 //! Objects: where they fit, and their members.
 
+use super::array::NO_WHOLE_ARRAY;
 use super::tree::{ExpressionId, ExpressionKind, Place};
 use super::vector::method_of;
 use super::{Called, Checker, Found, NO_NUMBER};
+use crate::array::ArrayFunction;
 use crate::error::quoted;
 use crate::parse::tree::{self as parsed, BinaryOperator, Name};
 use crate::quaternion::QuatFunction;
@@ -288,6 +290,9 @@ impl Checker<'_, '_> {
             }
             return Found::TextFunction(function, Some(object));
         }
+        if let (Type::Array(_), Some(function)) = (found, ArrayFunction::find(name.text)) {
+            return Found::ArrayFunction(function, object);
+        }
         let member = match found {
             Type::Object(class) | Type::Struct(class) => {
                 self.program.index.member_named(class, name.text)
@@ -382,6 +387,10 @@ impl Checker<'_, '_> {
         if matches!(found.1, Type::Struct(_)) {
             let message = "a struct cannot be set as a whole, only its fields";
             self.errors.report(self.span(id), message);
+            return None;
+        }
+        if matches!(found.1, Type::Array(_)) {
+            self.errors.report(self.span(id), NO_WHOLE_ARRAY);
             return None;
         }
         Some(found)
@@ -549,6 +558,8 @@ impl Checker<'_, '_> {
         {
             variable = inner;
         }
+        let variable_kind = expressions.get(variable.0).map(|it| &it.kind);
+        let is_element = matches!(variable_kind, Some(parsed::ExpressionKind::Index(..)));
         let meaning = self.body.meanings.get(variable.0);
         let is_out = matches!(meaning, Some(&Meaning::Local(local)) if self.is_out(local));
         if let Some(&Meaning::Local(local)) = meaning
@@ -563,7 +574,8 @@ impl Checker<'_, '_> {
             let result = self.locals.get(local).copied().flatten();
             return result.map(|result| (Place::Local(local, 0), result));
         }
-        if (is_out || matches!(meaning, Some(Meaning::Member | Meaning::Field(_))))
+        let is_field = matches!(meaning, Some(Meaning::Member | Meaning::Field(_)));
+        if (is_out || is_field || is_element)
             && let Found::Value(named) = self.found(id)
             && let Some(expression) = self.checked.expressions.get(named.0)
         {

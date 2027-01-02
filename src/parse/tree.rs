@@ -380,7 +380,6 @@ pub(crate) enum ExpressionKind<'text> {
     /// `object.name`
     Member(ExpressionId, Name<'text>),
     /// `array[index]`
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     Index(ExpressionId, ExpressionId),
     /// `function(arguments)`
     Call(ExpressionId, Vec<Argument<'text>>),
