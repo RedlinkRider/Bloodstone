@@ -524,6 +524,15 @@ impl Bytecode {
                     to.0, object.0, layout.0
                 )
             }
+            Instruction::LoadElement { to, array, index } => {
+                writeln!(out, "load.elem r{} = r{}[r{}]", to.0, array.0, index.0)
+            }
+            Instruction::LoadElementObject { to, array, index } => {
+                writeln!(out, "obj.elem  r{} = r{}[r{}]", to.0, array.0, index.0)
+            }
+            Instruction::PlaceOfElement { to, array, index } => {
+                writeln!(out, "place     r{} = @r{}[r{}]", to.0, array.0, index.0)
+            }
             Instruction::LoadPlaceObject { to, place, field } => {
                 writeln!(out, "obj.at    r{} = @r{}[{field}]", to.0, place.0)
             }

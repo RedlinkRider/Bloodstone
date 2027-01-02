@@ -295,7 +295,7 @@ impl Default for Limits {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CallError {
     kind: CallErrorKind,
-    /// Only for a wrong format or words, or if the host gave the error.
+    /// Only for a wrong format, index or words, or if the host gave the error.
     message: String,
     trace: Vec<CallPlace>,
     left_out: usize,
@@ -314,8 +314,8 @@ pub enum CallErrorKind {
     /// More functions of the host called each other through scripts than the
     /// [limits](Limits) allow.
     TooManyNestedHostCalls,
-    /// The values of the functions, the objects, the texts and the names took more
-    /// memory than the [limits](Limits) allow.
+    /// The values of the functions, the objects, the texts, the arrays and the names
+    /// took more memory than the [limits](Limits) allow.
     TooMuchMemory,
     /// The script used a variable of `null` instead of an object.
     NullObject,
@@ -330,6 +330,8 @@ pub enum CallErrorKind {
     OtherCall,
     /// The script divided a number by 0, or asked what is left of that.
     DivisionByZero,
+    /// The script used an index that an array does not have.
+    WrongIndex,
     /// The values of a format such as `"%s has %d lives"` are too few or of other
     /// kinds.
     WrongFormat,
@@ -387,6 +389,19 @@ impl CallError {
         }
     }
 
+    /// The error for an index that an array does not have.
+    pub(super) fn outside(index: i32, size: u32) -> Self {
+        let elements = match size {
+            0 => "no elements".to_owned(),
+            1 => "1 element".to_owned(),
+            _ => format!("{size} elements"),
+        };
+        Self {
+            message: format!("the index {index} is outside of an array with {elements}"),
+            ..Self::of(CallErrorKind::WrongIndex)
+        }
+    }
+
     /// The error for a failure, with the places in the scripts. If the host
     /// passed on the error of a call within, its places come first.
     pub(super) fn located(program: &Loaded, failure: Failure) -> Self {
@@ -396,6 +411,7 @@ impl CallError {
             Stop::HostDepth => Self::of(CallErrorKind::TooManyNestedHostCalls),
             Stop::Memory => Self::of(CallErrorKind::TooMuchMemory),
             Stop::NullObject => Self::of(CallErrorKind::NullObject),
+            Stop::Outside { index, size } => Self::outside(index, size),
             Stop::OwnStruct => Self::of(CallErrorKind::OwnStruct),
             Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
             Stop::Other(error) => *error,
@@ -479,9 +495,10 @@ impl Display for CallError {
             CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::OtherCall => "the host uses an `Out` of another call",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
-            CallErrorKind::WrongFormat | CallErrorKind::WrongWords | CallErrorKind::Host => {
-                &self.message
-            }
+            CallErrorKind::WrongFormat
+            | CallErrorKind::WrongIndex
+            | CallErrorKind::WrongWords
+            | CallErrorKind::Host => &self.message,
             CallErrorKind::Internal => "a fault in Bloodstone",
         };
         match self.trace.first() {

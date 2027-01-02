@@ -633,6 +633,28 @@ pub(crate) enum Instruction {
         field: u16,
         layout: LayoutId,
     },
+    // These end the call if the array has no element with that index.
+    /// Reads an element that is one value.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    LoadElement {
+        to: Register,
+        array: Register,
+        index: Register,
+    },
+    /// The same for an object, which is `null` if it is destroyed.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    LoadElementObject {
+        to: Register,
+        array: Register,
+        index: Register,
+    },
+    /// Sets `to` to the place where an element starts.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    PlaceOfElement {
+        to: Register,
+        array: Register,
+        index: Register,
+    },
     /// Ends the call with an error if the place is a register of this function. It
     /// stands before the place is returned.
     CheckPlace {
@@ -816,6 +838,9 @@ impl Instruction {
             | Self::LoadPlaceObject { to, .. }
             | Self::LoadPlaces { to, .. }
             | Self::LoadArray { to, .. }
+            | Self::LoadElement { to, .. }
+            | Self::LoadElementObject { to, .. }
+            | Self::PlaceOfElement { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }

@@ -63,6 +63,10 @@ pub(super) fn use_row(
                     shared.objects.row(object, field, width)?,
                 );
             }
+            Place::Element(array, index) => {
+                let values = shared.arrays.row(array, index, width)?;
+                fill(registers, to, width, values);
+            }
             Place::Register(index) => return Ok(Some(Step::LoadPlaces(index, to, width))),
             Place::Nowhere => return Err(Stop::NullObject),
         },
@@ -76,6 +80,10 @@ pub(super) fn use_row(
                 let fields = shared.objects.row_mut(object, field, width)?;
                 let values = registers.iter().skip(from.0.into());
                 copy(fields, values);
+            }
+            Place::Element(array, index) => {
+                let values = shared.arrays.row_mut(array, index, width)?;
+                copy(values, registers.iter().skip(from.0.into()));
             }
             Place::Register(index) => return Ok(Some(Step::StorePlaces(index, from, width))),
             Place::Nowhere => return Err(Stop::NullObject),

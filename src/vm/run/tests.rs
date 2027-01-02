@@ -71,13 +71,18 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         functions: vec![function],
         texts: Arc::default(),
         names: Arc::default(),
-        layouts: Arc::new(vec![ArrayLayout {
-            width: 1,
-            size: Some(100),
-            references: References::default(),
-        }]),
+        layouts: layouts(),
     };
     Program::new(Index::default(), bytecode, Sources::default())
+}
+
+/// Those of assembled programs.
+fn layouts() -> Arc<Vec<ArrayLayout>> {
+    Arc::new(vec![ArrayLayout {
+        width: 1,
+        size: Some(100),
+        references: References::default(),
+    }])
 }
 
 fn class(name: &str, fields: usize) -> Class {
@@ -97,6 +102,7 @@ fn machine() -> Machine {
         shared: Shared {
             instructions_left: 1_000_000,
             max_memory: 1 << 20,
+            arrays: Arrays::new(layouts()),
             ..Shared::default()
         },
         max_depth: 100,
@@ -802,7 +808,7 @@ fn objects_count_as_memory() {
 }
 
 /// Lets instructions use the place in register 1, which is that of register 0, of
-/// a field, or of nothing. Then gives what lies there.
+/// a field, of nothing, or of an element. Then gives what lies there.
 fn at_place(kind: u8, instructions: &[Instruction]) -> Program {
     let [value, place, object, from] = [0, 1, 2, 3].map(Register);
     let mut code = vec![
@@ -826,13 +832,46 @@ fn at_place(kind: u8, instructions: &[Instruction]) -> Program {
                 object,
                 field: 1,
             },
-            _ => Instruction::PlaceOfField {
+            2 => Instruction::PlaceOfField {
                 to: place,
                 object: from,
                 field: 1,
             },
+            _ => Instruction::LoadInt {
+                to: object,
+                value: 0,
+            },
         },
     ];
+    if kind == 3 {
+        code.extend([
+            Instruction::OpenArray {
+                to: object,
+                layout: LayoutId(0),
+            },
+            Instruction::LoadInt { to: from, value: 7 },
+            Instruction::PlaceOfElement {
+                to: place,
+                array: object,
+                index: from,
+            },
+            Instruction::StorePlace {
+                place,
+                field: 0,
+                from: value,
+            },
+            Instruction::LoadElement {
+                to: value,
+                array: object,
+                index: from,
+            },
+            // The place must not be that of the register.
+            Instruction::LoadInt {
+                to: value,
+                value: 0,
+            },
+        ]);
+    }
     code.extend(instructions);
     code.push(Instruction::LoadPlace {
         to: value,
@@ -854,7 +893,7 @@ fn a_place_is_read_and_set() {
             from,
         },
     ];
-    for kind in [0, 1] {
+    for kind in [0, 1, 3] {
         assert_eq!(
             call(&mut machine(), &at_place(kind, &[]), &[-5]),
             Ok(-5),
@@ -1260,7 +1299,6 @@ fn unused_arrays_are_freed_during_a_call() {
     let program = many_arrays();
     let machine = |max_memory| {
         let mut machine = machine();
-        machine.shared.arrays = Arrays::new(program.loaded().bytecode.layouts.clone());
         machine.shared.max_memory = max_memory;
         machine
     };
@@ -1292,4 +1330,39 @@ fn an_array_of_null_is_an_error() {
     };
     let program = assembled(1, 1, vec![load, Instruction::ReturnValue { from: to }]);
     assert_eq!(call(&mut machine(), &program, &[0]), Err(Stop::NullObject));
+}
+
+#[test]
+fn an_element_is_read() {
+    let [value, array, index] = [0, 1, 2].map(Register);
+    let layout = LayoutId(0);
+    let code = vec![
+        Instruction::LoadInt {
+            to: array,
+            value: 0,
+        },
+        Instruction::OpenArray { to: array, layout },
+        Instruction::PlaceOfElement {
+            to: index,
+            array,
+            index: value,
+        },
+        Instruction::StorePlace {
+            place: index,
+            field: 0,
+            from: value,
+        },
+        Instruction::LoadElement {
+            to: index,
+            array,
+            index: value,
+        },
+        Instruction::ReturnValue { from: index },
+    ];
+    let program = assembled(1, 3, code);
+    assert_eq!(call(&mut machine(), &program, &[99]), Ok(99));
+    for index in [100, -1] {
+        let result = call(&mut machine(), &program, &[index]);
+        assert_eq!(result, Err(Stop::Outside { index, size: 100 }));
+    }
 }

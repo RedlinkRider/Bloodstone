@@ -778,10 +778,11 @@ fn faulty_layouts_are_refused() {
     assert!(!verified(0, &[]), "no width");
 }
 
-/// The instructions for whole arrays.
-fn with_arrays(to: Register, object: Register, layout: LayoutId) -> [Instruction; 2] {
-    let field = 300;
-    [
+/// All instructions for arrays.
+fn with_arrays(r: [Register; 3], layout: LayoutId) -> Vec<Instruction> {
+    let [to, other, index] = r;
+    let (array, object, field) = (other, other, 300);
+    vec![
         Instruction::OpenArray { to, layout },
         Instruction::LoadArray {
             to,
@@ -789,12 +790,15 @@ fn with_arrays(to: Register, object: Register, layout: LayoutId) -> [Instruction
             field,
             layout,
         },
+        Instruction::LoadElement { to, array, index },
+        Instruction::LoadElementObject { to, array, index },
+        Instruction::PlaceOfElement { to, array, index },
     ]
 }
 
 #[test]
 fn the_listing_shows_arrays() {
-    let mut code = with_arrays(R1, R2, LayoutId(0)).to_vec();
+    let mut code = with_arrays([R1, R2, R0], LayoutId(0));
     code.push(Instruction::ReturnValue { from: R0 });
     let bytecode = program(3, &code);
     assert_eq!(bytecode.verify(), Ok(()));
@@ -806,23 +810,33 @@ fn the_listing_shows_arrays() {
     let expected = "int T.One(int r0)
    0  a.zs:1  array     r1, layout 0
    1  a.zs:1  load.arr  r1 = r2[300], layout 0
-   2  a.zs:1  return    r0
+   2  a.zs:1  load.elem r1 = r2[r0]
+   3  a.zs:1  obj.elem  r1 = r2[r0]
+   4  a.zs:1  place     r1 = @r2[r0]
+   5  a.zs:1  return    r0
 ";
     assert_eq!(text, expected);
 }
 
 #[test]
 fn faulty_arrays_are_refused() {
-    let verified = |to, object, layout| {
-        with_arrays(to, object, LayoutId(layout)).map(|instruction| {
+    let verified = |registers, layout| -> Vec<bool> {
+        let instructions = with_arrays(registers, LayoutId(layout)).into_iter();
+        let verified = instructions.map(|instruction| {
             let end = Instruction::ReturnValue { from: R0 };
             program(2, &[instruction, end]).verify().is_ok()
-        })
+        });
+        verified.collect()
     };
-    assert_eq!(verified(R1, R1, 0), [true, true]);
-    assert_eq!(verified(R2, R1, 0), [false, false]);
-    assert_eq!(verified(R1, R2, 0), [true, false]);
-    assert_eq!(verified(R1, R1, 1), [false, false]);
+    let (yes, no) = (true, false);
+    assert_eq!(verified([R1, R1, R1], 0), [yes; 5]);
+    assert_eq!(verified([R2, R1, R1], 0), [no; 5]);
+    let other = [yes, no, no, no, no];
+    assert_eq!(verified([R1, R2, R1], 0), other);
+    let index = [yes, yes, no, no, no];
+    assert_eq!(verified([R1, R1, R2], 0), index);
+    let layout = [no, no, yes, yes, yes];
+    assert_eq!(verified([R1, R1, R1], 1), layout);
 }
 
 #[test]

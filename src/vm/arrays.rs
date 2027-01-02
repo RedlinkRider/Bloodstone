@@ -1,8 +1,10 @@
 //! The arrays of a session.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use super::collect::LEAST_NEW;
+use super::place::Place;
 use super::run::{Shared, Stop, Window, get, set, uint};
 use crate::bytecode::Instruction;
 use crate::types::{ArrayLayout, LayoutId};
@@ -192,6 +194,91 @@ impl Arrays {
     }
 }
 
+impl Arrays {
+    fn values(&self, array: u32) -> &[u64] {
+        // There is none for 0, and a free place has no values.
+        let entry = self.places.get((array as usize).wrapping_sub(1));
+        entry.map_or(&[], |it| &it.values)
+    }
+
+    fn values_mut(&mut self, array: u32) -> &mut [u64] {
+        let entry = self.places.get_mut((array as usize).wrapping_sub(1));
+        entry.map_or(&mut [], |it| &mut it.values)
+    }
+
+    /// One of the values of an array, which is an element if each is one value.
+    pub(super) fn value(&self, array: u32, index: u32) -> Result<u64, Stop> {
+        let value = self.values(array).get(index as usize).copied();
+        value.ok_or_else(|| self.outside(array, index))
+    }
+
+    pub(super) fn set_value(&mut self, array: u32, index: u32, value: u64) -> Result<(), Stop> {
+        match self.values_mut(array).get_mut(index as usize) {
+            Some(place) => *place = value,
+            None => return Err(self.outside(array, index)),
+        }
+        Ok(())
+    }
+
+    /// Several values in a row.
+    pub(super) fn row(&self, array: u32, first: u32, width: u8) -> Result<&[u64], Stop> {
+        let row = self.values(array).get(places(first, width));
+        row.ok_or_else(|| self.outside(array, first))
+    }
+
+    pub(super) fn row_mut(
+        &mut self,
+        array: u32,
+        first: u32,
+        width: u8,
+    ) -> Result<&mut [u64], Stop> {
+        self.row(array, first, width)?;
+        let row = self.values_mut(array).get_mut(places(first, width));
+        row.ok_or(Stop::Broken)
+    }
+
+    /// The error for a value that an array does not have, which can be one of several that
+    /// an element has.
+    #[cold]
+    fn outside(&self, array: u32, value: u32) -> Stop {
+        let width = u32::try_from(self.width(array)).unwrap_or(u32::MAX);
+        Stop::Outside {
+            index: (value / width).cast_signed(),
+            size: self.size(array),
+        }
+    }
+
+    /// How many values each element of an array has.
+    fn width(&self, array: u32) -> usize {
+        let entry = self.places.get((array as usize).wrapping_sub(1));
+        let layout = entry.and_then(|it| self.layouts.get(it.layout.index()));
+        layout.map_or(1, |it| it.width.max(1))
+    }
+
+    /// How many elements it has.
+    fn size(&self, array: u32) -> u32 {
+        let count = self.values(array).len() / self.width(array);
+        u32::try_from(count).unwrap_or(u32::MAX)
+    }
+
+    /// Where an element starts.
+    fn place(&self, array: u32, index: u32) -> Result<Place, Stop> {
+        let size = self.size(array);
+        if index >= size {
+            let index = index.cast_signed();
+            return Err(Stop::Outside { index, size });
+        }
+        let first = index as usize * self.width(array);
+        let first = u32::try_from(first).map_err(|_| Stop::Broken)?;
+        Ok(Place::Element(array, first))
+    }
+}
+
+fn places(first: u32, width: u8) -> Range<usize> {
+    let first = first as usize;
+    first..first + usize::from(width)
+}
+
 impl Shared {
     /// Whether an array can be made or grow by so many bytes. If not, unused ones have
     /// to be freed first.
@@ -252,6 +339,15 @@ pub(super) fn use_array(
                 shared.objects.set_field(object, field, number)?;
             }
             set(registers, to, number);
+        }
+        Instruction::LoadElementObject { to, array, index } => {
+            let (array, index) = (uint(registers, array), uint(registers, index));
+            let object = shared.arrays.value(array, index)?;
+            set(registers, to, shared.objects.living(object));
+        }
+        Instruction::PlaceOfElement { to, array, index } => {
+            let (array, index) = (uint(registers, array), uint(registers, index));
+            set(registers, to, shared.arrays.place(array, index)?.to_bits());
         }
         _ => return Err(Stop::Broken),
     }

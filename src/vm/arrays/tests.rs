@@ -1,7 +1,9 @@
 use super::super::place::Place;
+use super::super::row::use_row;
 use super::super::run::Machine;
+use super::super::session::CallError;
 use super::*;
-use crate::bytecode::{Bytecode, Class, MAX_REGISTERS};
+use crate::bytecode::{Bytecode, Class, MAX_REGISTERS, Register};
 use crate::types::{ClassId, References};
 
 const GROWING: LayoutId = LayoutId(0);
@@ -241,6 +243,112 @@ fn arrays_and_their_texts_stay_while_something_has_them() {
     machine.free_unused(&bytecode, 0);
     assert_eq!(machine.shared.arrays.bytes(), bytes_for(6));
     assert_eq!(machine.shared.texts.bytes(), text_bytes[0]);
+}
+
+const fn outside(index: i32, size: u32) -> Stop {
+    Stop::Outside { index, size }
+}
+
+#[test]
+fn elements_are_read_and_set() {
+    let mut shared = shared();
+    open(&mut shared, GROWING);
+    open(&mut shared, OF_ALL);
+    let arrays = &mut shared.arrays;
+    assert_eq!(arrays.set_value(2, 5, 9), Ok(()));
+    assert_eq!(arrays.value(2, 5), Ok(9));
+    assert_eq!(arrays.row(2, 3, 3), Ok(&[0, 0, 9][..]));
+    arrays.row_mut(2, 1, 2).unwrap().fill(4);
+    assert_eq!(arrays.values(2), [0, 4, 4, 0, 0, 9]);
+    assert_eq!(arrays.place(2, 1), Ok(Place::Element(2, 3)));
+
+    // The errors name the element, and not the value in it.
+    assert_eq!(arrays.value(2, 6), Err(outside(2, 2)));
+    assert_eq!(arrays.set_value(2, 10, 1), Err(outside(3, 2)));
+    assert_eq!(arrays.row(2, 6, 1), Err(outside(2, 2)));
+    assert_eq!(arrays.row_mut(2, 6, 1), Err(outside(2, 2)));
+    assert_eq!(arrays.place(2, 2), Err(outside(2, 2)));
+    assert_eq!(arrays.place(2, u32::MAX), Err(outside(-1, 2)));
+    for array in [0, 1, 3, u32::MAX] {
+        assert_eq!(arrays.value(array, 0), Err(outside(0, 0)), "{array}");
+        assert_eq!(arrays.place(array, 0), Err(outside(0, 0)), "{array}");
+    }
+}
+
+#[test]
+fn several_values_of_an_element_are_read_and_set() {
+    let mut shared = shared();
+    open(&mut shared, OF_ALL);
+    set_all(&mut shared, 1, &[1, 2, 3, 4, 5, 6]);
+    let [to, array, index, place] = [0, 4, 5, 6].map(Register);
+    let mut registers = [0; MAX_REGISTERS];
+    set(&mut registers, array, 1);
+    set(&mut registers, index, 1);
+    let of_element = Instruction::PlaceOfElement {
+        to: place,
+        array,
+        index,
+    };
+    assert!(use_array(of_element, &mut registers, &mut shared).is_ok());
+    let (field, width) = (1, 2);
+    let load = Instruction::LoadPlaces {
+        to,
+        place,
+        field,
+        width,
+    };
+    assert!(use_row(load, &mut registers, &mut shared).is_ok());
+    assert_eq!(registers[..3], [5, 6, 0]);
+    let store = Instruction::StorePlaces {
+        place,
+        field: 0,
+        from: to,
+        width,
+    };
+    assert!(use_row(store, &mut registers, &mut shared).is_ok());
+    assert_eq!(shared.arrays.values(1), [1, 2, 3, 5, 6, 6]);
+}
+
+#[test]
+fn a_destroyed_object_reads_as_null() {
+    let mut shared = shared();
+    open(&mut shared, OF_OBJECTS);
+    for number in 1..=3 {
+        let created = shared.objects.create(ClassId::new(0), 2);
+        assert_eq!(created, Ok(number));
+    }
+    set_all(&mut shared, 1, &[1, 2, 0]);
+    shared.objects.set_destroyed(2);
+    let [to, array, index] = [0, 1, 2].map(Register);
+    let found = [0, 1, 2].map(|it| {
+        let mut registers = [1; MAX_REGISTERS];
+        set(&mut registers, index, it);
+        let load = Instruction::LoadElementObject { to, array, index };
+        assert!(use_array(load, &mut registers, &mut shared).is_ok());
+        registers[0]
+    });
+    assert_eq!(found, [1, 0, 0]);
+}
+
+#[test]
+fn the_host_is_told_of_elements_that_are_gone() {
+    let mut machine = Machine::default();
+    machine.shared = shared();
+    open(&mut machine.shared, GROWING);
+    set_all(&mut machine.shared, 1, &[7]);
+    let place = Place::Element(1, 0);
+    machine.set_at(place, 8).unwrap();
+    assert_eq!(machine.at(place), Ok(8));
+    set_all(&mut machine.shared, 1, &[]);
+    let message = "the index 0 is outside of an array with no elements";
+    assert_eq!(machine.at(place).unwrap_err().to_string(), message);
+    assert_eq!(machine.set_at(place, 8).unwrap_err().to_string(), message);
+
+    let message = |index, size| CallError::outside(index, size).to_string();
+    let expected = "the index -1 is outside of an array with 1 element";
+    assert_eq!(message(-1, 1), expected);
+    let expected = "the index 5 is outside of an array with 3 elements";
+    assert_eq!(message(5, 3), expected);
 }
 
 #[test]

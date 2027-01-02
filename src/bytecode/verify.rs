@@ -325,6 +325,11 @@ impl Bytecode {
                 Instruction::LoadArray {
                     to, object, layout, ..
                 } => exists(to) && exists(object) && layout.index() < self.layouts.len(),
+                Instruction::LoadElement { to, array, index }
+                | Instruction::LoadElementObject { to, array, index }
+                | Instruction::PlaceOfElement { to, array, index } => {
+                    exists(to) && exists(array) && exists(index)
+                }
                 Instruction::Return => signature.results.is_empty(),
                 Instruction::ReturnValue { from } => signature.results_width() == 1 && exists(from),
                 Instruction::ReturnValues { first, count } => {

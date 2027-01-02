@@ -35,6 +35,8 @@ pub(super) enum Stop {
     DivisionByZero,
     /// A field of `null` was used.
     NullObject,
+    /// An array with that many elements has none with the index.
+    Outside { index: i32, size: u32 },
     /// A function returned a struct in one of its own variables.
     OwnStruct,
     /// A function of the host gave this error, or a format did not fit its values.
@@ -136,6 +138,14 @@ struct Frame {
 /// can name, so that each access is sure to succeed without a check.
 pub(super) type Window = [u64; MAX_REGISTERS];
 
+/// The error for an element that an array does not have any more.
+fn gone(stop: Stop) -> CallError {
+    match stop {
+        Stop::Outside { index, size } => CallError::outside(index, size),
+        _ => CallError::of(CallErrorKind::Internal),
+    }
+}
+
 impl Machine {
     pub(super) fn new(texts: Texts, arrays: Arrays, names: SessionNames) -> Self {
         let shared = Shared {
@@ -165,26 +175,33 @@ impl Machine {
     }
 
     /// Reads what lies at a place.
-    pub(super) fn at(&self, place: Place) -> Result<u64, CallErrorKind> {
+    pub(super) fn at(&self, place: Place) -> Result<u64, CallError> {
         let value = match place {
-            Place::Nowhere => return Err(CallErrorKind::NullObject),
+            Place::Nowhere => return Err(CallError::of(CallErrorKind::NullObject)),
             Place::Register(index) => self.registers.get(index).copied(),
             Place::Field(object, field) => self.objects().field(object, field).ok(),
+            Place::Element(array, index) => {
+                return self.shared.arrays.value(array, index).map_err(gone);
+            }
         };
-        value.ok_or(CallErrorKind::Internal)
+        value.ok_or_else(|| CallError::of(CallErrorKind::Internal))
     }
 
     /// Sets what lies at a place.
-    pub(super) fn set_at(&mut self, place: Place, value: u64) -> Result<(), CallErrorKind> {
+    pub(super) fn set_at(&mut self, place: Place, value: u64) -> Result<(), CallError> {
         let found = match place {
-            Place::Nowhere => return Err(CallErrorKind::NullObject),
+            Place::Nowhere => return Err(CallError::of(CallErrorKind::NullObject)),
             Place::Register(index) => {
                 let register = self.registers.get_mut(index);
                 register.map(|it| *it = value)
             }
             Place::Field(object, field) => self.objects_mut().set_field(object, field, value).ok(),
+            Place::Element(array, index) => {
+                let arrays = &mut self.shared.arrays;
+                return arrays.set_value(array, index, value).map_err(gone);
+            }
         };
-        found.ok_or(CallErrorKind::Internal)
+        found.ok_or_else(|| CallError::of(CallErrorKind::Internal))
     }
 
     /// The registers from `base` on, and what they refer to.
@@ -759,7 +776,14 @@ fn run_function(
                     return Ok(Step::FreeUnused);
                 }
             }
-            Instruction::OpenArray { .. } | Instruction::LoadArray { .. } => {
+            Instruction::LoadElement { to, array, index } => {
+                let (array, index) = (uint(registers, array), uint(registers, index));
+                set(registers, to, shared.arrays.value(array, index)?);
+            }
+            Instruction::OpenArray { .. }
+            | Instruction::LoadArray { .. }
+            | Instruction::LoadElementObject { .. }
+            | Instruction::PlaceOfElement { .. } => {
                 if !use_array(*instruction, registers, shared)? {
                     *next -= 1;
                     return Ok(Step::FreeUnused);
@@ -1081,6 +1105,9 @@ fn use_place(
             Place::Field(object, field) => {
                 set(registers, to, shared.objects.field(object, field)?);
             }
+            Place::Element(array, index) => {
+                set(registers, to, shared.arrays.value(array, index)?);
+            }
             Place::Register(index) => return Ok(Some(Step::LoadPlace(index, to, false))),
             Place::Nowhere => return Err(Stop::NullObject),
         },
@@ -1088,6 +1115,10 @@ fn use_place(
             match behind(registers, place, field)? {
                 Place::Field(object, field) => {
                     set(registers, to, shared.objects.object_field(object, field)?);
+                }
+                Place::Element(array, index) => {
+                    let object = shared.arrays.value(array, index)?;
+                    set(registers, to, shared.objects.living(object));
                 }
                 Place::Register(index) => return Ok(Some(Step::LoadPlace(index, to, true))),
                 Place::Nowhere => return Err(Stop::NullObject),
@@ -1097,6 +1128,10 @@ fn use_place(
             Place::Field(object, field) => {
                 let value = get(registers, from);
                 shared.objects.set_field(object, field, value)?;
+            }
+            Place::Element(array, index) => {
+                let value = get(registers, from);
+                shared.arrays.set_value(array, index, value)?;
             }
             Place::Register(index) => return Ok(Some(Step::StorePlace(index, from))),
             Place::Nowhere => return Err(Stop::NullObject),

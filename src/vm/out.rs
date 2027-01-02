@@ -113,13 +113,13 @@ impl<H> Call<'_, H> {
     ///
     /// # Errors
     ///
-    /// Fails if the script passed `null`, or if the parameter belongs to another
-    /// call.
+    /// Fails if the script passed `null`, if the parameter belongs to another
+    /// call, or if it stands for an element that the array does not have any more.
     pub fn get<T: Value>(&self, out: Out<T>) -> Result<T, CallError> {
         self.check(out)?;
         let mut bits = [0; MAX_WIDTH];
         for (bits, place) in bits.iter_mut().zip(places::<T>(out)) {
-            *bits = self.machine.at(place?).map_err(CallError::of)?;
+            *bits = self.machine.at(place?)?;
         }
         if let (Type::Null, [object, ..]) = (T::TYPE, &mut bits) {
             *object = self.machine.objects().living(*object);
@@ -136,8 +136,9 @@ impl<H> Call<'_, H> {
     /// # Errors
     ///
     /// Fails if the script passed `null`, if the parameter belongs to another
-    /// call, if an object is of another class or session, or if a text needs more
-    /// memory than the [limits](crate::Limits) allow.
+    /// call or stands for an element that the array does not have any more, if an
+    /// object is of another class or session, or if a text needs more memory than the
+    /// [limits](crate::Limits) allow.
     pub fn set<T: Value>(&mut self, out: Out<T>, value: T) -> Result<(), CallError> {
         self.check(out)?;
         let mut bits = [0; MAX_WIDTH];
@@ -154,7 +155,7 @@ impl<H> Call<'_, H> {
             fits.map_err(CallError::of)?;
         }
         for (bits, place) in bits.into_iter().zip(places::<T>(out)) {
-            self.machine.set_at(place?, bits).map_err(CallError::of)?;
+            self.machine.set_at(place?, bits)?;
         }
         Ok(())
     }
