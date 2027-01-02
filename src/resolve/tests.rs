@@ -1,3 +1,4 @@
+use super::array::{ArrayTypes, Element};
 use super::{Meaning, Resolved, resolve};
 use crate::error::Errors;
 use crate::parse::parse;
@@ -131,4 +132,23 @@ fn a_class_knows_which_of_its_own_fields_hold_texts() {
             .iter()
             .any(|it| texts(it) == [7, 9] && it.objects.is_empty())
     );
+}
+
+#[test]
+fn each_type_of_array_has_one_number() {
+    let mut types = ArrayTypes::default();
+    let mut add = |result, is_float| types.growing(Element { result, is_float });
+    let numbers = [
+        add(Type::Int, false),
+        add(Type::Double, false),
+        add(Type::Double, true),
+    ];
+    assert_eq!(numbers.map(|it| it.unwrap().0), [0, 1, 2]);
+    assert_eq!(add(Type::Double, false), numbers[1]);
+    for class in 3..1 << 16 {
+        let id = add(Type::Object(ClassId::new(class)), false);
+        assert_eq!(id.map(crate::types::LayoutId::index), Some(class));
+    }
+    assert_eq!(add(Type::Name, false), None);
+    assert_eq!(add(Type::Int, false), numbers[0]);
 }

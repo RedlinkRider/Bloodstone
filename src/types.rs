@@ -4,7 +4,7 @@ use crate::text::Joined;
 
 /// The type of a value. It is `pub` only for the hidden half of public traits:
 /// hosts cannot reach this module.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Type {
     /// Kept as 0 or 1.
     Bool,
@@ -26,6 +26,8 @@ pub enum Type {
     Object(ClassId),
     /// A struct, which is no value itself. It has a number among the classes.
     Struct(ClassId),
+    /// An array, which is no value itself. A register holds its number.
+    Array(LayoutId),
     /// Only `null`, which fits every class.
     Null,
 }
@@ -81,7 +83,7 @@ impl Type {
             Self::Vector4 | Self::Quat => Joined::Vector4,
             Self::String => Joined::Text,
             Self::Name => Joined::Name,
-            Self::Object(_) | Self::Struct(_) | Self::Null => Joined::Object,
+            Self::Object(_) | Self::Struct(_) | Self::Array(_) | Self::Null => Joined::Object,
         }
     }
 
@@ -89,8 +91,8 @@ impl Type {
         matches!(self, Self::Object(_) | Self::Null)
     }
 
-    /// The type as scripts write it. It is missing for the objects of a class
-    /// and for structs.
+    /// The type as scripts write it. It is missing for the objects of a class, for
+    /// structs and for arrays.
     pub(crate) const fn word(self) -> Option<&'static str> {
         Some(match self {
             Self::Bool => "bool",
@@ -104,7 +106,7 @@ impl Type {
             Self::String => "string",
             Self::Name => "name",
             Self::Null => "null",
-            Self::Object(_) | Self::Struct(_) => return None,
+            Self::Object(_) | Self::Struct(_) | Self::Array(_) => return None,
         })
     }
 }
@@ -214,6 +216,7 @@ impl References {
         let mut found = Self::default();
         match result {
             Some(Type::String) => found.texts.push(0),
+            Some(Type::Array(_)) => found.arrays.push(0),
             Some(it) if it.is_object() => found.objects.push(0),
             _ => {}
         }
@@ -239,7 +242,7 @@ impl References {
     }
 }
 
-/// How the elements of an array lie in memory. Arrays of several types can share one.
+/// How the elements of an array lie in memory.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ArrayLayout {
     /// How many values in a row each element takes.
@@ -259,9 +262,10 @@ impl ArrayLayout {
     }
 }
 
-/// The number of a layout among all of the program.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct LayoutId(pub(crate) u16);
+/// The number of a layout among all of the program. Each type of an array has its own.
+/// It is as hidden from hosts as [`Type`].
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct LayoutId(pub(crate) u16);
 
 impl LayoutId {
     pub(crate) const fn index(self) -> usize {
@@ -271,7 +275,7 @@ impl LayoutId {
 
 /// The place of a class or struct among all of the program. It is as hidden from
 /// hosts as [`Type`].
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ClassId(u32);
 
 impl ClassId {

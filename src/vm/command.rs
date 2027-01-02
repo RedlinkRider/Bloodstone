@@ -88,7 +88,12 @@ fn is_command(function: &Function) -> bool {
         );
         is_known && !it.is_out
     };
-    let is_shown = |it: &Type| !matches!(it, Type::Object(_) | Type::Struct(_) | Type::Null);
+    let is_shown = |it: &Type| {
+        !matches!(
+            it,
+            Type::Object(_) | Type::Struct(_) | Type::Array(_) | Type::Null
+        )
+    };
     !function.is_native() && parameters.iter().all(is_typed) && results.iter().all(is_shown)
 }
 
@@ -246,6 +251,6 @@ fn text_of(result: Type, bits: &[u64], reader: &Reader<'_>) -> String {
             numbers(&[x, y, z, w])
         }
         // None of these is a command.
-        Type::Object(_) | Type::Struct(_) | Type::Null => String::new(),
+        Type::Object(_) | Type::Struct(_) | Type::Array(_) | Type::Null => String::new(),
     }
 }

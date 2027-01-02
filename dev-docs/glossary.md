@@ -6,6 +6,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 
 * **Action function.** A function that an actor's state calls. Declared with `action`, or an ordinary method.
 * **Actor.** A thing in the game world, and the class that describes it. A host concept: Bloodstone only reads the syntax.
+* **Array.** A row of values of one type, its elements, which are counted from 0. One declared with `Array<int>` grows; one declared with `int a[4]` always has the same size.
 * **Class.** A type whose objects are created while running and handled by reference. Classes can inherit.
 * **DECORATE.** The older language for defining actors, which ZScript replaced.
 * **Default block.** The part of an actor class that sets its properties and flags.
@@ -29,8 +30,9 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Excerpt.** The line of a text in which something is wrong, drawn with a mark under the faulty part.
 * **Garbage collector.** The part that frees objects nothing refers to any more.
 * **Host.** The program that uses Bloodstone and provides the native functions: a game, a tool or a test. Do not call it the caller. In the API guidelines, a caller is whoever uses a public item.
+* **Layout.** How the elements of one type of array lie in memory.
 * **Package.** The script of one mod or of the game itself, with a name for its errors. Packages load in a fixed order.
-* **Place.** Where a value lies: in a register of a running function or in a field of an object. An `out` parameter and a passed struct hold one.
+* **Place.** Where a value lies: in a register of a running function, in a field of an object or in an element of an array. An `out` parameter and a passed struct hold one.
 * **Program.** Everything loaded from scripts: classes, functions and bytecode. It never changes while running.
 * **Quirk.** Something ZScript does in UZDoom that one would not expect. Each is listed in [Quirks of ZScript](quirks.md).
 * **Register.** A numbered place for a value within a running function. Do not call it a slot, which ZScript uses for weapons.

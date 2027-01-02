@@ -1,6 +1,7 @@
 //! The second stage: what each name refers to.
 
 mod access;
+mod array;
 mod body;
 mod class;
 mod mixin;
@@ -20,6 +21,7 @@ use crate::quaternion::QuatFunction;
 use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
 use access::Access;
+pub(crate) use array::ArrayTypes;
 use body::{resolve_body, resolve_values};
 use class::Class;
 pub(crate) use class::{Member, ROOT};
@@ -68,6 +70,7 @@ pub(crate) struct Index {
     mixins: BTreeSet<(NameId, usize)>,
     /// The structs outside of the classes, seen like the constants.
     structs: BTreeMap<(NameId, usize), ClassId>,
+    pub(crate) arrays: ArrayTypes,
 }
 
 /// Where a part of a class belongs.
@@ -265,18 +268,25 @@ pub(crate) fn resolve<'text>(trees: Vec<Tree<'text>>, errors: &mut Errors) -> Re
     let index = &resolved.index;
     index.check_field_counts(class_names.iter(), errors);
     let mut names = std::mem::take(&mut resolved.index.names);
-    resolved.values = resolve_values(values, &resolved, &mut names, errors);
+    let mut arrays = std::mem::take(&mut resolved.index.arrays);
+    resolved.values = resolve_values(values, &resolved, &mut names, &mut arrays, errors);
     let resolved_bodies: Vec<_> = bodies
         .into_iter()
-        .map(|body| body.map(|body| resolve_body(body, &resolved.index, &mut names, errors)))
+        .map(|body| {
+            let body = body?;
+            let index = &resolved.index;
+            Some(resolve_body(body, index, &mut names, &mut arrays, errors))
+        })
         .collect();
-    resolved.index.names = names;
+    (resolved.index.names, resolved.index.arrays) = (names, arrays);
     for (function, body) in resolved.functions.iter_mut().zip(resolved_bodies) {
         function.body = body;
     }
     resolved.fill_tables(&class_names, errors);
     resolved
 }
+
+const NO_FIXED_SIZE: &str = "arrays with a fixed size are not supported yet";
 
 fn unsupported(modifier: Modifier) -> String {
     format!("`{}` is not supported yet", modifier.word())
@@ -326,6 +336,8 @@ impl<'text> Resolved<'text> {
         errors: &mut Errors,
     ) -> Declared<'text> {
         refuse_unsupported(&class, errors);
+        // Away from the index, which the types are looked up in meanwhile.
+        let mut arrays = std::mem::take(&mut self.index.arrays);
         let Home {
             class: id,
             package,
@@ -346,7 +358,9 @@ impl<'text> Resolved<'text> {
                                others are not supported yet";
                 errors.report(name.span, message);
             }
-            let mut signature = self.index.signature(&function, id, package, errors);
+            let mut signature = self
+                .index
+                .signature(&function, id, package, &mut arrays, errors);
             if is_method {
                 let own = if is_struct {
                     Type::Struct(id)
@@ -403,16 +417,16 @@ impl<'text> Resolved<'text> {
         let index = &self.index;
         let fields = class.fields.into_iter().map(|field| {
             if !matches!(field.sizes, Sizes::One) {
-                errors.report(field.name.span, "arrays are not supported yet");
+                errors.report(field.name.span, NO_FIXED_SIZE);
             }
             let (name, class) = (field.type_name, Some(id));
-            let result = index.type_named(name, &index.names, class, package, errors);
+            let names = &index.names;
+            let result = index.type_named(name, names, &mut arrays, class, package, errors);
             (field, result)
         });
-        Declared {
-            home,
-            fields: fields.collect(),
-        }
+        let fields = fields.collect();
+        self.index.arrays = arrays;
+        Declared { home, fields }
     }
 
     /// Adds a constant that stands outside of the classes.
@@ -505,6 +519,7 @@ impl Index {
         &self,
         type_name: TypeName<'_>,
         names: &Names,
+        arrays: &mut ArrayTypes,
         class: Option<ClassId>,
         package: usize,
         errors: &mut Errors,
@@ -512,6 +527,7 @@ impl Index {
         let name = match type_name {
             TypeName::Named(name) => name,
             TypeName::Array(element) => {
+                self.array_named(element, names, arrays, class, package, errors)?;
                 errors.report(element.span, "arrays are not supported yet");
                 return None;
             }
@@ -540,6 +556,7 @@ impl Index {
         function: &tree::Function<'_>,
         class: ClassId,
         package: usize,
+        arrays: &mut ArrayTypes,
         errors: &mut Errors,
     ) -> Signature {
         // Every call adds the default values it leaves out, so without a limit
@@ -554,7 +571,7 @@ impl Index {
                 errors.report(parameter.name.span, "a parameter cannot be `void`");
             }
             let (name, class) = (parameter.type_name, Some(class));
-            let found = self.type_named(name, &self.names, class, package, errors);
+            let found = self.type_named(name, &self.names, arrays, class, package, errors);
             let is_native = function.modifiers.has(Modifier::Native);
             if is_native && matches!(found, Some(Type::Struct(_))) {
                 let message = "a `native` function cannot take a struct yet";
@@ -572,9 +589,10 @@ impl Index {
             let message = "`void` cannot be one of several results";
             errors.report(function.name.span, message);
         }
+        let (names, in_class) = (&self.names, Some(class));
         let results = function.results.iter();
         let results = results
-            .filter_map(|it| self.type_named(*it, &self.names, Some(class), package, errors))
+            .filter_map(|it| self.type_named(*it, names, arrays, in_class, package, errors))
             .collect();
         let results: Vec<_> = results;
         if function.modifiers.has(Modifier::Native)

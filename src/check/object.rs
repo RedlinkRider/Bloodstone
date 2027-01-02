@@ -27,8 +27,8 @@ impl Checker<'_, '_> {
             }
             (Type::Struct(found), Type::Struct(needed)) => found == needed,
             (Type::String | Type::Name, Type::String | Type::Name) => true,
-            (Type::Struct(_) | Type::String | Type::Name, _)
-            | (_, Type::Struct(_) | Type::String | Type::Name) => false,
+            (Type::Struct(_) | Type::Array(_) | Type::String | Type::Name, _)
+            | (_, Type::Struct(_) | Type::Array(_) | Type::String | Type::Name) => false,
             _ if found.is_vector() || needed.is_vector() => found == needed,
             _ => !found.is_object() && !needed.is_object(),
         }
@@ -67,6 +67,16 @@ impl Checker<'_, '_> {
             Type::Struct(id) => {
                 let name = self.program.index.class_name(id);
                 format!("the struct {}", quoted(&name))
+            }
+            Type::Array(id) => {
+                let element = self.program.index.arrays.element(id);
+                let name = match element.map(|it| (it.result, it.is_float)) {
+                    Some((Type::Object(class), _)) => self.program.index.class_name(class),
+                    Some((_, true)) => "float".into(),
+                    Some((result, false)) => result.word().unwrap_or_default().into(),
+                    None => "".into(),
+                };
+                format!("an {}", quoted(&format!("Array<{name}>")))
             }
             Type::Null => "`null`".to_owned(),
             Type::Int => "an `int`".to_owned(),

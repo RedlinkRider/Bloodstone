@@ -4,7 +4,10 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use super::class::Member;
-use super::{Body, ConstantId, Index, Meaning, Resolved, Unresolved, already_exists};
+use super::{
+    ArrayTypes, Body, ConstantId, Index, Meaning, NO_FIXED_SIZE, Resolved, Unresolved,
+    already_exists,
+};
 use crate::error::{Errors, quoted};
 use crate::maths::BuiltIn;
 use crate::names::{NameId, Names};
@@ -36,6 +39,7 @@ struct Local {
 struct Scope<'all, 'text> {
     index: &'all Index,
     names: &'all mut Names,
+    arrays: &'all mut ArrayTypes,
     package: usize,
     /// Missing outside of the classes.
     class: Option<ClassId>,
@@ -62,6 +66,7 @@ pub(super) fn resolve_body<'text>(
     body: Unresolved<'text>,
     index: &Index,
     names: &mut Names,
+    arrays: &mut ArrayTypes,
     errors: &mut Errors,
 ) -> Body<'text> {
     let mut locals = BTreeMap::new();
@@ -70,7 +75,7 @@ pub(super) fn resolve_body<'text>(
         // Seen in UZDoom 5.0.4.
         locals.entry(name).or_insert(Local { index, depth: 0 });
     }
-    let mut scope = Scope::new(&body.tree, body.package, index, names, errors);
+    let mut scope = Scope::new(&body.tree, body.package, index, names, arrays, errors);
     scope.class = Some(body.class);
     scope.is_method = body.is_method;
     scope.locals = locals;
@@ -90,6 +95,7 @@ pub(super) fn resolve_values<'text>(
     values: Vec<(usize, tree::Body<'text>)>,
     program: &Resolved<'text>,
     names: &mut Names,
+    arrays: &mut ArrayTypes,
     errors: &mut Errors,
 ) -> Vec<Body<'text>> {
     let mut constants = vec![Vec::new(); values.len()];
@@ -106,7 +112,7 @@ pub(super) fn resolve_values<'text>(
     }
     let groups = values.into_iter().zip(constants).zip(functions);
     let values = groups.map(|(((package, tree), constants), functions)| {
-        let mut scope = Scope::new(&tree, package, &program.index, names, errors);
+        let mut scope = Scope::new(&tree, package, &program.index, names, arrays, errors);
         for (id, constant) in constants {
             scope.defined = Some(id);
             scope.class = constant.class;
@@ -134,12 +140,14 @@ impl<'all, 'text> Scope<'all, 'text> {
         package: usize,
         index: &'all Index,
         names: &'all mut Names,
+        arrays: &'all mut ArrayTypes,
         errors: &'all mut Errors,
     ) -> Self {
         let expressions = tree.expressions.len();
         Self {
             index,
             names,
+            arrays,
             package,
             class: None,
             is_method: false,
@@ -175,8 +183,10 @@ impl<'all, 'text> Scope<'all, 'text> {
                 Statement::Block(block) => self.block(block),
                 Statement::Locals(locals) => {
                     for local in locals {
-                        if !matches!(local.sizes, Sizes::One) || !local.list.is_empty() {
-                            let message = "arrays are not supported yet";
+                        if !matches!(local.sizes, Sizes::One) {
+                            self.errors.report(local.name.span, NO_FIXED_SIZE);
+                        } else if !local.list.is_empty() {
+                            let message = "values in `{}` are not supported yet";
                             self.errors.report(local.name.span, message);
                         }
                         // The value comes first: in `int x = x;` it is
@@ -248,8 +258,9 @@ impl<'all, 'text> Scope<'all, 'text> {
                 None
             }
             Some(it) => {
+                let (class, package, arrays) = (self.class, self.package, &mut *self.arrays);
                 self.index
-                    .type_named(it, self.names, self.class, self.package, self.errors)
+                    .type_named(it, self.names, arrays, class, package, self.errors)
             }
         };
         self.types.push(declared);
