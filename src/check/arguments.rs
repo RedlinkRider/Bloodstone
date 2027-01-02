@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::iter::repeat_n;
-use std::ops::Range;
+use std::ops::{Range, RangeInclusive};
 
 use super::constant::Constant;
 use super::named::DefaultValue;
@@ -150,7 +150,8 @@ impl<'all> Checker<'all, '_> {
         span: Span,
     ) -> Option<Vec<ExpressionId>> {
         let assigned = assign_to(function, arguments, span);
-        let assigned = self.without_mistake(assigned, arguments)?;
+        let mut assigned = self.without_mistake(assigned, arguments)?;
+        let further = assigned.split_off(function.parameters.len());
         let (before, after) = assigned.split_at(given(&assigned));
         let left_out = before.iter().filter(|it| it.is_none()).count();
         let start = self.left_out.len().saturating_sub(left_out);
@@ -177,6 +178,14 @@ impl<'all> Checker<'all, '_> {
         }
         for index in (before.len()..).take(after.len()) {
             values.push(self.default(id, index, span)?);
+        }
+        if function.signature.has_format {
+            let further = further.into_iter().flatten();
+            let further: Vec<_> = further.map(|it| self.value(it.value.id)).collect();
+            let mut parts = vec![values.pop()?];
+            parts.extend(further.into_iter().collect::<Option<Vec<_>>>()?);
+            let format = ExpressionKind::TextFunction(TextFunction::Format, parts);
+            values.push(self.added(format, Type::String, span)?);
         }
         Some(values)
     }
@@ -363,8 +372,20 @@ fn assign_to<'call, 'text>(
     span: Span,
 ) -> Assigned<'call, 'text> {
     let name = function.name.text;
-    let (parameters, least) = (&function.parameters, function.required());
-    assign(name, (parameters, |it| it.text), least, arguments, span)
+    let least = function.required();
+    let most = if function.signature.has_format {
+        usize::MAX
+    } else {
+        function.parameters.len()
+    };
+    let parameters = &function.parameters;
+    assign(
+        name,
+        (parameters, |it| it.text),
+        least..=most,
+        arguments,
+        span,
+    )
 }
 
 fn assign_quat<'call, 'text>(
@@ -374,7 +395,8 @@ fn assign_quat<'call, 'text>(
 ) -> Assigned<'call, 'text> {
     let (name, parameters) = (function.name(), function.parameters());
     let least = parameters.len();
-    assign(name, (parameters, |it| it.0), least, arguments, span)
+    let count = least..=parameters.len();
+    assign(name, (parameters, |it| it.0), count, arguments, span)
 }
 
 fn assign_text<'call, 'text>(
@@ -384,28 +406,39 @@ fn assign_text<'call, 'text>(
 ) -> Assigned<'call, 'text> {
     let (name, parameters) = (function.name(), function.parameters());
     let least = parameters.iter().filter(|it| it.2.is_none()).count();
-    assign(name, (parameters, |it| it.0), least, arguments, span)
+    let count = least..=parameters.len();
+    assign(name, (parameters, |it| it.0), count, arguments, span)
 }
 
-/// Finds the argument for each parameter, of which the first ones need one. The
-/// function tells the name of a parameter.
+/// Finds the argument for each parameter, of which the first ones need one. If there
+/// can be more arguments than parameters, they stand behind those. The function tells
+/// the name of a parameter.
 fn assign<'call, 'text, 'name, T>(
     name: &str,
     (parameters, name_of): (&'name [T], fn(&'name T) -> &'name str),
-    least: usize,
+    expected: RangeInclusive<usize>,
     arguments: &'call [Argument<'text>],
     span: Span,
 ) -> Assigned<'call, 'text> {
-    let count = arguments.len();
+    let (count, least) = (arguments.len(), *expected.start());
     let has_names = arguments.iter().any(|it| it.name.is_some());
     // With names, what is missing can be told more exactly.
     let fewest = if has_names { 0 } else { least };
-    if !(fewest..=parameters.len()).contains(&count) {
-        return Err((span, wrong_count(name, least..=parameters.len(), count)));
+    if !(fewest..=*expected.end()).contains(&count) {
+        return Err((span, wrong_count(name, expected, count)));
     }
+    let can_be_more = *expected.end() > parameters.len();
     let mut assigned: Vec<_> = repeat_n(None, parameters.len()).collect();
     let mut next = 0;
     for argument in arguments {
+        if can_be_more && next >= parameters.len() {
+            if let Some(named) = argument.name {
+                let message = "the values of a format have no names".to_owned();
+                return Err((named.span, message));
+            }
+            assigned.push(Some(argument));
+            continue;
+        }
         if let Some(named) = argument.name {
             let is_meant = |it: &'name T| name_of(it).eq_ignore_ascii_case(named.text);
             // Two parameters may have the same name.

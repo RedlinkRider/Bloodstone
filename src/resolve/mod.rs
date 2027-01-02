@@ -575,10 +575,36 @@ impl Index {
             let message = "a `native` function cannot give a struct yet";
             errors.report(function.name.span, message);
         }
+        check_further(function, &parameters, errors);
         Signature {
             parameters,
             results,
+            has_format: function.further.is_some(),
         }
+    }
+}
+
+/// Checks `vararg` and the `...` behind the parameters.
+fn check_further(function: &tree::Function<'_>, parameters: &[Parameter], errors: &mut Errors) {
+    let modifiers = &function.modifiers;
+    let variable = modifiers.0.iter().find(|it| it.0 == Modifier::VarArg);
+    if let Some((_, span)) = variable
+        && !modifiers.has(Modifier::Native)
+    {
+        errors.report(*span, "a `vararg` function has to be `native`");
+    }
+    let Some(further) = function.further else {
+        return;
+    };
+    let last = parameters
+        .last()
+        .is_some_and(|it| *it == Parameter::of(Type::String));
+    if variable.is_none() {
+        errors.report(further, "a function with `...` has to be `native vararg`");
+    } else if !last && parameters.len() == function.parameters.len() {
+        let message = "further values are supported only for a format yet, \
+                       so there has to be a `string` before `...`";
+        errors.report(further, message);
     }
 }
 

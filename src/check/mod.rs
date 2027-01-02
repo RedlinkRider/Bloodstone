@@ -1341,7 +1341,8 @@ const fn needs_bits(operator: BinaryOperator) -> bool {
 fn wrong_count(name: &str, expected: RangeInclusive<usize>, found: usize) -> String {
     let name = quoted(name);
     let (least, most) = expected.into_inner();
-    let plural = if most == 1 { "" } else { "s" };
+    let last = if most == usize::MAX { least } else { most };
+    let plural = if last == 1 { "" } else { "s" };
     let number = match most {
         usize::MAX => format!("at least {least}"),
         _ if least == most => most.to_string(),

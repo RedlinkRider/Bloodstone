@@ -875,6 +875,10 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 
 `case 0` matches the name `'None'`, and `case 'None'` the number 0, in UZDoom and in Bloodstone. UZDoom also lets every other name match the number under which it stores the name, which a script cannot know. In Bloodstone, other names and numbers never match.
 
+### Further values without vararg
+
+`...` behind the parameters needs `native vararg` before the function. UZDoom crashes while loading if the function has a body but is not `vararg`, and never checks a `native` one. Bloodstone reports an error for both.
+
 ### Jumps out of a switch
 
 `continue` in a `switch` that stands in no loop crashes UZDoom while loading, as does a `break` in an `if` if the function then ends without `return`. Bloodstone reports an error.

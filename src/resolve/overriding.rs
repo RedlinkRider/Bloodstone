@@ -233,6 +233,7 @@ impl Resolved<'_> {
         };
         let results = (&new.signature.results, &old.signature.results);
         new.parameter_types() == old.parameter_types()
+            && new.signature.has_format == old.signature.has_format
             && results.0.len() == results.1.len()
             && results.0.iter().zip(results.1).all(is_fitting)
     }

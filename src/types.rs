@@ -147,6 +147,9 @@ pub(crate) struct Signature {
     pub(crate) parameters: Vec<Parameter>,
     /// Empty if the function is `void`.
     pub(crate) results: Vec<Type>,
+    /// Whether the last parameter is a format, behind which a call gives the values. The
+    /// function gets the text that they make.
+    pub(crate) has_format: bool,
 }
 
 impl Signature {
@@ -166,7 +169,8 @@ impl Signature {
         let fit = |own: Type, it: Type| own == it || own == Type::Null && it.is_object();
         let mut parameters = self.parameters.iter().zip(&declared.parameters);
         let mut results = self.results.iter().zip(&declared.results);
-        self.parameters.len() == declared.parameters.len()
+        self.has_format == declared.has_format
+            && self.parameters.len() == declared.parameters.len()
             && self.results.len() == declared.results.len()
             && parameters.all(|(own, it)| own.is_out == it.is_out && fit(own.needed, it.needed))
             && results.all(|(own, it)| fit(*own, *it))

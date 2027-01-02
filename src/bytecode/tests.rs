@@ -21,6 +21,7 @@ fn function(name: &str, parameters: usize, result: bool, code: Option<Code>) -> 
     let signature = Signature {
         parameters: vec![Parameter::of(Type::Int); parameters],
         results: vec![Type::Int; result.into()],
+        has_format: false,
     };
     Function {
         is_method: false,
@@ -1096,6 +1097,7 @@ fn the_listing_shows_rows() {
     bytecode.functions[2].signature = Signature {
         parameters: vec![Parameter::of(Type::Vector2)],
         results: vec![Type::Vector3],
+        has_format: false,
     };
     assert_eq!(bytecode.verify(), Ok(()));
     let mut sources = Sources::default();
@@ -1155,6 +1157,7 @@ fn a_call_needs_room_for_whole_vectors() {
         called.signature = Signature {
             parameters: parameters.iter().copied().map(Parameter::of).collect(),
             results: results.to_vec(),
+            has_format: false,
         };
         program.verify().is_ok()
     };

@@ -54,6 +54,7 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         signature: Signature {
             parameters: vec![Parameter::of(Type::Int); parameters],
             results: vec![Type::Int],
+            has_format: false,
         },
         is_method: false,
         slot: None,

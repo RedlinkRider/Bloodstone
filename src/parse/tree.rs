@@ -84,6 +84,7 @@ pub(crate) enum Modifier {
     Private,
     Protected,
     Static,
+    VarArg,
     Virtual,
 }
 
@@ -104,6 +105,7 @@ impl Modifier {
             Self::Private => "private",
             Self::Protected => "protected",
             Self::Static => "static",
+            Self::VarArg => "vararg",
             Self::Virtual => "virtual",
         }
     }
@@ -116,6 +118,8 @@ pub(crate) struct Function<'text> {
     /// There is at least one, which is `void` if the function gives nothing.
     pub(crate) results: Vec<TypeName<'text>>,
     pub(crate) parameters: Vec<Parameter<'text>>,
+    /// The `...` behind them, if it takes further values.
+    pub(crate) further: Option<Span>,
     /// Missing if the declaration ends with a semicolon.
     pub(crate) body: Option<Body<'text>>,
 }

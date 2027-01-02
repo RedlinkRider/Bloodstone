@@ -174,6 +174,7 @@ pub(super) fn signature<A: Arguments, R: Returned>() -> Signature {
     Signature {
         parameters: A::TYPES.iter().copied().map(Parameter::of).collect(),
         results: R::TYPES.to_vec(),
+        has_format: false,
     }
 }
 
@@ -182,6 +183,7 @@ pub(super) fn native_signature<A: Parameters, R: Returned>() -> Signature {
     Signature {
         parameters: A::TYPES.to_vec(),
         results: R::TYPES.to_vec(),
+        has_format: false,
     }
 }
 

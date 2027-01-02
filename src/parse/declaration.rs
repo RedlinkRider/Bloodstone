@@ -36,6 +36,7 @@ const MEMBER_MODIFIERS: &[(Keyword, Modifier)] = &[
     (Keyword::Private, Modifier::Private),
     (Keyword::Protected, Modifier::Protected),
     (Keyword::Static, Modifier::Static),
+    (Keyword::VarArg, Modifier::VarArg),
     (Keyword::Virtual, Modifier::Virtual),
 ];
 
@@ -331,7 +332,7 @@ impl<'text> Reader<'text, '_> {
         results: Vec<TypeName<'text>>,
         values: &mut Body<'text>,
     ) -> Parsed<Function<'text>> {
-        let parameters = self.parameters(values)?;
+        let (parameters, further) = self.parameters(values)?;
         let span = self.span();
         if self.accept_keyword(Keyword::Const) {
             modifiers.0.push((Modifier::Const, span));
@@ -352,27 +353,33 @@ impl<'text> Reader<'text, '_> {
             modifiers,
             results,
             parameters,
+            further,
             body,
         })
     }
 
-    /// Reads parameters up to the closing bracket.
-    fn parameters(&mut self, values: &mut Body<'text>) -> Parsed<Vec<Parameter<'text>>> {
+    /// Reads parameters up to the closing bracket, and `...` behind them.
+    fn parameters(
+        &mut self,
+        values: &mut Body<'text>,
+    ) -> Parsed<(Vec<Parameter<'text>>, Option<Span>)> {
         let mut parameters = Vec::new();
         if self.accept(Sign::RightRound) {
-            return Ok(parameters);
+            return Ok((parameters, None));
         }
         loop {
+            let span = self.span();
+            if !parameters.is_empty() && self.accept(Sign::Ellipsis) {
+                self.expect(Sign::RightRound, "`)`")?;
+                return Ok((parameters, Some(span)));
+            }
             let mut is_out = false;
             // `in` says what is so anyway.
             while let Some(TokenKind::Keyword(word @ (Keyword::In | Keyword::Out))) = self.peek() {
                 is_out |= word == Keyword::Out;
                 self.advance();
             }
-            if let Some(
-                TokenKind::Keyword(Keyword::Class | Keyword::Let) | TokenKind::Sign(Sign::Ellipsis),
-            ) = self.peek()
-            {
+            if let Some(TokenKind::Keyword(Keyword::Class | Keyword::Let)) = self.peek() {
                 return self.unsupported();
             }
             let type_name = self.type_name("the type of a parameter")?;
@@ -381,7 +388,7 @@ impl<'text> Reader<'text, '_> {
                 && matches!(type_name, TypeName::Void)
                 && self.accept(Sign::RightRound)
             {
-                return Ok(parameters);
+                return Ok((parameters, None));
             }
             // An older way to write `out`.
             is_out |= self.accept(Sign::And);
@@ -399,7 +406,7 @@ impl<'text> Reader<'text, '_> {
             });
             if !self.accept(Sign::Comma) {
                 self.expect(Sign::RightRound, "`,` or `)`")?;
-                return Ok(parameters);
+                return Ok((parameters, None));
             }
         }
     }

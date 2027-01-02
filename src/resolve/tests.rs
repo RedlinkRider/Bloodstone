@@ -41,7 +41,8 @@ fn the_names_in_rules_are_found() {
         resolved.functions[1].signature,
         Signature {
             parameters: vec![Parameter::of(Type::Int); 2],
-            results: vec![]
+            results: vec![],
+            has_format: false,
         }
     );
     assert_eq!(
