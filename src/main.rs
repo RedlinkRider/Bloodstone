@@ -7,8 +7,7 @@ use std::process::ExitCode;
 use std::{env, fs};
 
 use bloodstone::{
-    Arguments, CallError, Excerpt, FindErrorKind, FunctionInfo, Limits, Natives, Package, Program,
-    ScriptError, Session,
+    CallError, Excerpt, Limits, LinkError, Natives, Package, Program, ScriptError, Session,
 };
 
 const HELP: &str = "\
@@ -17,16 +16,16 @@ ZScript for Rust.
 Usage: bloodstone [OPTION]
        bloodstone check FILE...
        bloodstone bytecode FILE [CLASS.FUNCTION] [-o OUTPUT]
-       bloodstone run FILE CLASS.FUNCTION [NUMBER...] [LIMIT...]
+       bloodstone run FILE CLASS.FUNCTION [VALUE...] [LIMIT...]
 
 Commands:
   check          Show the errors in scripts, which are loaded together in the
                  given order
   bytecode       Show the instructions that a script, or one of its functions,
                  is compiled into
-  run            Call a function with these numbers and show its result. It
-                 cannot use `native` functions, which only a game has.
-                 Without a function, it shows which ones it can call
+  run            Call a function with these numbers, texts and names, and show
+                 its result. It cannot use `native` functions, which only a
+                 game has. Without a function, it shows which ones it can call
 
 Limits, each with a default:
   --instructions COUNT   How many instructions may run
@@ -34,6 +33,7 @@ Limits, each with a default:
   --memory BYTES         How much memory their values may take
 
 Options:
+  --             Take everything behind it as a value, also with a `-` in front
   -o, --output   Write the bytecode to a file, which is replaced if it exists
   -h, --help     Show this help
   -V, --version  Show the version
@@ -125,6 +125,7 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
             count.ok_or_else(|| format!("`{word}` needs a number from 0 to {}", u32::MAX))
         };
         match &*word {
+            "--" => places.extend(arguments.by_ref()),
             "--instructions" => limits = limits.with_instructions(limit()?.into()),
             "--nested-calls" => limits = limits.with_nested_calls(limit()? as usize),
             "--memory" => limits = limits.with_memory(limit()? as usize),
@@ -138,7 +139,7 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
     let [file, rest @ ..] = places.as_slice() else {
         return Err(format!("`run` needs a script and a function\n{HINT}"));
     };
-    let Some((function, numbers)) = rest.split_first() else {
+    let Some((function, values)) = rest.split_first() else {
         return Err(which_function(file, "`run` needs to know which function")?);
     };
     let function = function.to_string_lossy();
@@ -146,34 +147,23 @@ fn run(mut arguments: impl Iterator<Item = OsString>) -> Result<(), String> {
         let problem = format!("`{function}` is no `Class.Function`");
         return Err(which_function(file, &problem)?);
     };
-    let numbers = numbers.iter().map(|it| {
-        let number = it.to_string_lossy();
-        let parsed = number.parse::<i32>();
-        parsed.map_err(|_| format!("`{number}` is no number that fits an `int`"))
-    });
-    let numbers = numbers.collect::<Result<Vec<_>, _>>()?;
+    let values: Vec<_> = values.iter().map(|it| it.to_string_lossy()).collect();
+    let values: Vec<&str> = values.iter().map(AsRef::as_ref).collect();
 
     let scripts = read(std::slice::from_ref(file))?;
-    let task = Task {
-        program: load(&scripts)?,
-        scripts,
-        class,
-        name,
-        limits,
-    };
-    let result = match numbers[..] {
-        [] => task.call(()),
-        [a] => task.call((a,)),
-        [a, b] => task.call((a, b)),
-        [a, b, c] => task.call((a, b, c)),
-        [a, b, c, d] => task.call((a, b, c, d)),
-        [a, b, c, d, e] => task.call((a, b, c, d, e)),
-        [a, b, c, d, e, f] => task.call((a, b, c, d, e, f)),
-        [a, b, c, d, e, f, g] => task.call((a, b, c, d, e, f, g)),
-        [a, b, c, d, e, f, g, h] => task.call((a, b, c, d, e, f, g, h)),
-        _ => Err("a function can be called with at most 8 numbers".to_owned()),
-    }?;
-    result.map_or(Ok(()), |number| print(format_args!("{number}\n")))
+    let program = load(&scripts)?;
+    let command = program.command(class, name);
+    let command = command.map_err(|error| error.to_string())?;
+    let session = Session::start(&program, &Natives::new(), limits);
+    let mut session = session.map_err(|error| show_missing(&error, &scripts))?;
+    let result = session.run_command(&command, &values, &mut ());
+    let result = result.map_err(|error| with_callers(&error))?;
+    result.map_or(Ok(()), |text| print(format_args!("{text}\n")))
+}
+
+/// Shows which functions only a game has.
+fn show_missing(error: &LinkError, scripts: &[Script]) -> String {
+    show(error.errors(), error.left_out(), scripts)
 }
 
 /// Adds to a problem which functions of the script `run` can call.
@@ -182,16 +172,13 @@ fn which_function(file: &OsString, problem: &str) -> Result<String, String> {
     let scripts = read(std::slice::from_ref(file))?;
     let program = load(&scripts)?;
     if let Err(error) = Session::<()>::start(&program, &Natives::new(), Limits::default()) {
-        return Err(show(error.errors(), error.left_out(), &scripts));
+        return Err(show_missing(&error, &scripts));
     }
-    let possible: Vec<_> = program
-        .functions()
-        .filter(|it| can_run(&program, it))
-        .collect();
+    let possible: Vec<_> = program.commands().collect();
     let Some(first) = possible.first() else {
         return Ok(format!(
-            "{problem}, but the script has no `static` function that takes only `int` \
-             and returns `int` or nothing"
+            "{problem}, but the script has no `static` function that takes only numbers, \
+             texts and names"
         ));
     };
     let mut text = format!("{problem}. It can call:\n");
@@ -208,63 +195,8 @@ fn which_function(file: &OsString, problem: &str) -> Result<String, String> {
     if first.to_string().ends_with("()") {
         return Ok(text);
     }
-    text.push_str(" NUMBER...");
+    text.push_str(" VALUE...");
     Ok(text)
-}
-
-/// Whether [`Task::call`] accepts the function with some count of numbers.
-fn can_run(program: &Program, function: &FunctionInfo<'_>) -> bool {
-    fn fits<A: Arguments>(program: &Program, class: &str, name: &str) -> bool {
-        program.function::<A, i32>(class, name).is_ok()
-            || program.function::<A, ()>(class, name).is_ok()
-    }
-    type N = i32;
-    let fitting = [
-        fits::<()>,
-        fits::<(N,)>,
-        fits::<(N, N)>,
-        fits::<(N, N, N)>,
-        fits::<(N, N, N, N)>,
-        fits::<(N, N, N, N, N)>,
-        fits::<(N, N, N, N, N, N)>,
-        fits::<(N, N, N, N, N, N, N)>,
-        fits::<(N, N, N, N, N, N, N, N)>,
-    ];
-    let (class, name) = (function.class(), function.name());
-    fitting.iter().any(|fits| fits(program, class, name))
-}
-
-/// What `run` has to do, apart from the arguments of the function.
-struct Task<'a> {
-    program: Program,
-    scripts: Vec<Script>,
-    class: &'a str,
-    name: &'a str,
-    limits: Limits,
-}
-
-impl Task<'_> {
-    /// Gives the result, or nothing if the function is `void`.
-    fn call<A: Arguments>(&self, arguments: A) -> Result<Option<i32>, String> {
-        let (program, class, name) = (&self.program, self.class, self.name);
-        let start = || {
-            let session = Session::start(program, &Natives::new(), self.limits);
-            session.map_err(|error| show(error.errors(), error.left_out(), &self.scripts))
-        };
-        match program.function::<A, i32>(class, name) {
-            Ok(function) => {
-                let result = start()?.call(&function, arguments, &mut ());
-                result.map(Some).map_err(|error| with_callers(&error))
-            }
-            Err(error) if error.kind() == FindErrorKind::OtherTypes => {
-                let function = program.function::<A, ()>(class, name);
-                let function = function.map_err(|_| format!("wrong arguments: {error}"))?;
-                let result = start()?.call(&function, arguments, &mut ());
-                result.map(|()| None).map_err(|error| with_callers(&error))
-            }
-            Err(error) => Err(error.to_string()),
-        }
-    }
 }
 
 /// The error of a call, with the functions that led to it.

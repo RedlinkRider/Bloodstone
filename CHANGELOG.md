@@ -8,6 +8,7 @@
 - **Text and names for the game**: functions of scripts and of the game can take and return a `string`, which is a `String` in Rust, and a `name`, which is the new type `Name`. Both also work as `Out`.
 - **Functions with a format**: a script can declare `native static vararg void Log(string format, ...)`. The game offers it with `Natives::add_with_format` and gets the finished text.
 - **Commands**: `Program::command` and `Session::run_command` call a function with words, as typed in the console of a game, such as `Talk.Greet` with `Ann` and `3`. The result is text.
+- `bloodstone run` takes texts and names too, as in `bloodstone run talk.zs Talk.Greet "Ann"`, and shows every result but objects. Behind `--`, a value can start with `-`.
 - **Names**: the type `name` for variables, fields, parameters and results, and names in quotes, such as `'Imp'`. They are compared without regard to case, and `kind == 'Imp'` is as fast as with numbers. So is `switch`, as in `case 'Imp':`. An unset one is `'None'` and counts as false. They can be joined with `..` and used in a format. Names and texts become each other where needed, also with `name(text)`, and `kind == text` compares them as names. `monster.GetClassName()` tells the class of an object.
 
 ## v0.1.0

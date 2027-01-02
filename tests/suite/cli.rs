@@ -208,36 +208,33 @@ const ADD: &str = "samples/add.zs";
 fn a_function_is_run_with_numbers() {
     assert_eq!(run(ADD, "Numbers.Add 2 3"), Ok("5\n".to_owned()));
     assert_eq!(run(ADD, "numbers.ADD -2 -3"), Ok("-5\n".to_owned()));
+}
 
-    let script = temporary("sizes.zs");
-    let functions = (0..=8).map(|count| {
-        let names: Vec<_> = (0..count).map(|index| format!("a{index}")).collect();
-        let parameters = names.iter().map(|name| format!("int {name}"));
-        let parameters = parameters.collect::<Vec<_>>().join(", ");
-        // Each one counts differently, so that their order matters.
-        let weighted = names
-            .iter()
-            .zip(1..)
-            .map(|(name, weight)| format!(" + {name}").repeat(weight));
-        let sum = format!("0{}", weighted.collect::<String>());
-        format!(
-            "static int F{count}({parameters}) {{ return {sum}; }}
-             static void V{count}({parameters}) {{}}\n"
-        )
-    });
-    let functions = functions.collect::<String>();
-    fs::write(&script, format!("class A {{ {functions} }}")).unwrap();
+#[test]
+fn a_function_is_run_with_texts_and_names() {
+    let script = temporary("talk.zs");
+    let text = "class Talk {
+        static string Greet(string who, name kind) { return \"<\" .. who .. \", \" .. kind .. \">\"; }
+        static double, bool Both(double a, bool b) { return a * 2, !b; }
+        static void Nothing(string a) {}
+        static string Hostile() { return \"\\x1b[2Ja\\nb\"; }
+    }";
+    fs::write(&script, text).unwrap();
     let script = script.to_str().unwrap();
-    let mut sum = 0;
-    let mut numbers = String::new();
-    for count in 0..=8 {
-        let result = run(script, &format!("A.F{count}{numbers}"));
-        assert_eq!(result, Ok(format!("{sum}\n")));
-        let result = run(script, &format!("A.V{count}{numbers}"));
-        assert_eq!(result, Ok(String::new()));
-        sum += (count + 1) << count;
-        numbers += &format!(" {}", 1 << count);
+    let run = |arguments: &[&str]| shown(&[&["run", script], arguments].concat());
+
+    for (arguments, expected) in [
+        (&["Talk.Greet", "Ann Lee", "Imp"][..], "<Ann Lee, Imp>\n"),
+        (&["Talk.Greet", "", "-5"], "<, -5>\n"),
+        (&["Talk.Greet", "--", "--memory", "-x"], "<--memory, -x>\n"),
+        (&["Talk.Both", "-0.25", "true"], "-0.5, false\n"),
+        (&["Talk.Nothing", "a"], ""),
+        (&["Talk.Hostile"], "\\u{1b}[2Ja\nb\n"),
+    ] {
+        assert_eq!(run(arguments), Ok(expected.to_owned()), "{arguments:?}");
     }
+    let error = run(&["Talk.Greet", "-x", "Imp"]).unwrap_err();
+    assert!(error.contains("unknown option: -x"), "{error}");
 }
 
 #[test]
@@ -270,7 +267,7 @@ fn mistakes_in_a_run_command_are_explained() {
             "",
             "error: `run` needs to know which function. It can call:\n  \
              int Numbers.Add(int, int)\n\
-             For example: bloodstone run samples/add.zs Numbers.Add NUMBER...\n",
+             For example: bloodstone run samples/add.zs Numbers.Add VALUE...\n",
         ),
         (
             "samples/duel.zs",
@@ -289,15 +286,19 @@ fn mistakes_in_a_run_command_are_explained() {
         (
             ADD,
             "Numbers.Add 1 x",
-            "`x` is no number that fits an `int`",
+            "`Numbers.Add` needs an `int`, but `x` is none",
         ),
-        (ADD, "Numbers.Add 1 2147483648", "`2147483648` is no number"),
+        (ADD, "Numbers.Add 1 2147483648", "but `2147483648` is none"),
         (
             ADD,
             "Numbers.Add 1",
-            "wrong arguments: `Numbers.Add` is declared as `int (int, int)`",
+            "error: `Numbers.Add` takes 2 arguments, found 1",
         ),
-        (ADD, "Numbers.Add 1 2 3 4 5 6 7 8 9", "at most 8 numbers"),
+        (
+            ADD,
+            "Numbers.Add 1 2 3 4 5 6 7 8 9",
+            "takes 2 arguments, found 9",
+        ),
         (ADD, "Numbers.Add 1 2 --fast", "unknown option: --fast"),
         (
             ADD,
@@ -331,7 +332,7 @@ fn only_functions_that_run_can_call_are_offered() {
     let script = temporary("offered.zs");
     let functions = (0..21).map(|index| format!("static void F{index}(int a) {{}}\n"));
     let others =
-        "void G() {} static bool H() { return true; } static A I(double a) { return null; }";
+        "void G() {} static bool H(A a) { return true; } static A I(double a) { return null; }";
     let text = format!("class A {{ {others} {} }}", functions.collect::<String>());
     fs::write(&script, text).unwrap();
     let path = script.to_str().unwrap();
