@@ -1,5 +1,6 @@
 //! The fourth stage: from checked functions to bytecode.
 
+mod array;
 mod expression;
 mod field;
 mod format;
@@ -64,7 +65,7 @@ pub(crate) fn compile(program: &Resolved<'_>, checked: &Checked, errors: &mut Er
         functions: functions.collect(),
         texts: checked.texts.clone(),
         names: checked.names.clone(),
-        layouts: Arc::default(),
+        layouts: Arc::new(index.arrays.layouts()),
     }
 }
 
@@ -174,6 +175,11 @@ impl<'all> Compiler<'all> {
         for index in self.first_struct..self.fixed {
             let to = register(index)?;
             self.add(Instruction::LoadInt { to, value: 0 }, block.start);
+        }
+        for &(local, field, layout) in &self.body.arrays {
+            let index = usize::from(self.variable(local).0) + usize::from(field);
+            let to = register(index)?;
+            self.add(Instruction::OpenArray { to, layout }, block.start);
         }
         self.block(block)?;
         if !block.returns() {

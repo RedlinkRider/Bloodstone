@@ -2,13 +2,14 @@
 
 use std::collections::BTreeMap;
 
+use crate::array::ArrayFunction;
 use crate::maths::{Extreme, Maths};
 use crate::names::NameValue;
 use crate::parse::tree::{BinaryOperator, LogicalOperator, Step, UnaryOperator};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::text::{TextFunction, TextRelation};
-use crate::types::{ClassId, Field, FunctionId, TextId, Type};
+use crate::types::{ClassId, Field, FunctionId, LayoutId, TextId, Type};
 
 /// The statements of a function, and all expressions in them that are values
 /// or calls. The parts of an expression always come before it.
@@ -16,9 +17,11 @@ use crate::types::{ClassId, Field, FunctionId, TextId, Type};
 pub(crate) struct Body {
     pub(crate) block: Block,
     pub(crate) expressions: Vec<Expression>,
-    /// The variables that are structs, and how many fields each has. The other
-    /// ones of such a type have only the place of a struct.
+    /// The variables that are structs or arrays, and how many registers each takes. The
+    /// other ones of such a type have only the place of a struct.
     pub(crate) structs: Vec<(usize, usize)>,
+    /// The arrays in those variables: the variable, the field, and what it holds.
+    pub(crate) arrays: Vec<(usize, u16, LayoutId)>,
 }
 
 impl Body {
@@ -33,6 +36,8 @@ impl Body {
                 | ExpressionKind::Change(Place::Part { named, .. }, ..)
                 | ExpressionKind::Step(Place::Part { named, .. }, _) => *named,
                 ExpressionKind::Convert(first)
+                | ExpressionKind::Rounded(first)
+                | ExpressionKind::Element(first, _)
                 | ExpressionKind::Maths(_, first)
                 | ExpressionKind::VectorMethod(_, first, _)
                 | ExpressionKind::Clamp { value: first, .. }
@@ -54,6 +59,7 @@ impl Body {
                 | ExpressionKind::CallVirtual(_, arguments)
                 | ExpressionKind::QuatFunction(_, arguments)
                 | ExpressionKind::TextFunction(_, arguments)
+                | ExpressionKind::ArrayFunction(_, arguments)
                 | ExpressionKind::Extreme(_, arguments)
                 | ExpressionKind::Vector(arguments) => match arguments.first() {
                     Some(first) => *first,
@@ -263,6 +269,10 @@ pub(crate) enum ExpressionKind {
     /// The object of a field that the expression around it sets. It has no
     /// value itself.
     Owner(ExpressionId),
+    /// The place of an element of an array, which stands before the index. It has no value
+    /// itself, but the field that reads or sets one has.
+    #[expect(dead_code, reason = "scripts cannot use it yet")]
+    Element(ExpressionId, ExpressionId),
     /// A vector or `Quat` made of numbers and smaller vectors.
     Vector(Vec<ExpressionId>),
     /// Has as many arguments as the function has parameters.
@@ -270,6 +280,9 @@ pub(crate) enum ExpressionKind {
     /// Has the text or its place first, unless it needs none, and then as many arguments as the function has
     /// parameters.
     TextFunction(TextFunction, Vec<ExpressionId>),
+    /// Has the array first, and then as many arguments as the function has parameters.
+    #[expect(dead_code, reason = "scripts cannot use it yet")]
+    ArrayFunction(ArrayFunction, Vec<ExpressionId>),
     /// What a method of vectors gives for a vector or number. Only one of them has
     /// an argument, a `double`.
     VectorMethod(VectorMethod, ExpressionId, Option<ExpressionId>),
@@ -300,6 +313,9 @@ pub(crate) enum ExpressionKind {
     },
     /// Gives a value another type, as a script asked for.
     Convert(ExpressionId),
+    /// A `double` with the precision of a `float`.
+    #[expect(dead_code, reason = "scripts cannot use it yet")]
+    Rounded(ExpressionId),
     Unary(UnaryOperator, ExpressionId),
     /// Both parts are a `double`, or neither is. The same goes for text. The result tells whether a
     /// division has a sign, and the parts whether anything else has.

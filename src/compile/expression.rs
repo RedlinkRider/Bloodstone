@@ -22,6 +22,8 @@ pub(super) enum Use {
     Nothing,
     /// The old value of a field, behind whose object it has to stand.
     Old,
+    /// The element of an array that is only read. The field that does it has the code.
+    Read,
     /// A constant that becomes a part of the instruction, not a value.
     Constant(i32),
     /// One of the numbers of `min`, `max` or `clamp`, but not the first.
@@ -105,6 +107,19 @@ impl Compiler<'_> {
                 }
                 None
             }
+            // A single argument can stay in its variable.
+            ExpressionKind::ArrayFunction(_, ref arguments) if arguments.len() > 2 => {
+                for argument in arguments.iter().skip(1) {
+                    self.set_use(*argument, Use::Argument);
+                }
+                None
+            }
+            ExpressionKind::Field(holder, _)
+                if !matches!(purpose, Use::Old) && self.element(holder).is_some() =>
+            {
+                self.set_use(holder, Use::Read);
+                None
+            }
             ExpressionKind::Vector(ref parts) => {
                 self.line_up(parts);
                 None
@@ -178,7 +193,7 @@ impl Compiler<'_> {
         let (span, purpose) = (expression.span, self.use_of(id));
         let place = match (&expression.kind, purpose, labels) {
             // It has no place.
-            (_, Use::Constant(_), _) => return Ok(Register(0)),
+            (_, Use::Constant(_) | Use::Read, _) => return Ok(Register(0)),
             // Its parts have done the jumps already.
             (ExpressionKind::Unary(UnaryOperator::LogicalNot, value), Use::Jump { .. }, _) => {
                 return Ok(self.place(*value));
@@ -356,6 +371,20 @@ impl Compiler<'_> {
                 }
                 (to, Instruction::Text { to, from, function })
             }
+            ExpressionKind::ArrayFunction(function, ref arguments) => {
+                return self.array_function(function, arguments, span);
+            }
+            ExpressionKind::Element(array, index) => {
+                let (array, index) = self.operands(array, index);
+                let to = self.take()?;
+                (to, Instruction::PlaceOfElement { to, array, index })
+            }
+            ExpressionKind::Rounded(value) => {
+                let from = self.place(value);
+                self.release(from);
+                let to = self.take()?;
+                (to, Instruction::DoubleToFloat { to, from })
+            }
             ExpressionKind::VectorMethod(method, vector, argument) => {
                 return self.vector_method(method, vector, argument, span);
             }
@@ -407,6 +436,9 @@ impl Compiler<'_> {
                 };
             }
             ExpressionKind::Owner(object) => return self.owner(object, span),
+            ExpressionKind::Field(holder, _) if matches!(self.use_of(holder), Use::Read) => {
+                return self.load_element(holder, expression.result, span);
+            }
             ExpressionKind::Field(holder, field) => {
                 let from = if matches!(self.use_of(id), Use::Old) {
                     self.owner(holder, span)?
@@ -822,8 +854,9 @@ impl Compiler<'_> {
         expression.converted.or(expression.result)
     }
 
+    /// Whether an expression gives the place of a struct or element.
     pub(super) fn is_struct(&self, id: ExpressionId) -> bool {
-        matches!(self.type_of(id), Some(Type::Struct(_)))
+        matches!(self.type_of(id), Some(Type::Struct(_))) || self.element(id).is_some()
     }
 
     /// How many registers the value of an expression takes. The type of a place is

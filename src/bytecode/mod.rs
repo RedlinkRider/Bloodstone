@@ -620,7 +620,6 @@ pub(crate) enum Instruction {
         width: u8,
     },
     /// Makes sure that `to` has the number of an array, by creating one if it is 0.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     OpenArray {
         to: Register,
         layout: LayoutId,
@@ -644,21 +643,18 @@ pub(crate) enum Instruction {
     },
     // These end the call if the array has no element with that index.
     /// Reads an element that is one value.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     LoadElement {
         to: Register,
         array: Register,
         index: Register,
     },
     /// The same for an object, which is `null` if it is destroyed.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     LoadElementObject {
         to: Register,
         array: Register,
         index: Register,
     },
     /// Sets `to` to the place where an element starts.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     PlaceOfElement {
         to: Register,
         array: Register,
@@ -666,7 +662,6 @@ pub(crate) enum Instruction {
     },
     /// Calls a function of an array, whose arguments stand from `from` on. Sets `to` if it
     /// has a result.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     Array {
         to: Register,
         array: Register,

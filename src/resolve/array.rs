@@ -6,7 +6,7 @@ use super::Index;
 use crate::error::Errors;
 use crate::names::Names;
 use crate::parse::tree::{Name, TypeName};
-use crate::types::{ClassId, LayoutId, Type};
+use crate::types::{ArrayLayout, ClassId, LayoutId, References, Type};
 
 /// What the elements of an array are.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -38,6 +38,15 @@ impl ArrayTypes {
 
     pub(crate) fn element(&self, id: LayoutId) -> Option<Element> {
         self.elements.get(id.index()).copied()
+    }
+
+    pub(crate) fn layouts(&self) -> Vec<ArrayLayout> {
+        let layout = |element: &Element| ArrayLayout {
+            width: element.result.width(),
+            size: None,
+            references: References::of(Some(element.result)),
+        };
+        self.elements.iter().map(layout).collect()
     }
 }
 
