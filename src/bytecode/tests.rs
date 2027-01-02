@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
+use crate::array::ArrayFunction;
 use crate::maths::{Extreme, Maths};
 use crate::names::{NameValue, Names};
 use crate::quaternion::QuatFunction;
@@ -782,6 +783,12 @@ fn faulty_layouts_are_refused() {
 fn with_arrays(r: [Register; 3], layout: LayoutId) -> Vec<Instruction> {
     let [to, other, index] = r;
     let (array, object, field) = (other, other, 300);
+    let call = |function| Instruction::Array {
+        to,
+        array,
+        from: index,
+        function,
+    };
     vec![
         Instruction::OpenArray { to, layout },
         Instruction::LoadArray {
@@ -790,9 +797,18 @@ fn with_arrays(r: [Register; 3], layout: LayoutId) -> Vec<Instruction> {
             field,
             layout,
         },
+        Instruction::LoadPlaceArray {
+            to,
+            place: other,
+            field,
+            layout,
+        },
         Instruction::LoadElement { to, array, index },
         Instruction::LoadElementObject { to, array, index },
         Instruction::PlaceOfElement { to, array, index },
+        call(ArrayFunction::Push),
+        call(ArrayFunction::Size),
+        call(ArrayFunction::Clear),
     ]
 }
 
@@ -810,10 +826,14 @@ fn the_listing_shows_arrays() {
     let expected = "int T.One(int r0)
    0  a.zs:1  array     r1, layout 0
    1  a.zs:1  load.arr  r1 = r2[300], layout 0
-   2  a.zs:1  load.elem r1 = r2[r0]
-   3  a.zs:1  obj.elem  r1 = r2[r0]
-   4  a.zs:1  place     r1 = @r2[r0]
-   5  a.zs:1  return    r0
+   2  a.zs:1  arr.at    r1 = @r2[300], layout 0
+   3  a.zs:1  load.elem r1 = r2[r0]
+   4  a.zs:1  obj.elem  r1 = r2[r0]
+   5  a.zs:1  place     r1 = @r2[r0]
+   6  a.zs:1  array     r1 = Push r2, r0
+   7  a.zs:1  array     r1 = Size r2
+   8  a.zs:1  array     Clear r2
+   9  a.zs:1  return    r0
 ";
     assert_eq!(text, expected);
 }
@@ -829,13 +849,14 @@ fn faulty_arrays_are_refused() {
         verified.collect()
     };
     let (yes, no) = (true, false);
-    assert_eq!(verified([R1, R1, R1], 0), [yes; 5]);
-    assert_eq!(verified([R2, R1, R1], 0), [no; 5]);
-    let other = [yes, no, no, no, no];
+    assert_eq!(verified([R1, R1, R1], 0), [yes; 9]);
+    assert_eq!(verified([R2, R1, R1], 0), [no; 9]);
+    let other = [yes, no, no, no, no, no, no, no, no];
     assert_eq!(verified([R1, R2, R1], 0), other);
-    let index = [yes, yes, no, no, no];
+    // A register behind the last one is fine as long as nothing is read from it.
+    let index = [yes, yes, yes, no, no, no, no, yes, yes];
     assert_eq!(verified([R1, R1, R2], 0), index);
-    let layout = [no, no, yes, yes, yes];
+    let layout = [no, no, no, yes, yes, yes, yes, yes, yes];
     assert_eq!(verified([R1, R1, R1], 1), layout);
 }
 

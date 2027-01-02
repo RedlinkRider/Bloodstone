@@ -324,11 +324,26 @@ impl Bytecode {
                 }
                 Instruction::LoadArray {
                     to, object, layout, ..
+                }
+                | Instruction::LoadPlaceArray {
+                    to,
+                    place: object,
+                    layout,
+                    ..
                 } => exists(to) && exists(object) && layout.index() < self.layouts.len(),
                 Instruction::LoadElement { to, array, index }
                 | Instruction::LoadElementObject { to, array, index }
                 | Instruction::PlaceOfElement { to, array, index } => {
                     exists(to) && exists(array) && exists(index)
+                }
+                Instruction::Array {
+                    to,
+                    array,
+                    from,
+                    function,
+                } => {
+                    let end = usize::from(from.0) + function.parameters().len();
+                    exists(to) && exists(array) && end <= code.registers
                 }
                 Instruction::Return => signature.results.is_empty(),
                 Instruction::ReturnValue { from } => signature.results_width() == 1 && exists(from),

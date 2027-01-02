@@ -524,6 +524,18 @@ impl Bytecode {
                     to.0, object.0, layout.0
                 )
             }
+            Instruction::LoadPlaceArray {
+                to,
+                place,
+                field,
+                layout,
+            } => {
+                writeln!(
+                    out,
+                    "arr.at    r{} = @r{}[{field}], layout {}",
+                    to.0, place.0, layout.0
+                )
+            }
             Instruction::LoadElement { to, array, index } => {
                 writeln!(out, "load.elem r{} = r{}[r{}]", to.0, array.0, index.0)
             }
@@ -532,6 +544,22 @@ impl Bytecode {
             }
             Instruction::PlaceOfElement { to, array, index } => {
                 writeln!(out, "place     r{} = @r{}[r{}]", to.0, array.0, index.0)
+            }
+            Instruction::Array {
+                to,
+                array,
+                from,
+                function,
+            } => {
+                write!(out, "array     ")?;
+                if function.has_result() {
+                    write!(out, "r{} = ", to.0)?;
+                }
+                write!(out, "{} r{}", function.name(), array.0)?;
+                for index in (from.0..).take(function.parameters().len()) {
+                    write!(out, ", r{index}")?;
+                }
+                writeln!(out)
             }
             Instruction::LoadPlaceObject { to, place, field } => {
                 writeln!(out, "obj.at    r{} = @r{}[{field}]", to.0, place.0)

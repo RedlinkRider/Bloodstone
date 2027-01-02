@@ -6,6 +6,7 @@ mod verify;
 use std::iter::successors;
 use std::sync::Arc;
 
+use crate::array::ArrayFunction;
 use crate::error::shortened;
 use crate::maths::{Extreme, Maths};
 use crate::names::{NameValue, Names};
@@ -633,6 +634,14 @@ pub(crate) enum Instruction {
         field: u16,
         layout: LayoutId,
     },
+    /// The same for an array that lies `field` values behind a place.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    LoadPlaceArray {
+        to: Register,
+        place: Register,
+        field: u16,
+        layout: LayoutId,
+    },
     // These end the call if the array has no element with that index.
     /// Reads an element that is one value.
     #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
@@ -654,6 +663,15 @@ pub(crate) enum Instruction {
         to: Register,
         array: Register,
         index: Register,
+    },
+    /// Calls a function of an array, whose arguments stand from `from` on. Sets `to` if it
+    /// has a result.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    Array {
+        to: Register,
+        array: Register,
+        from: Register,
+        function: ArrayFunction,
     },
     /// Ends the call with an error if the place is a register of this function. It
     /// stands before the place is returned.
@@ -838,6 +856,7 @@ impl Instruction {
             | Self::LoadPlaceObject { to, .. }
             | Self::LoadPlaces { to, .. }
             | Self::LoadArray { to, .. }
+            | Self::LoadPlaceArray { to, .. }
             | Self::LoadElement { to, .. }
             | Self::LoadElementObject { to, .. }
             | Self::PlaceOfElement { to, .. }

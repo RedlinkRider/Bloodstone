@@ -782,11 +782,15 @@ fn run_function(
             }
             Instruction::OpenArray { .. }
             | Instruction::LoadArray { .. }
+            | Instruction::LoadPlaceArray { .. }
             | Instruction::LoadElementObject { .. }
-            | Instruction::PlaceOfElement { .. } => {
-                if !use_array(*instruction, registers, shared)? {
-                    *next -= 1;
-                    return Ok(Step::FreeUnused);
+            | Instruction::PlaceOfElement { .. }
+            | Instruction::Array { .. } => {
+                if let Some(step) = use_array(*instruction, registers, shared)? {
+                    if matches!(step, Step::FreeUnused) {
+                        *next -= 1;
+                    }
+                    return Ok(step);
                 }
             }
             Instruction::Format { to, from, index } => {

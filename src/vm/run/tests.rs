@@ -7,6 +7,7 @@ use super::super::program::Program;
 use super::super::session::{Limits, Session};
 use super::super::texts::ALWAYS_DUE;
 use super::{Failure, Linked, Machine, Shared, Stop, int_from_bits, int_to_bits};
+use crate::array::ArrayFunction;
 use crate::bytecode::{Bytecode, Cases, Class, Code, Function, Instruction, Register};
 use crate::check::check;
 use crate::compile::compile;
@@ -1365,4 +1366,49 @@ fn an_element_is_read() {
         let result = call(&mut machine(), &program, &[index]);
         assert_eq!(result, Err(Stop::Outside { index, size: 100 }));
     }
+}
+
+#[test]
+fn an_array_grows_during_a_call() {
+    let [count, array, size] = [0, 1, 2].map(Register);
+    let push = Instruction::Array {
+        to: size,
+        array,
+        from: count,
+        function: ArrayFunction::Push,
+    };
+    let code = vec![
+        Instruction::LoadInt {
+            to: array,
+            value: 0,
+        },
+        Instruction::OpenArray {
+            to: array,
+            layout: LayoutId(0),
+        },
+        push,
+        Instruction::AddConstantInt {
+            to: count,
+            from: count,
+            value: -1,
+        },
+        Instruction::JumpIfNotZero {
+            value: count,
+            target: 2,
+        },
+        Instruction::ReturnValue { from: size },
+    ];
+    let program = assembled(1, 3, code);
+    for is_always_due in [false, true] {
+        let mut machine = machine();
+        ALWAYS_DUE.set(is_always_due);
+        let result = call(&mut machine, &program, &[30_000]);
+        ALWAYS_DUE.set(false);
+        assert_eq!(result, Ok(100 + 29_999));
+    }
+    // Before the memory is full, the array is not larger than it has to be.
+    let mut machine = machine();
+    machine.shared.max_memory = 1 << 16;
+    assert_eq!(call(&mut machine, &program, &[1 << 20]), Err(Stop::Memory));
+    assert!(machine.shared.available() < 2048 + 64);
 }

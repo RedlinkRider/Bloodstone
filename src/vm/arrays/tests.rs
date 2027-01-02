@@ -1,6 +1,6 @@
 use super::super::place::Place;
 use super::super::row::use_row;
-use super::super::run::Machine;
+use super::super::run::{Machine, Step};
 use super::super::session::CallError;
 use super::*;
 use crate::bytecode::{Bytecode, Class, MAX_REGISTERS, Register};
@@ -249,6 +249,12 @@ const fn outside(index: i32, size: u32) -> Stop {
     Stop::Outside { index, size }
 }
 
+fn push(shared: &mut Shared, array: u32, value: u64) -> Result<Option<u32>, Stop> {
+    let mut registers = [0; MAX_REGISTERS];
+    registers[3] = value;
+    shared.call_array(ArrayFunction::Push, &registers, array, Register(3))
+}
+
 #[test]
 fn elements_are_read_and_set() {
     let mut shared = shared();
@@ -273,6 +279,121 @@ fn elements_are_read_and_set() {
         assert_eq!(arrays.value(array, 0), Err(outside(0, 0)), "{array}");
         assert_eq!(arrays.place(array, 0), Err(outside(0, 0)), "{array}");
     }
+}
+
+#[test]
+fn an_array_grows_and_is_cleared() {
+    let mut shared = shared();
+    open(&mut shared, GROWING);
+    let mut rooms = Vec::new();
+    for index in 0..10 {
+        let value = u64::from(index) + 20;
+        assert_eq!(push(&mut shared, 1, value), Ok(Some(index)));
+        assert_eq!(shared.arrays.value(1, index), Ok(value));
+        let room = shared.arrays.places[0].values.capacity();
+        assert_eq!(shared.arrays.bytes(), bytes_for(room));
+        rooms.push(room);
+    }
+    assert_eq!(rooms, [4, 4, 4, 4, 6, 6, 9, 9, 9, 13]);
+    let call = |shared: &mut Shared, function| {
+        shared.call_array(function, &[0; MAX_REGISTERS], 1, Register(0))
+    };
+    assert_eq!(call(&mut shared, ArrayFunction::Size), Ok(Some(10)));
+    assert_eq!(call(&mut shared, ArrayFunction::Clear), Ok(Some(0)));
+    assert_eq!(call(&mut shared, ArrayFunction::Size), Ok(Some(0)));
+    assert_eq!(shared.arrays.value(1, 0), Err(outside(0, 0)));
+    assert_eq!(push(&mut shared, 1, 5), Ok(Some(0)));
+    // It keeps its room.
+    assert_eq!(shared.arrays.bytes(), bytes_for(13));
+}
+
+#[test]
+fn an_array_takes_no_more_memory_than_allowed() {
+    let mut shared = shared();
+    // Enough for 5 values, but not for 6.
+    shared.max_memory = bytes_for(5) + 7;
+    open(&mut shared, GROWING);
+    for index in 0..4 {
+        assert_eq!(push(&mut shared, 1, 1), Ok(Some(index)));
+    }
+    assert_eq!(push(&mut shared, 1, 1), Ok(None), "unused ones may help");
+    keep(&mut shared, &[1]);
+    assert_eq!(push(&mut shared, 1, 1), Ok(Some(4)));
+    keep(&mut shared, &[1]);
+    assert_eq!(push(&mut shared, 1, 1), Err(Stop::Memory));
+    assert_eq!(shared.arrays.values(1), [1; 5]);
+
+    // With less room than wanted, it takes half of that.
+    set_all(&mut shared, 1, &[1; 40]);
+    keep(&mut shared, &[1]);
+    shared.max_memory = shared.arrays.bytes() + 10 * 8;
+    assert!(!shared.has_new());
+    assert_eq!(push(&mut shared, 1, 1), Ok(Some(40)));
+    assert!(shared.has_new(), "a search can find something again");
+    assert_eq!(shared.arrays.places[0].values.capacity(), 45);
+
+    shared.max_memory = usize::MAX;
+    let more = [MAX_VALUES + 1 - 41, usize::MAX];
+    for more in more {
+        assert_eq!(shared.make_room(1, more), Err(Stop::Memory), "{more}");
+    }
+}
+
+#[test]
+fn moved_values_count_as_work() {
+    let mut shared = shared();
+    shared.max_memory = 1 << 20;
+    open(&mut shared, GROWING);
+    set_all(&mut shared, 1, &[0; 400]);
+    shared.instructions_left = 100;
+    assert_eq!(push(&mut shared, 1, 1), Ok(Some(400)));
+    assert_eq!(shared.instructions_left, 0);
+    assert_eq!(push(&mut shared, 1, 1), Ok(Some(401)), "nothing moves");
+    set_all(&mut shared, 1, &[0; 400]);
+    assert_eq!(push(&mut shared, 1, 1), Err(Stop::Instructions));
+}
+
+#[test]
+fn an_array_at_a_place_is_made_only_once() {
+    let mut shared = shared();
+    open(&mut shared, OF_ALL);
+    assert_eq!(shared.objects.create(ClassId::new(0), 3), Ok(1));
+    let [to, place] = [0, 1].map(Register);
+    let load = |shared: &mut Shared, at: Place| {
+        let mut registers = [0; MAX_REGISTERS];
+        set(&mut registers, place, at.to_bits());
+        let load = Instruction::LoadPlaceArray {
+            to,
+            place,
+            field: 2,
+            layout: OF_OBJECTS,
+        };
+        let step = use_array(load, &mut registers, shared)?;
+        Ok((registers[0], step))
+    };
+    for (at, number) in [(Place::Element(1, 3), 2), (Place::Field(1, 0), 3)] {
+        for _ in 0..2 {
+            let (found, step) = load(&mut shared, at).unwrap();
+            assert_eq!(found, number);
+            assert!(step.is_none());
+        }
+    }
+    assert_eq!(shared.arrays.value(1, 5), Ok(2));
+    assert_eq!(shared.objects.field(1, 2), Ok(3));
+
+    let (_, step) = load(&mut shared, Place::Register(300)).unwrap();
+    assert!(matches!(
+        step,
+        Some(Step::LoadPlace(302, Register(0), false))
+    ));
+    let error = |shared: &mut Shared, at| load(shared, at).map(|it| it.0);
+    assert_eq!(error(&mut shared, Place::Nowhere), Err(Stop::NullObject));
+    let behind = Place::Element(1, 4);
+    assert_eq!(error(&mut shared, behind), Err(outside(2, 2)));
+    shared.max_memory = shared.arrays.bytes() + shared.objects.bytes();
+    let (_, step) = load(&mut shared, Place::Element(1, 0)).unwrap();
+    assert!(matches!(step, Some(Step::FreeUnused)));
+    assert_eq!(shared.arrays.value(1, 2), Ok(0));
 }
 
 #[test]
@@ -335,7 +456,7 @@ fn the_host_is_told_of_elements_that_are_gone() {
     let mut machine = Machine::default();
     machine.shared = shared();
     open(&mut machine.shared, GROWING);
-    set_all(&mut machine.shared, 1, &[7]);
+    assert_eq!(push(&mut machine.shared, 1, 7), Ok(Some(0)));
     let place = Place::Element(1, 0);
     machine.set_at(place, 8).unwrap();
     assert_eq!(machine.at(place), Ok(8));

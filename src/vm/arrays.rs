@@ -4,9 +4,10 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::collect::LEAST_NEW;
-use super::place::Place;
-use super::run::{Shared, Stop, Window, get, set, uint};
-use crate::bytecode::Instruction;
+use super::place::{MAX_VALUES, Place};
+use super::run::{Shared, Step, Stop, Window, get, int_to_bits, set, uint};
+use crate::array::ArrayFunction;
+use crate::bytecode::{Instruction, Register};
 use crate::types::{ArrayLayout, LayoutId};
 
 /// All arrays that scripts have. Each has a number, which counts up from 1. Where a
@@ -279,7 +280,68 @@ fn places(first: u32, width: u8) -> Range<usize> {
     first..first + usize::from(width)
 }
 
+/// How many values an array gets room for at least.
+const LEAST_ROOM: usize = 4;
+
 impl Shared {
+    /// Makes room in an array for that many more values. Gives `false` if unused arrays have
+    /// to be freed first.
+    fn make_room(&mut self, array: u32, more: usize) -> Result<bool, Stop> {
+        let place = (array as usize).wrapping_sub(1);
+        let values = &self.arrays.places.get(place).ok_or(Stop::Broken)?.values;
+        let (count, capacity) = (values.len(), values.capacity());
+        let needed = count.saturating_add(more);
+        if needed <= capacity {
+            return Ok(true);
+        }
+        if needed > MAX_VALUES {
+            return Err(Stop::Memory);
+        }
+        // More than needed, so that the values do not move each time.
+        let mut wanted = needed.max(capacity + capacity / 2).max(LEAST_ROOM);
+        let bytes = |values: usize| (values - capacity) * size_of::<u64>();
+        if bytes(wanted) > self.available() && !self.has_new() {
+            // Half of what is left, so that they do not move each time even then.
+            wanted = needed.max(capacity + self.available() / size_of::<u64>() / 2);
+        }
+        if !self.has_room_for_array(bytes(wanted))? {
+            return Ok(false);
+        }
+        self.count_work(count * size_of::<u64>())?;
+        let arrays = &mut self.arrays;
+        let values = &mut arrays.places.get_mut(place).ok_or(Stop::Broken)?.values;
+        values.reserve_exact(wanted - count);
+        arrays.bytes += bytes(values.capacity());
+        arrays.has_new = true;
+        Ok(true)
+    }
+
+    /// Calls a function of an array, whose arguments stand from a register on, and gives
+    /// its result, or 0 if it has none. Without any, unused arrays have to be freed first.
+    fn call_array(
+        &mut self,
+        function: ArrayFunction,
+        registers: &Window,
+        array: u32,
+        from: Register,
+    ) -> Result<Option<u32>, Stop> {
+        let size = self.arrays.size(array);
+        if function == ArrayFunction::Push && !self.make_room(array, 1)? {
+            return Ok(None);
+        }
+        let entry = self.arrays.places.get_mut((array as usize).wrapping_sub(1));
+        let values = &mut entry.ok_or(Stop::Broken)?.values;
+        match function {
+            ArrayFunction::Size => return Ok(Some(size)),
+            ArrayFunction::Push => {
+                values.push(get(registers, from));
+                return Ok(Some(size));
+            }
+            ArrayFunction::Clear => values.clear(),
+        }
+        Ok(Some(0))
+    }
+
     /// Whether an array can be made or grow by so many bytes. If not, unused ones have
     /// to be freed first.
     fn has_room_for_array(&self, bytes: usize) -> Result<bool, Stop> {
@@ -308,19 +370,20 @@ impl Shared {
     }
 }
 
-/// Carries out an instruction that works with arrays. Gives `false` if it did nothing,
-/// as unused arrays have to be freed first.
+/// Carries out an instruction that works with arrays. Gives a step if it uses a register
+/// that can be one of another function, or if it did nothing, as unused arrays have to be
+/// freed first.
 // On its own, so that the loop stays small for all other instructions.
 #[inline(never)]
 pub(super) fn use_array(
     instruction: Instruction,
     registers: &mut Window,
     shared: &mut Shared,
-) -> Result<bool, Stop> {
+) -> Result<Option<Step>, Stop> {
     match instruction {
         Instruction::OpenArray { to, layout } => {
             let Some(number) = shared.opened(get(registers, to), layout)? else {
-                return Ok(false);
+                return Ok(Some(Step::FreeUnused));
             };
             set(registers, to, number);
         }
@@ -333,10 +396,39 @@ pub(super) fn use_array(
             let object = uint(registers, object);
             let before = shared.objects.field(object, field)?;
             let Some(number) = shared.opened(before, layout)? else {
-                return Ok(false);
+                return Ok(Some(Step::FreeUnused));
             };
             if before == 0 {
                 shared.objects.set_field(object, field, number)?;
+            }
+            set(registers, to, number);
+        }
+        Instruction::LoadPlaceArray {
+            to,
+            place,
+            field,
+            layout,
+        } => {
+            let place = Place::from_bits(get(registers, place));
+            let place = place.field(field).ok_or(Stop::Broken)?;
+            let before = match place {
+                Place::Nowhere => return Err(Stop::NullObject),
+                // Those of a function are made when it starts.
+                Place::Register(index) => return Ok(Some(Step::LoadPlace(index, to, false))),
+                Place::Field(object, field) => shared.objects.field(object, field)?,
+                Place::Element(array, index) => shared.arrays.value(array, index)?,
+            };
+            let Some(number) = shared.opened(before, layout)? else {
+                return Ok(Some(Step::FreeUnused));
+            };
+            match place {
+                Place::Field(object, field) if before == 0 => {
+                    shared.objects.set_field(object, field, number)?;
+                }
+                Place::Element(array, index) if before == 0 => {
+                    shared.arrays.set_value(array, index, number)?;
+                }
+                _ => {}
             }
             set(registers, to, number);
         }
@@ -349,9 +441,23 @@ pub(super) fn use_array(
             let (array, index) = (uint(registers, array), uint(registers, index));
             set(registers, to, shared.arrays.place(array, index)?.to_bits());
         }
+        Instruction::Array {
+            to,
+            array,
+            from,
+            function,
+        } => {
+            let array = uint(registers, array);
+            let Some(result) = shared.call_array(function, registers, array, from)? else {
+                return Ok(Some(Step::FreeUnused));
+            };
+            if function.has_result() {
+                set(registers, to, int_to_bits(result.cast_signed()));
+            }
+        }
         _ => return Err(Stop::Broken),
     }
-    Ok(true)
+    Ok(None)
 }
 
 #[cfg(test)]

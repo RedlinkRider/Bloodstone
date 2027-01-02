@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// Modules that every stage may use. They use no stage themselves.
 const SHARED: &[&str] = &[
+    "array",
     "bytecode",
     "double",
     "error",
