@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
+use super::arrays::Arrays;
 use super::convert::{Arguments, Returned};
 use super::names::SessionNames;
 use super::natives::{Call, LinkError, Natives, Run};
@@ -38,12 +39,13 @@ impl<H> Session<H> {
     ) -> Result<Self, LinkError> {
         let bytecode = &program.loaded().bytecode;
         let texts = Texts::new(bytecode.texts.clone());
+        let arrays = Arrays::new(bytecode.layouts.clone());
         let names = SessionNames::new(bytecode.names.clone());
         Ok(Self {
             program: program.clone(),
             natives: natives.link(program.loaded())?,
             limits,
-            machine: Machine::new(texts, names),
+            machine: Machine::new(texts, arrays, names),
         })
     }
 
@@ -149,21 +151,25 @@ impl<H> Session<H> {
     /// and the next call goes on with the others. The [limits](Limits) hold for
     /// all of them together.
     pub fn collect(&mut self, host: &mut H) -> Result<(), CallError> {
-        let texts = self.machine.shared.texts.bytes();
+        let shared = &self.machine.shared;
+        let others = shared.texts.bytes() + shared.arrays.bytes();
         // Names are never freed, so they only leave less memory for the rest.
         let memory = self.limits.memory;
         let memory = memory.saturating_sub(self.machine.shared.names.bytes());
-        if !self.machine.objects().is_due(texts, memory) {
+        if !self.machine.objects().is_due(others, memory) {
             return Ok(());
         }
         let program = self.program.clone();
         let loaded = program.loaded();
-        let mut dying = self.machine.objects_mut().sweep(&loaded.bytecode);
-        self.machine.free_texts(&loaded.bytecode, 0);
         let shared = &mut self.machine.shared;
+        let arrays = &mut shared.arrays;
+        let mut dying = shared.objects.sweep(arrays, &loaded.bytecode);
+        self.machine.free_unused(&loaded.bytecode, 0);
+        let shared = &mut self.machine.shared;
+        let numbers = dying.iter().copied();
         let fields = shared
             .objects
-            .text_fields(&loaded.bytecode, dying.iter().copied());
+            .fields(&loaded.bytecode, numbers, |it| &it.texts);
         // These go together with the objects that die now.
         let unused = fields.map(|it| shared.texts.bytes_of(it)).sum();
         shared.objects.used += shared.texts.bytes().saturating_sub(unused);

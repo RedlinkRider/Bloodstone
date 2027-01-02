@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use super::super::arrays::Arrays;
 use super::super::natives::{Call, Natives};
 use super::super::out::Out;
 use super::super::program::Program;
@@ -15,7 +16,9 @@ use crate::names::NameValue;
 use crate::parse::parse;
 use crate::resolve::{Index, resolve};
 use crate::source::{Sources, Span};
-use crate::types::{ClassId, FunctionId, Parameter, References, Signature, Type};
+use crate::types::{
+    ArrayLayout, ClassId, FunctionId, LayoutId, Parameter, References, Signature, Type,
+};
 
 fn compiled(functions: &str) -> Program {
     of_script(&format!("class T {{ {functions} }}"))
@@ -61,11 +64,18 @@ fn assembled(parameters: usize, registers: usize, instructions: Vec<Instruction>
         is_abstract: false,
         code: Some(code),
     };
+    let mut pair = class("Pair", 2);
+    pair.references.arrays.push(1);
     let bytecode = Bytecode {
-        classes: vec![class("Empty", 0), class("Pair", 2)],
+        classes: vec![class("Empty", 0), pair],
         functions: vec![function],
         texts: Arc::default(),
         names: Arc::default(),
+        layouts: Arc::new(vec![ArrayLayout {
+            width: 1,
+            size: Some(100),
+            references: References::default(),
+        }]),
     };
     Program::new(Index::default(), bytecode, Sources::default())
 }
@@ -1200,4 +1210,86 @@ fn texts_of_the_host_are_not_freed_for_each_other() {
 fn the_result_of_the_loop_is_small() {
     assert!(size_of::<Stop>() <= 16);
     assert!(size_of::<Result<super::Step, Stop>>() <= 24);
+}
+
+/// Creates as many arrays as the first argument tells and keeps only the last one, and
+/// another one in an object.
+fn many_arrays() -> Program {
+    let (r0, r1, r2, r3) = (Register(0), Register(1), Register(2), Register(3));
+    let layout = LayoutId(0);
+    let load = |to| Instruction::LoadArray {
+        to,
+        object: r2,
+        field: 1,
+        layout,
+    };
+    let instructions = vec![
+        Instruction::New {
+            to: r2,
+            class: ClassId::new(1),
+        },
+        load(r3),
+        Instruction::LoadInt { to: r1, value: 0 },
+        Instruction::OpenArray { to: r1, layout },
+        Instruction::AddConstantInt {
+            to: r0,
+            from: r0,
+            value: -1,
+        },
+        Instruction::JumpIfNotZero {
+            value: r0,
+            target: 2,
+        },
+        // That of the object is still the same.
+        Instruction::Move { to: r1, from: r3 },
+        load(r3),
+        Instruction::SubInt {
+            to: r0,
+            left: r1,
+            right: r3,
+        },
+        Instruction::ReturnValue { from: r0 },
+    ];
+    let program = assembled(1, 4, instructions);
+    program.loaded().bytecode.verify().unwrap();
+    program
+}
+
+#[test]
+fn unused_arrays_are_freed_during_a_call() {
+    let program = many_arrays();
+    let machine = |max_memory| {
+        let mut machine = machine();
+        machine.shared.arrays = Arrays::new(program.loaded().bytecode.layouts.clone());
+        machine.shared.max_memory = max_memory;
+        machine
+    };
+    for is_always_due in [false, true] {
+        let mut machine = machine(8 * 1024);
+        ALWAYS_DUE.set(is_always_due);
+        let result = call(&mut machine, &program, &[1000]);
+        ALWAYS_DUE.set(false);
+        assert_eq!(result, Ok(0));
+        assert!(machine.shared.arrays.bytes() > 1600);
+    }
+    // Enough for the registers and one array, but not for a second one, and then not even
+    // for the first one.
+    for max_memory in [2048 + 1700, 2048 + 600] {
+        let result = call(&mut machine(max_memory), &program, &[1]);
+        assert_eq!(result, Err(Stop::Memory));
+    }
+}
+
+#[test]
+fn an_array_of_null_is_an_error() {
+    let to = Register(0);
+    let (object, field, layout) = (to, 1, LayoutId(0));
+    let load = Instruction::LoadArray {
+        to,
+        object,
+        field,
+        layout,
+    };
+    let program = assembled(1, 1, vec![load, Instruction::ReturnValue { from: to }]);
+    assert_eq!(call(&mut machine(), &program, &[0]), Err(Stop::NullObject));
 }

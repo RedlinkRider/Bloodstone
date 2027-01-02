@@ -2,6 +2,7 @@
 
 use std::cell::Cell;
 
+use super::arrays::{Arrays, use_array};
 use super::names::SessionNames;
 use super::natives::{Call, Run};
 use super::objects::{Objects, bytes as object_bytes};
@@ -100,10 +101,11 @@ pub struct Shared {
     pub(super) instructions_left: u64,
     pub(super) objects: Objects,
     pub(super) texts: Texts,
+    pub(super) arrays: Arrays,
     pub(super) names: SessionNames,
     /// How many bytes the registers of all running calls take.
     pub(super) register_bytes: usize,
-    /// The same for these and the objects, texts and names.
+    /// The same for these and the objects, texts, arrays and names.
     pub(super) max_memory: usize,
 }
 
@@ -111,6 +113,7 @@ impl Shared {
     /// How many more bytes may be used.
     pub(super) const fn available(&self) -> usize {
         let values = self.objects.bytes() + self.texts.bytes() + self.names.bytes();
+        let values = values + self.arrays.bytes();
         self.max_memory.saturating_sub(self.register_bytes + values)
     }
 }
@@ -129,9 +132,10 @@ struct Frame {
 pub(super) type Window = [u64; MAX_REGISTERS];
 
 impl Machine {
-    pub(super) fn new(texts: Texts, names: SessionNames) -> Self {
+    pub(super) fn new(texts: Texts, arrays: Arrays, names: SessionNames) -> Self {
         let shared = Shared {
             texts,
+            arrays,
             names,
             ..Shared::default()
         };
@@ -294,7 +298,7 @@ impl Machine {
         Ok(())
     }
 
-    /// Makes sure that so many bytes may be used, if need be by freeing texts that
+    /// Makes sure that so many bytes may be used, if need be by freeing texts and arrays that
     /// none of the first `end` registers has.
     #[inline]
     fn make_available(
@@ -304,7 +308,7 @@ impl Machine {
         end: usize,
     ) -> Result<(), Stop> {
         if bytes > self.shared.available() {
-            self.look_for_texts(bytecode, end)?;
+            self.look_for_unused(bytecode, end)?;
             if bytes > self.shared.available() {
                 return Err(Stop::Memory);
             }
@@ -312,24 +316,45 @@ impl Machine {
         Ok(())
     }
 
-    /// Frees the texts that nothing needs any more, unless none is new. The running
-    /// functions have only the first `end` registers.
+    /// Frees the texts and arrays that nothing needs any more, unless none is new. The
+    /// running functions have only the first `end` registers.
     #[cold]
-    fn look_for_texts(&mut self, bytecode: &Bytecode, end: usize) -> Result<(), Stop> {
-        if !self.shared.texts.has_new() {
+    fn look_for_unused(&mut self, bytecode: &Bytecode, end: usize) -> Result<(), Stop> {
+        if !self.shared.texts.has_new() && self.shared.arrays.is_searched() {
             return Ok(());
         }
-        let count = self.free_texts(bytecode, end);
+        let count = self.free_unused(bytecode, end);
         self.shared.count_work(count * size_of::<u64>())
     }
 
-    /// Frees all texts that no object and none of the first `end` registers has.
-    /// Gives how many values it had to look at.
-    pub(super) fn free_texts(&mut self, bytecode: &Bytecode, end: usize) -> usize {
+    /// Frees all arrays that no object, no array and none of the first `end` registers
+    /// has, and then the texts in the same way. Gives how many values it had to look at.
+    // A register can have another number that only looks like that of an array. That one
+    // stays for now.
+    pub(super) fn free_unused(&mut self, bytecode: &Bytecode, end: usize) -> usize {
         let registers = self.registers.iter().take(end).copied();
-        let objects = &self.shared.objects;
-        let fields = objects.text_fields(bytecode, objects.numbers());
-        self.shared.texts.sweep(registers.chain(fields))
+        let Shared {
+            objects,
+            texts,
+            arrays,
+            ..
+        } = &mut self.shared;
+        let mut count = 0;
+        let mut is_reached = arrays.none_reached();
+        if !is_reached.is_empty() {
+            let fields = objects.fields(bytecode, objects.numbers(), |it| &it.arrays);
+            for value in registers.clone().chain(fields) {
+                count += 1;
+                // What the objects in them have is there anyway.
+                arrays.reach(value, &mut is_reached, |_| count += 1);
+            }
+        }
+        // Even without any, so that the search counts as done.
+        arrays.sweep(&is_reached);
+        let fields = objects.fields(bytecode, objects.numbers(), |it| &it.texts);
+        count += texts.sweep(registers.chain(fields).chain(arrays.texts()));
+        arrays.set_looked_at(count);
+        count
     }
 
     /// The same for the arguments of the next [`Self::call`], with the memory that
@@ -359,7 +384,7 @@ impl Machine {
         bytes: usize,
     ) -> Result<(), Stop> {
         if !self.shared.has_room(bytes)? {
-            self.look_for_texts(bytecode, end)?;
+            self.look_for_unused(bytecode, end)?;
             if !self.shared.has_room(bytes)? {
                 return Err(Stop::Memory);
             }
@@ -393,9 +418,9 @@ impl Machine {
                     self.make_available(bytecode, object_bytes(class_found.fields), end)?;
                     self.create(class, class_found, place)?;
                 }
-                Step::FreeTexts => {
+                Step::FreeUnused => {
                     let end = frame.base + MAX_REGISTERS;
-                    self.look_for_texts(bytecode, end)?;
+                    self.look_for_unused(bytecode, end)?;
                 }
                 Step::IsClass(object, class, to) => {
                     let base = frame.base;
@@ -568,8 +593,8 @@ impl Machine {
 /// What the machine does between the instructions of a function.
 pub(super) enum Step {
     New(ClassId, Register),
-    /// Frees unused texts, so that the instruction can run again.
-    FreeTexts,
+    /// Frees unused texts and arrays, so that the instruction can run again.
+    FreeUnused,
     /// Whether an object is one of the class, with the register for the answer.
     IsClass(Register, ClassId, Register),
     /// The name of the class of an object, with the register for it.
@@ -726,14 +751,20 @@ fn run_function(
             | Instruction::Text { .. } => {
                 if !use_text(*instruction, registers, shared)? {
                     *next -= 1;
-                    return Ok(Step::FreeTexts);
+                    return Ok(Step::FreeUnused);
+                }
+            }
+            Instruction::OpenArray { .. } | Instruction::LoadArray { .. } => {
+                if !use_array(*instruction, registers, shared)? {
+                    *next -= 1;
+                    return Ok(Step::FreeUnused);
                 }
             }
             Instruction::Format { to, from, index } => {
                 let values = code.formats.get(index as usize).ok_or(Stop::Broken)?;
                 let Some(number) = shared.format(registers, from, values)? else {
                     *next -= 1;
-                    return Ok(Step::FreeTexts);
+                    return Ok(Step::FreeUnused);
                 };
                 set(registers, to, number.into());
             }

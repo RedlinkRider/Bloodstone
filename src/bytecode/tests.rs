@@ -6,7 +6,9 @@ use crate::names::{NameValue, Names};
 use crate::quaternion::QuatFunction;
 use crate::source::{Sources, Span};
 use crate::text::{Joined, TextFunction, TextRelation};
-use crate::types::{ClassId, FunctionId, Parameter, References, Signature, TextId, Type};
+use crate::types::{
+    ArrayLayout, ClassId, FunctionId, LayoutId, Parameter, References, Signature, TextId, Type,
+};
 
 const R0: Register = Register(0);
 const R1: Register = Register(1);
@@ -64,6 +66,7 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         references: References {
             objects: vec![1],
             texts: vec![0],
+            arrays: Vec::new(),
         },
         virtuals: Arc::default(),
     };
@@ -78,6 +81,11 @@ fn program(registers: usize, instructions: &[Instruction]) -> Bytecode {
         ],
         texts: Arc::new(vec!["".as_bytes().into(), "a\nb".as_bytes().into()]),
         names: Arc::new(names),
+        layouts: Arc::new(vec![ArrayLayout {
+            width: 1,
+            size: None,
+            references: References::default(),
+        }]),
     }
 }
 
@@ -749,6 +757,72 @@ fn faulty_fields_are_refused() {
     assert!(bytecode.verify().is_ok());
     bytecode.classes[0].references.texts.push(2);
     assert!(bytecode.verify().is_err(), "no such field");
+}
+
+#[test]
+fn faulty_layouts_are_refused() {
+    let verified = |width, arrays: &[u16]| {
+        let mut bytecode = program(1, &[Instruction::ReturnValue { from: R0 }]);
+        bytecode.layouts = Arc::new(vec![ArrayLayout {
+            width,
+            size: None,
+            references: References {
+                arrays: arrays.to_vec(),
+                ..References::default()
+            },
+        }]);
+        bytecode.verify().is_ok()
+    };
+    assert!(verified(2, &[1]));
+    assert!(!verified(2, &[2]), "no such value");
+    assert!(!verified(0, &[]), "no width");
+}
+
+/// The instructions for whole arrays.
+fn with_arrays(to: Register, object: Register, layout: LayoutId) -> [Instruction; 2] {
+    let field = 300;
+    [
+        Instruction::OpenArray { to, layout },
+        Instruction::LoadArray {
+            to,
+            object,
+            field,
+            layout,
+        },
+    ]
+}
+
+#[test]
+fn the_listing_shows_arrays() {
+    let mut code = with_arrays(R1, R2, LayoutId(0)).to_vec();
+    code.push(Instruction::ReturnValue { from: R0 });
+    let bytecode = program(3, &code);
+    assert_eq!(bytecode.verify(), Ok(()));
+    let mut text = String::new();
+    let mut sources = Sources::default();
+    sources.add("a.zs", "class T {}").unwrap();
+    let function = &bytecode.functions[2];
+    bytecode.list(function, &sources, &mut text).unwrap();
+    let expected = "int T.One(int r0)
+   0  a.zs:1  array     r1, layout 0
+   1  a.zs:1  load.arr  r1 = r2[300], layout 0
+   2  a.zs:1  return    r0
+";
+    assert_eq!(text, expected);
+}
+
+#[test]
+fn faulty_arrays_are_refused() {
+    let verified = |to, object, layout| {
+        with_arrays(to, object, LayoutId(layout)).map(|instruction| {
+            let end = Instruction::ReturnValue { from: R0 };
+            program(2, &[instruction, end]).verify().is_ok()
+        })
+    };
+    assert_eq!(verified(R1, R1, 0), [true, true]);
+    assert_eq!(verified(R2, R1, 0), [false, false]);
+    assert_eq!(verified(R1, R2, 0), [true, false]);
+    assert_eq!(verified(R1, R1, 1), [false, false]);
 }
 
 #[test]

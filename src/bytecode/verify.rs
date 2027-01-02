@@ -21,13 +21,15 @@ impl Bytecode {
             }
         }
         for class in &self.classes {
-            let mut references = class
-                .references
-                .objects
-                .iter()
-                .chain(&class.references.texts);
-            if references.any(|it| usize::from(*it) >= class.fields) {
+            let mut fields = class.references.fields();
+            if fields.any(|it| usize::from(it) >= class.fields) {
                 return Err((FunctionId::new(0), "a class has a wrong field"));
+            }
+        }
+        for layout in &*self.layouts {
+            let mut fields = layout.references.fields();
+            if layout.width == 0 || fields.any(|it| usize::from(it) >= layout.width) {
+                return Err((FunctionId::new(0), "an array has a wrong layout"));
             }
         }
         let count = self.classes.len();
@@ -317,6 +319,12 @@ impl Bytecode {
                     let called = self.function(function).filter(|it| it.is_native());
                     fits(called, first, code.registers)
                 }
+                Instruction::OpenArray { to, layout } => {
+                    exists(to) && layout.index() < self.layouts.len()
+                }
+                Instruction::LoadArray {
+                    to, object, layout, ..
+                } => exists(to) && exists(object) && layout.index() < self.layouts.len(),
                 Instruction::Return => signature.results.is_empty(),
                 Instruction::ReturnValue { from } => signature.results_width() == 1 && exists(from),
                 Instruction::ReturnValues { first, count } => {

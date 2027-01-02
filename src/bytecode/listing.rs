@@ -509,6 +509,21 @@ impl Bytecode {
             Instruction::LoadPlace { to, place, field } => {
                 writeln!(out, "load.at   r{} = @r{}[{field}]", to.0, place.0)
             }
+            Instruction::OpenArray { to, layout } => {
+                writeln!(out, "array     r{}, layout {}", to.0, layout.0)
+            }
+            Instruction::LoadArray {
+                to,
+                object,
+                field,
+                layout,
+            } => {
+                writeln!(
+                    out,
+                    "load.arr  r{} = r{}[{field}], layout {}",
+                    to.0, object.0, layout.0
+                )
+            }
             Instruction::LoadPlaceObject { to, place, field } => {
                 writeln!(out, "obj.at    r{} = @r{}[{field}]", to.0, place.0)
             }

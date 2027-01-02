@@ -1,0 +1,262 @@
+//! The arrays of a session.
+
+use std::sync::Arc;
+
+use super::collect::LEAST_NEW;
+use super::run::{Shared, Stop, Window, get, set, uint};
+use crate::bytecode::Instruction;
+use crate::types::{ArrayLayout, LayoutId};
+
+/// All arrays that scripts have. Each has a number, which counts up from 1. Where a
+/// script declares one, a field or register holds that number, or 0 until the array is
+/// used for the first time.
+#[derive(Debug, Default)]
+pub(super) struct Arrays {
+    /// Those of the program.
+    layouts: Arc<Vec<ArrayLayout>>,
+    places: Vec<Entry>,
+    /// The places of arrays that are gone.
+    free: Vec<u32>,
+    /// How much memory all of them take.
+    bytes: usize,
+    /// How much they took after the last search for unused ones.
+    used: usize,
+    /// How many values that search looked at.
+    looked_at: usize,
+    /// Whether none was made and none has grown since then.
+    is_searched: bool,
+}
+
+#[derive(Debug)]
+struct Entry {
+    layout: LayoutId,
+    is_used: bool,
+    /// Those of each element in a row.
+    values: Vec<u64>,
+}
+
+/// What an array takes besides its values, with some room for the administration of
+/// the memory.
+const ARRAY_BYTES: usize = size_of::<Entry>() + 16;
+
+const fn bytes_for(values: usize) -> usize {
+    values
+        .saturating_mul(size_of::<u64>())
+        .saturating_add(ARRAY_BYTES)
+}
+
+impl Arrays {
+    pub(super) fn new(layouts: Arc<Vec<ArrayLayout>>) -> Self {
+        Self {
+            layouts,
+            ..Self::default()
+        }
+    }
+
+    pub(super) const fn bytes(&self) -> usize {
+        self.bytes
+    }
+
+    pub(super) const fn is_searched(&self) -> bool {
+        self.is_searched
+    }
+
+    /// The array with the number that a field or register holds. 0 has none.
+    fn entry(&self, number: u64) -> Option<(usize, &Entry)> {
+        let place = usize::try_from(number).ok()?.checked_sub(1)?;
+        let entry = self.places.get(place).filter(|it| it.is_used)?;
+        Some((place, entry))
+    }
+
+    fn layout(&self, id: LayoutId) -> Result<&ArrayLayout, Stop> {
+        self.layouts.get(id.index()).ok_or(Stop::Broken)
+    }
+
+    /// Creates an array whose elements are all 0. There has to be memory for it.
+    fn create(&mut self, layout: LayoutId) -> Result<u32, Stop> {
+        let entry = Entry {
+            layout,
+            is_used: true,
+            values: vec![0; self.layout(layout)?.values()],
+        };
+        self.bytes += bytes_for(entry.values.capacity());
+        self.is_searched = false;
+        if let Some(number) = self.free.pop() {
+            let place = self.places.get_mut((number as usize).saturating_sub(1));
+            *place.ok_or(Stop::Broken)? = entry;
+            return Ok(number);
+        }
+        self.places.push(entry);
+        u32::try_from(self.places.len()).map_err(|_| Stop::Memory)
+    }
+
+    /// Whether it is time to look for unused arrays before another one is made or
+    /// grows by so many bytes. Right after a search it never is.
+    fn is_due(&self, bytes: usize, available: usize) -> bool {
+        #[cfg(test)]
+        if !self.is_searched && super::texts::ALWAYS_DUE.get() {
+            return true;
+        }
+        // So that searching takes no more time than making them.
+        let worth = (self.looked_at * size_of::<u64>()).max(LEAST_NEW);
+        let most = self.used.saturating_add(self.used.max(worth));
+        !self.is_searched && (self.bytes.saturating_add(bytes) > most || bytes > available)
+    }
+
+    /// Marks for a search that no array is known to be needed yet.
+    pub(super) fn none_reached(&self) -> Vec<bool> {
+        vec![false; self.places.len()]
+    }
+
+    /// Marks the array with this number and those that are its elements, if it is one.
+    /// Calls `use_object` for each value in them that holds an object.
+    pub(super) fn reach(
+        &mut self,
+        number: u64,
+        is_reached: &mut [bool],
+        mut use_object: impl FnMut(&mut u64),
+    ) {
+        // They wait in a list, as an array can have very many.
+        let mut waiting = vec![number];
+        while let Some(number) = waiting.pop() {
+            let Some((place, _)) = self.entry(number) else {
+                continue;
+            };
+            let mark = is_reached.get_mut(place);
+            let is_new = mark.is_some_and(|it| !std::mem::replace(it, true));
+            let Some(entry) = self.places.get_mut(place).filter(|_| is_new) else {
+                continue;
+            };
+            let Some(layout) = self.layouts.get(entry.layout.index()) else {
+                continue;
+            };
+            let references = &layout.references;
+            if references.arrays.is_empty() && references.objects.is_empty() {
+                continue;
+            }
+            for element in entry.values.chunks_mut(layout.width.max(1)) {
+                for index in &references.arrays {
+                    waiting.extend(element.get(usize::from(*index)).filter(|it| **it != 0));
+                }
+                for index in &references.objects {
+                    element
+                        .get_mut(usize::from(*index))
+                        .map(&mut use_object)
+                        .unwrap_or_default();
+                }
+            }
+        }
+    }
+
+    /// How much memory the marked arrays take.
+    pub(super) fn bytes_of(&self, is_reached: &[bool]) -> usize {
+        let marked = self.places.iter().zip(is_reached).filter(|it| *it.1);
+        marked.map(|it| bytes_for(it.0.values.capacity())).sum()
+    }
+
+    /// Frees all arrays but the marked ones.
+    pub(super) fn sweep(&mut self, is_reached: &[bool]) {
+        for ((number, entry), is_reached) in (1..).zip(&mut self.places).zip(is_reached) {
+            if entry.is_used && !is_reached {
+                self.bytes -= bytes_for(entry.values.capacity());
+                entry.values = Vec::new();
+                entry.is_used = false;
+                self.free.push(number);
+            }
+        }
+        self.used = self.bytes;
+        self.is_searched = true;
+    }
+
+    /// Notes how many values a search looked at, which did not only go through arrays.
+    pub(super) const fn set_looked_at(&mut self, count: usize) {
+        self.looked_at = count;
+    }
+
+    /// The values of all elements that hold texts. For each array there is also a 0, so
+    /// that the number of values tells how much work it was.
+    pub(super) fn texts(&self) -> impl Iterator<Item = u64> {
+        let found = self.places.iter().filter(|it| it.is_used);
+        found.flat_map(|entry| {
+            let layout = self.layouts.get(entry.layout.index());
+            let layout = layout.filter(|it| !it.references.texts.is_empty());
+            let values = layout.into_iter().flat_map(|layout| {
+                let elements = entry.values.chunks(layout.width.max(1));
+                elements.flat_map(|element| {
+                    let texts = layout.references.texts.iter();
+                    texts.filter_map(|it| element.get(usize::from(*it)).copied())
+                })
+            });
+            std::iter::once(0).chain(values)
+        })
+    }
+}
+
+impl Shared {
+    /// Whether an array can be made or grow by so many bytes. If not, unused ones have
+    /// to be freed first.
+    fn has_room_for_array(&self, bytes: usize) -> Result<bool, Stop> {
+        let available = self.available();
+        if self.arrays.is_due(bytes, available) {
+            return Ok(false);
+        }
+        if bytes > available {
+            return Err(Stop::Memory);
+        }
+        Ok(true)
+    }
+
+    /// The array whose number this is, or a new one for 0. Without one, unused arrays have
+    /// to be freed first.
+    fn opened(&mut self, number: u64, layout: LayoutId) -> Result<Option<u64>, Stop> {
+        if number != 0 {
+            return Ok(Some(number));
+        }
+        let values = self.arrays.layout(layout)?.values();
+        if !self.has_room_for_array(bytes_for(values))? {
+            return Ok(None);
+        }
+        self.count_new(values.saturating_mul(size_of::<u64>()))?;
+        Ok(Some(self.arrays.create(layout)?.into()))
+    }
+}
+
+/// Carries out an instruction that works with arrays. Gives `false` if it did nothing,
+/// as unused arrays have to be freed first.
+// On its own, so that the loop stays small for all other instructions.
+#[inline(never)]
+pub(super) fn use_array(
+    instruction: Instruction,
+    registers: &mut Window,
+    shared: &mut Shared,
+) -> Result<bool, Stop> {
+    match instruction {
+        Instruction::OpenArray { to, layout } => {
+            let Some(number) = shared.opened(get(registers, to), layout)? else {
+                return Ok(false);
+            };
+            set(registers, to, number);
+        }
+        Instruction::LoadArray {
+            to,
+            object,
+            field,
+            layout,
+        } => {
+            let object = uint(registers, object);
+            let before = shared.objects.field(object, field)?;
+            let Some(number) = shared.opened(before, layout)? else {
+                return Ok(false);
+            };
+            if before == 0 {
+                shared.objects.set_field(object, field, number)?;
+            }
+            set(registers, to, number);
+        }
+        _ => return Err(Stop::Broken),
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests;

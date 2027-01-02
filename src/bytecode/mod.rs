@@ -12,7 +12,9 @@ use crate::names::{NameValue, Names};
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
 use crate::text::{Joined, TextFunction, TextRelation};
-use crate::types::{ClassId, FunctionId, Parameter, References, Signature, TextId, Type};
+use crate::types::{
+    ArrayLayout, ClassId, FunctionId, LayoutId, Parameter, References, Signature, TextId, Type,
+};
 
 /// How many registers a function can have, since a [`Register`] is one byte.
 pub(crate) const MAX_REGISTERS: usize = 256;
@@ -28,6 +30,8 @@ pub(crate) struct Bytecode {
     pub(crate) texts: Arc<Vec<Arc<[u8]>>>,
     /// The names that are known while loading.
     pub(crate) names: Arc<Names>,
+    /// Each at the place that its [`LayoutId`] names.
+    pub(crate) layouts: Arc<Vec<ArrayLayout>>,
 }
 
 /// What the virtual machine has to know of a class.
@@ -39,7 +43,7 @@ pub(crate) struct Class {
     pub(crate) parent: Option<ClassId>,
     /// How many fields its objects have, those of its parents included.
     pub(crate) fields: usize,
-    /// Which of the fields that it declares itself hold objects or texts. Those
+    /// Which of the fields that it declares itself hold objects, texts or arrays. Those
     /// of its parents are only there, or a short script could fill the memory.
     pub(crate) references: References,
     /// The virtual functions of its objects, each at its place.
@@ -614,6 +618,21 @@ pub(crate) enum Instruction {
         from: Register,
         width: u8,
     },
+    /// Makes sure that `to` has the number of an array, by creating one if it is 0.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    OpenArray {
+        to: Register,
+        layout: LayoutId,
+    },
+    /// Sets `to` to the number of the array in a field, after doing the same there.
+    /// Ends the call if `object` is `null`.
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    LoadArray {
+        to: Register,
+        object: Register,
+        field: u16,
+        layout: LayoutId,
+    },
     /// Ends the call with an error if the place is a register of this function. It
     /// stands before the place is returned.
     CheckPlace {
@@ -796,6 +815,7 @@ impl Instruction {
             | Self::LoadPlace { to, .. }
             | Self::LoadPlaceObject { to, .. }
             | Self::LoadPlaces { to, .. }
+            | Self::LoadArray { to, .. }
             | Self::IsNotZeroDouble { to, .. } => Some(to),
             _ => None,
         }

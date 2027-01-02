@@ -1,0 +1,242 @@
+use super::super::place::Place;
+use super::super::run::Machine;
+use super::*;
+use crate::bytecode::{Bytecode, Class, MAX_REGISTERS};
+use crate::types::{ClassId, References};
+
+const GROWING: LayoutId = LayoutId(0);
+const OF_OBJECTS: LayoutId = LayoutId(1);
+/// Two arrays of objects.
+const OF_ARRAYS: LayoutId = LayoutId(2);
+/// Two elements with a text, an object and an array of objects each.
+const OF_ALL: LayoutId = LayoutId(3);
+
+fn shared() -> Shared {
+    let layout = |width, size, references| ArrayLayout {
+        width,
+        size,
+        references,
+    };
+    let references = |objects: &[u16], texts: &[u16], arrays: &[u16]| References {
+        objects: objects.to_vec(),
+        texts: texts.to_vec(),
+        arrays: arrays.to_vec(),
+    };
+    let layouts = vec![
+        layout(1, None, references(&[], &[], &[])),
+        layout(1, Some(3), references(&[0], &[], &[])),
+        layout(1, Some(2), references(&[], &[], &[0])),
+        layout(3, Some(2), references(&[1], &[0], &[2])),
+    ];
+    Shared {
+        instructions_left: 1000,
+        arrays: Arrays::new(Arc::new(layouts)),
+        max_memory: 1000,
+        ..Shared::default()
+    }
+}
+
+fn open(shared: &mut Shared, layout: LayoutId) -> u64 {
+    shared.opened(0, layout).unwrap().unwrap()
+}
+
+fn set_all(shared: &mut Shared, number: u64, values: &[u64]) {
+    let place = shared.arrays.entry(number).unwrap().0;
+    shared.arrays.places[place].values = values.to_vec();
+}
+
+/// Frees all but these, and gives the objects that were found in them.
+fn keep(shared: &mut Shared, numbers: &[u64]) -> Vec<u64> {
+    let mut is_reached = shared.arrays.none_reached();
+    let mut objects = Vec::new();
+    for number in numbers {
+        let reach = |it: &mut u64| objects.push(*it);
+        shared.arrays.reach(*number, &mut is_reached, reach);
+    }
+    shared.arrays.sweep(&is_reached);
+    objects
+}
+
+/// A class whose objects have an array in their second field.
+fn with_owner() -> Bytecode {
+    let owner = Class {
+        name: "Owner".into(),
+        value: None,
+        parent: None,
+        fields: 2,
+        references: References {
+            arrays: vec![1],
+            ..References::default()
+        },
+        virtuals: Arc::default(),
+    };
+    Bytecode {
+        classes: vec![owner],
+        ..Bytecode::default()
+    }
+}
+
+#[test]
+fn an_array_is_made_only_once() {
+    let mut shared = shared();
+    let first = open(&mut shared, GROWING);
+    assert_eq!(first, 1);
+    assert_eq!(shared.opened(first, GROWING), Ok(Some(first)));
+    assert_eq!(shared.arrays.bytes(), ARRAY_BYTES);
+    assert_eq!(open(&mut shared, OF_OBJECTS), 2);
+    assert_eq!(shared.arrays.entry(2).unwrap().1.values, [0; 3]);
+    assert_eq!(shared.arrays.bytes(), 2 * ARRAY_BYTES + 3 * 8);
+}
+
+#[test]
+fn numbers_of_unused_arrays_are_used_again() {
+    let mut shared = shared();
+    for number in 1..5 {
+        assert_eq!(open(&mut shared, OF_OBJECTS), number);
+    }
+    let bytes = shared.arrays.bytes();
+    keep(&mut shared, &[0, 1, 3, 99, u64::MAX]);
+    assert_eq!(shared.arrays.bytes(), bytes / 2);
+    assert_eq!(shared.arrays.used, bytes / 2);
+    assert!(shared.arrays.entry(2).is_none());
+    keep(&mut shared, &[1, 2, 3]);
+    assert_eq!(shared.arrays.bytes(), bytes / 2);
+    let numbers = [0; 3].map(|_| open(&mut shared, OF_OBJECTS));
+    assert_eq!(numbers, [4, 2, 5]);
+}
+
+#[test]
+fn elements_are_found_again() {
+    let mut shared = shared();
+    let layouts = [
+        OF_ALL, OF_ARRAYS, OF_OBJECTS, OF_OBJECTS, OF_OBJECTS, GROWING,
+    ];
+    let numbers = layouts.map(|it| open(&mut shared, it));
+    assert_eq!(numbers, [1, 2, 3, 4, 5, 6]);
+    set_all(&mut shared, 1, &[11, 12, 3, 14, 15, 0]);
+    set_all(&mut shared, 2, &[3, 4]);
+    set_all(&mut shared, 3, &[31, 32, 33]);
+    set_all(&mut shared, 4, &[41, 42, 43]);
+    set_all(&mut shared, 6, &[61]);
+    let texts = |shared: &Shared| -> Vec<u64> {
+        let texts = shared.arrays.texts();
+        texts.filter(|it| *it != 0).collect()
+    };
+    assert_eq!(texts(&shared), [11, 14]);
+
+    // The array with the number 3 is only gone through once.
+    assert_eq!(keep(&mut shared, &[1, 2]), [12, 15, 31, 32, 33, 41, 42, 43]);
+    assert!(shared.arrays.entry(5).is_none());
+    assert_eq!(keep(&mut shared, &[2]), [41, 42, 43, 31, 32, 33]);
+    assert_eq!(texts(&shared), []);
+    assert!(shared.arrays.entry(6).is_none());
+}
+
+#[test]
+fn a_search_comes_before_an_error() {
+    let mut shared = shared();
+    shared.max_memory = bytes_for(3);
+    let first = open(&mut shared, OF_OBJECTS);
+    assert_eq!(shared.opened(0, GROWING), Ok(None));
+    keep(&mut shared, &[first]);
+    assert_eq!(shared.opened(0, GROWING), Err(Stop::Memory));
+    keep(&mut shared, &[]);
+    assert_eq!(shared.arrays.bytes(), 0);
+    assert_eq!(shared.opened(0, GROWING), Ok(Some(1)));
+}
+
+#[test]
+fn a_search_is_due_once_as_much_is_new_as_was_in_use() {
+    let mut shared = shared();
+    let due = |shared: &Shared, bytes| shared.arrays.is_due(bytes, usize::MAX);
+    assert!(!due(&shared, LEAST_NEW));
+    assert!(due(&shared, LEAST_NEW + 1));
+    shared.arrays.used = LEAST_NEW * 2;
+    assert!(!due(&shared, LEAST_NEW * 4));
+    assert!(due(&shared, LEAST_NEW * 4 + 1));
+    shared.arrays.set_looked_at(LEAST_NEW);
+    assert!(!due(&shared, LEAST_NEW * 10));
+    assert!(due(&shared, LEAST_NEW * 10 + 1));
+}
+
+#[test]
+fn a_large_array_counts_as_work() {
+    let mut shared = shared();
+    // For its 6 values, 560 bytes count.
+    shared.instructions_left = 17;
+    open(&mut shared, OF_ALL);
+    assert_eq!(shared.instructions_left, 0);
+    assert_eq!(shared.opened(0, OF_ALL), Err(Stop::Instructions));
+}
+
+#[test]
+fn objects_in_an_array_live_as_long_as_its_owner() {
+    let mut shared = shared();
+    let bytecode = with_owner();
+    for number in 1..=5 {
+        let created = shared.objects.create(ClassId::new(0), 2);
+        assert_eq!(created, Ok(number));
+    }
+    // 1 has 2 and 3, and 4 has 5.
+    for (object, elements) in [(1, [2, 3, 0]), (4, [5, 0, 0])] {
+        let array = open(&mut shared, OF_OBJECTS);
+        set_all(&mut shared, array, &elements);
+        shared.objects.set_field(object, 1, array).unwrap();
+    }
+    open(&mut shared, OF_OBJECTS);
+    shared.objects.set_destroyed(3);
+    let kept = shared.objects.object(1).unwrap();
+    shared.objects.keep(kept).unwrap();
+
+    let sweep = |shared: &mut Shared| shared.objects.sweep(&mut shared.arrays, &bytecode);
+    let values = |shared: &Shared, number| Some(shared.arrays.entry(number)?.1.values.clone());
+    assert_eq!(sweep(&mut shared), [5, 4]);
+    let one = bytes_for(3);
+    assert_eq!(shared.arrays.bytes(), 2 * one);
+    let object = super::super::objects::bytes(2);
+    assert_eq!(shared.objects.used, 2 * object + one);
+    assert_eq!(shared.objects.born(3), 0);
+    assert_eq!(values(&shared, 1), Some(vec![2, 0, 0]));
+    assert_eq!(values(&shared, 2), Some(vec![5, 0, 0]));
+    assert_eq!(values(&shared, 3), None);
+
+    for number in [4, 5] {
+        shared.objects.set_destroyed(number);
+    }
+    assert!(sweep(&mut shared).is_empty());
+    assert_eq!(values(&shared, 2), None);
+    assert_eq!(shared.objects.bytes(), 2 * object);
+}
+
+#[test]
+fn arrays_and_their_texts_stay_while_something_has_them() {
+    let bytecode = with_owner();
+    let mut machine = Machine::default();
+    machine.shared = shared();
+    machine.shared.max_memory = 1 << 20;
+    machine.make_room(&bytecode, 0, 0).unwrap();
+    let mut text_bytes = Vec::new();
+    for number in 1..=3 {
+        let text = machine.shared.texts.add(vec![b'a'; 10]).unwrap().into();
+        assert_eq!(open(&mut machine.shared, OF_ALL), number);
+        set_all(&mut machine.shared, number, &[0, 0, 0, text, 0, 0]);
+        text_bytes.push(machine.shared.texts.bytes());
+    }
+    // A register has the first one and an object the second one.
+    machine.set_at(Place::Register(0), 1).unwrap();
+    assert_eq!(machine.shared.objects.create(ClassId::new(0), 2), Ok(1));
+    machine.shared.objects.set_field(1, 1, 2).unwrap();
+
+    let count = machine.free_unused(&bytecode, MAX_REGISTERS);
+    let arrays = &machine.shared.arrays;
+    assert_eq!(arrays.bytes(), 2 * bytes_for(6));
+    assert!(arrays.entry(3).is_none());
+    assert_eq!(machine.shared.texts.bytes(), text_bytes[1]);
+    assert!(count > MAX_REGISTERS);
+    assert_eq!(arrays.looked_at, count);
+
+    // No register counts any more.
+    machine.free_unused(&bytecode, 0);
+    assert_eq!(machine.shared.arrays.bytes(), bytes_for(6));
+    assert_eq!(machine.shared.texts.bytes(), text_bytes[0]);
+}

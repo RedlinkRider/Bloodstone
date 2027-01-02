@@ -1,5 +1,6 @@
 //! The last stage: running bytecode.
 
+mod arrays;
 mod collect;
 mod command;
 mod convert;

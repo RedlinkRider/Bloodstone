@@ -205,6 +205,7 @@ impl Field {
 pub(crate) struct References {
     pub(crate) objects: Vec<u16>,
     pub(crate) texts: Vec<u16>,
+    pub(crate) arrays: Vec<u16>,
 }
 
 impl References {
@@ -224,10 +225,47 @@ impl References {
         let moved = |it: &u16| u16::try_from(first + usize::from(*it)).ok();
         self.objects.extend(part.objects.iter().filter_map(moved));
         self.texts.extend(part.texts.iter().filter_map(moved));
+        self.arrays.extend(part.arrays.iter().filter_map(moved));
     }
 
     pub(crate) const fn count(&self) -> usize {
-        self.objects.len() + self.texts.len()
+        self.objects.len() + self.texts.len() + self.arrays.len()
+    }
+
+    /// All of them.
+    pub(crate) fn fields(&self) -> impl Iterator<Item = u16> {
+        let fields = self.objects.iter().chain(&self.texts).chain(&self.arrays);
+        fields.copied()
+    }
+}
+
+/// How the elements of an array lie in memory. Arrays of several types can share one.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ArrayLayout {
+    /// How many values in a row each element takes.
+    pub(crate) width: usize,
+    /// How many elements there are. Missing if that can change, and then there are none
+    /// at the start.
+    pub(crate) size: Option<u32>,
+    /// Which values of an element hold what has to be found again.
+    pub(crate) references: References,
+}
+
+impl ArrayLayout {
+    /// How many values a new array has.
+    pub(crate) fn values(&self) -> usize {
+        let size = self.size.map_or(0, |it| it as usize);
+        size.saturating_mul(self.width)
+    }
+}
+
+/// The number of a layout among all of the program.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LayoutId(pub(crate) u16);
+
+impl LayoutId {
+    pub(crate) const fn index(self) -> usize {
+        self.0 as usize
     }
 }
 
