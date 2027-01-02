@@ -157,14 +157,18 @@ impl Checker<'_, '_> {
         Some((value, self.type_of(checked.id)))
     }
 
-    /// The value of an expression that has to be a constant and fit a type.
-    pub(super) fn known_as(&mut self, root: Root, needed: Type) -> Option<Constant> {
+    /// The value of a `case`, if the value of its `switch` can be equal to it.
+    pub(super) fn case(&mut self, root: Root, has_names: bool) -> Option<i32> {
         let checked = self.root(root)?;
-        if self.constant(checked.id).is_none() {
-            return self.not_known(root);
-        }
-        let fits = self.expect(checked.id, needed);
-        self.constant(checked.id).filter(|_| fits)
+        let value = match self.constant(checked.id) {
+            Some(Constant::Name(name)) => name.0.cast_signed(),
+            Some(_) if !self.expect(checked.id, Type::Int) => return None,
+            Some(_) => self.constant(checked.id)?.int(),
+            None => return self.not_known(root),
+        };
+        // No name and the number 0 are equal, other names and numbers never.
+        let fits = has_names == self.is_name(checked.id) || value == 0;
+        fits.then_some(value)
     }
 
     /// The value and type of an expression that is the default of a parameter.

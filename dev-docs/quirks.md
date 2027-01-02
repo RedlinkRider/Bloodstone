@@ -871,6 +871,10 @@ class B { const X = A; const A = 2 + 3; }
 
 If the value of a `switch` is a constant, UZDoom never goes to `default`, and skips a case that matches if it is the first. Bloodstone treats it like any other value.
 
+### Names beside numbers in a switch
+
+`case 0` matches the name `'None'`, and `case 'None'` the number 0, in UZDoom and in Bloodstone. UZDoom also lets every other name match the number under which it stores the name, which a script cannot know. In Bloodstone, other names and numbers never match.
+
 ### Jumps out of a switch
 
 `continue` in a `switch` that stands in no loop crashes UZDoom while loading, as does a `break` in an `if` if the function then ends without `return`. Bloodstone reports an error.

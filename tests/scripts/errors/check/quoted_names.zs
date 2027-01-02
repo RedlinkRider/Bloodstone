@@ -57,7 +57,10 @@ class QuotedNames
 
 	static void Passed(string s, name n)
 	{
-		switch (n) {} // ERROR: expected an `int`, found a `name`
+		switch (n) { case "KIWI": break; } // ERROR: expected an `int`, found a `string`
+		switch (n) { case n: break; } // ERROR: this is not known while loading, so it cannot be a constant
+		switch (n) { case null: break; } // ERROR: expected an `int`, found `null`
+		switch (s) { case 'Kiwi': break; } // ERROR: expected an `int`, found a `string`
 		s += n; // ERROR: this operator needs a number, not a text
 		Count(n); // ERROR: expected an `int`, found a `name`
 		Change(s); // ERROR: an `out` parameter needs exactly a `name`, found a `string`

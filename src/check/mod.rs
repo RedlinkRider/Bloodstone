@@ -529,7 +529,15 @@ impl<'all, 'text> Checker<'all, 'text> {
         body: &parsed::Block<'_>,
     ) -> Option<Statement> {
         // QUIRK(a-switch-compares-whole-numbers): seen in UZDoom 5.0.4.
-        let value = self.root(value).map(|it| self.converted(it, Type::Int));
+        let value = self.root(value);
+        let has_names = value.as_ref().is_some_and(|it| self.is_name(it.id));
+        let value = value.map(|it| {
+            if has_names {
+                it
+            } else {
+                self.converted(it, Type::Int)
+            }
+        });
         let (mut cases, mut otherwise) = (BTreeMap::new(), None);
         let mut statements = Vec::new();
         self.open.push(Open {
@@ -541,8 +549,8 @@ impl<'all, 'text> Checker<'all, 'text> {
             // Seen in UZDoom 5.0.4.
             match statement {
                 parsed::Statement::Case(_, Some(root)) => {
-                    if let Some(value) = self.known_as(*root, Type::Int) {
-                        cases.insert(value.int(), statements.len());
+                    if let Some(value) = self.case(*root, has_names) {
+                        cases.insert(value, statements.len());
                     }
                 }
                 parsed::Statement::Case(_, None) => otherwise = Some(statements.len()),
