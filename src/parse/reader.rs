@@ -164,7 +164,7 @@ impl<'text, 'errors> Reader<'text, 'errors> {
         Err(Failed)
     }
 
-    fn next_text(&self) -> &'text str {
+    pub(super) fn next_text(&self) -> &'text str {
         let index = |position: u32| usize::try_from(position.saturating_sub(self.position)).ok();
         let span = self.span();
         let range = index(span.start).zip(index(span.end));

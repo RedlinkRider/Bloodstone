@@ -8,7 +8,7 @@ class Results
 	static void D() { int a; [a, a]; } // ERROR: expected `=`, found `;`
 	static void E() { let [a] = Two(); } // ERROR: only several variables stand in square brackets
 	static void F() { let [a, 5] = Two(); } // ERROR: expected the name of the variable, found `5`
-	static void G() { int [a, b] = Two(); } // ERROR: `[` is not supported yet
+	static void G() { int [a, b] = Two(); } // ERROR: expected `]`, found `,`
 	static void H() { for (let [a, b] = Two(); a < 3; a++) {} } // ERROR: expected the name of the variable, found `[`
 	static void I() { int a, b; for ([a, b] = Two(); a < 3; a++) {} } // ERROR: expected a value, found `[`
 	static int, int Fine() { int a, b; [a, b] = Fine(); let [c, d] = Fine(); return a, b; }

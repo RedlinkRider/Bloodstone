@@ -15,7 +15,7 @@ use crate::bytecode::MAX_REGISTERS;
 use crate::error::{Errors, quoted};
 use crate::maths::BuiltIn;
 use crate::names::{NameId, Names};
-use crate::parse::tree::{self, Modifier, Name, Root, Tree, TypeName};
+use crate::parse::tree::{self, Modifier, Name, Root, Sizes, Tree, TypeName};
 use crate::quaternion::QuatFunction;
 use crate::text::TextFunction;
 use crate::types::{ClassId, Field, FunctionId, Parameter, Signature, Type};
@@ -402,6 +402,9 @@ impl<'text> Resolved<'text> {
         }
         let index = &self.index;
         let fields = class.fields.into_iter().map(|field| {
+            if !matches!(field.sizes, Sizes::One) {
+                errors.report(field.name.span, "arrays are not supported yet");
+            }
             let (name, class) = (field.type_name, Some(id));
             let result = index.type_named(name, &index.names, class, package, errors);
             (field, result)
@@ -506,8 +509,13 @@ impl Index {
         package: usize,
         errors: &mut Errors,
     ) -> Option<Type> {
-        let TypeName::Named(name) = type_name else {
-            return type_name.value();
+        let name = match type_name {
+            TypeName::Named(name) => name,
+            TypeName::Array(element) => {
+                errors.report(element.span, "arrays are not supported yet");
+                return None;
+            }
+            _ => return type_name.value(),
         };
         let id = names.find(name.text);
         if id.is_some_and(|it| self.is_type(class, package, it)) {
@@ -628,7 +636,7 @@ impl TypeName<'_> {
     /// The type of a value if ZScript has it by itself. `void` has none.
     const fn value(self) -> Option<Type> {
         match self {
-            Self::Void | Self::Named(_) => None,
+            Self::Void | Self::Array(_) | Self::Named(_) => None,
             Self::Bool => Some(Type::Bool),
             Self::Int => Some(Type::Int),
             Self::Uint => Some(Type::Uint),

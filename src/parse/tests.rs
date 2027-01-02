@@ -1,6 +1,6 @@
 use super::parse;
 use super::tree::{
-    BinaryOperator, Block, Body, Class, Constant, ExpressionId, ExpressionKind, Modifiers,
+    BinaryOperator, Block, Body, Class, Constant, ExpressionId, ExpressionKind, Modifiers, Sizes,
     Statement, Tree, TypeName, UnaryOperator,
 };
 use crate::error::Errors;
@@ -37,6 +37,9 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
             format!("({} is {})", shown(body, *object), shown(body, *class))
         }
         ExpressionKind::Member(object, name) => format!("{}.{}", shown(body, *object), name.text),
+        ExpressionKind::Index(array, index) => {
+            format!("{}<{}>", shown(body, *array), shown(body, *index))
+        }
         ExpressionKind::Call(function, arguments) => {
             let arguments = arguments.iter().map(|it| {
                 let name = it.name.map(|name| format!("{}: ", name.text));
@@ -121,7 +124,19 @@ fn shown(body: &Body<'_>, id: ExpressionId) -> String {
 fn short(type_name: TypeName<'_>) -> String {
     match type_name {
         TypeName::Named(name) => name.text.to_owned(),
+        TypeName::Array(name) => format!("array of {}", name.text),
         _ => format!("{type_name:?}"),
+    }
+}
+
+fn brackets(body: &Body<'_>, sizes: &Sizes) -> String {
+    match sizes {
+        Sizes::One => String::new(),
+        Sizes::Open => "[]".to_owned(),
+        Sizes::Given(sizes) => {
+            let sizes = sizes.iter().map(|it| format!("[{}]", shown(body, it.id)));
+            sizes.collect()
+        }
     }
 }
 
@@ -140,19 +155,25 @@ fn outline(text: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let tree = tree(text);
     for class in tree.classes {
-        outline_class("", class, text, &mut lines);
+        outline_class("", class, &tree.values, text, &mut lines);
     }
     for class in tree.extensions {
-        outline_class("extend ", class, text, &mut lines);
+        outline_class("extend ", class, &tree.values, text, &mut lines);
     }
     for mixin in tree.mixins {
-        outline_class("mixin ", mixin.class, text, &mut lines);
+        outline_class("mixin ", mixin.class, &mixin.values, text, &mut lines);
         lines.push(format!("values {}", mixin.values.expressions.len()));
     }
     lines
 }
 
-fn outline_class(before: &str, class: Class<'_>, text: &str, lines: &mut Vec<String>) {
+fn outline_class(
+    before: &str,
+    class: Class<'_>,
+    values: &Body<'_>,
+    text: &str,
+    lines: &mut Vec<String>,
+) {
     let at = |span: Span| &text[span.start as usize..span.end as usize];
     {
         assert_eq!(at(class.name.span), class.name.text);
@@ -164,13 +185,17 @@ fn outline_class(before: &str, class: Class<'_>, text: &str, lines: &mut Vec<Str
         lines.push(line.trim_end().to_owned());
         lines.extend(class.mixins.iter().map(|it| format!("mixin {}", it.text)));
         for inner in class.structs {
-            outline_class("inner ", inner, text, lines);
+            outline_class("inner ", inner, values, text, lines);
         }
         for field in class.fields {
             assert_eq!(at(field.name.span), field.name.text);
             let modifiers = words(&field.modifiers, text);
             let name = field.name.text;
-            lines.push(format!("{modifiers}{} {name}", short(field.type_name)));
+            let sizes = brackets(values, &field.sizes);
+            lines.push(format!(
+                "{modifiers}{} {name}{sizes}",
+                short(field.type_name)
+            ));
         }
         for function in class.functions {
             let parameters = function.parameters.iter();
@@ -212,11 +237,18 @@ fn block(body: &Body<'_>, block: &Block<'_>, text: &str, lines: &mut Vec<String>
                     let value = it
                         .value
                         .map(|value| format!(" = {}", shown(body, value.id)));
+                    let list = it.list.iter().map(|it| shown(body, it.id));
+                    let list = list.collect::<Vec<_>>().join(", ");
+                    let list = (!list.is_empty()).then(|| format!(" = {{{list}}}"));
+                    let type_name = match it.type_name {
+                        Some(array @ TypeName::Array(_)) => short(array),
+                        other => format!("{other:?}"),
+                    };
                     format!(
-                        "{:?} {}{}",
-                        it.type_name,
+                        "{type_name} {}{}{}",
                         it.name.text,
-                        value.unwrap_or_default()
+                        brackets(body, &it.sizes),
+                        value.or(list).unwrap_or_default()
                     )
                 });
                 shown.collect::<Vec<_>>().join(", ")
@@ -442,7 +474,7 @@ fn unusual_forms_are_accepted() {
 
 #[test]
 fn an_expression_comes_after_its_parts() {
-    let text = "class A { int F() { return (a - B.F(1, c)) + 2 == !d ? e && 1 : f = true; } }";
+    let text = "class A { int F() { return (a - B.F(1, c[3])) + 2 == !d ? e && 1 : f = true; } }";
     let mut tree = tree(text);
     let body = tree.classes[0].functions.remove(0).body.unwrap();
 
@@ -461,7 +493,9 @@ fn an_expression_comes_after_its_parts() {
             ExpressionKind::Conditional(condition, then, otherwise) => {
                 vec![*condition, *then, *otherwise]
             }
-            ExpressionKind::Logical(_, left, right) => vec![*left, *right],
+            ExpressionKind::Logical(_, left, right) | ExpressionKind::Index(left, right) => {
+                vec![*left, *right]
+            }
             ExpressionKind::Member(object, _) => vec![*object],
             ExpressionKind::Vector(parts) => parts.clone(),
             ExpressionKind::Call(function, arguments) => {
@@ -650,4 +684,35 @@ fn cases_are_statements_of_a_switch() {
         "end",
     ];
     assert_eq!(outline(text)[2..], expected);
+}
+
+#[test]
+fn arrays_are_declared_and_used() {
+    let text =
+        "class A { int a[2], b, c[N][1 + 2]; int[4] d, e[3]; ARRAY<Imp> f; Array < int > g[2];
+        void F(out array<string> names) {
+            Array<int> a, b[2]; int c[] = { 1, 2 + 3 }, d[2][3], e = 1; Imp f;
+            a[1] = b[0][c[2]].x[3]++; -a[1](2); [a[0], b] = F();
+        } }";
+    let expected = [
+        "class A",
+        "Int a[2]",
+        "Int b",
+        "Int c[N][(1 + 2)]",
+        "Int d[4]",
+        "Int e[3][4]",
+        "array of Imp f",
+        "array of int g[2]",
+        "Void F(out array of string names)",
+        "array of int a, array of int b[2]",
+        "Some(Int) c[] = {1, (2 + 3)}, Some(Int) d[2][3], Some(Int) e = 1",
+    ];
+    let lines = outline(text);
+    assert_eq!(lines[..11], expected);
+    let expected = [
+        "(a<1> = (b<0><c<2>>.x<3>++))",
+        "-a<1>[2]",
+        "[a[0], b] [a<0>, b] = F[]",
+    ];
+    assert_eq!(lines[12..], expected);
 }

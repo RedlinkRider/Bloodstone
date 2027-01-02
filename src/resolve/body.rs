@@ -9,7 +9,7 @@ use crate::error::{Errors, quoted};
 use crate::maths::BuiltIn;
 use crate::names::{NameId, Names};
 use crate::parse::tree::{
-    self, Argument, Block, ExpressionId, ExpressionKind, Name, Root, Statement, TypeName,
+    self, Argument, Block, ExpressionId, ExpressionKind, Name, Root, Sizes, Statement, TypeName,
 };
 use crate::quaternion::QuatFunction;
 use crate::source::Span;
@@ -175,6 +175,10 @@ impl<'all, 'text> Scope<'all, 'text> {
                 Statement::Block(block) => self.block(block),
                 Statement::Locals(locals) => {
                     for local in locals {
+                        if !matches!(local.sizes, Sizes::One) || !local.list.is_empty() {
+                            let message = "arrays are not supported yet";
+                            self.errors.report(local.name.span, message);
+                        }
                         // The value comes first: in `int x = x;` it is
                         // another `x`.
                         local.value.into_iter().for_each(|it| self.root(it));
@@ -318,6 +322,11 @@ impl<'all, 'text> Scope<'all, 'text> {
             }
             (ExpressionKind::Super, _) => {
                 let message = "`super` has to stand before a function, as in `Super.F()`";
+                self.errors.report(expression.span, message);
+                Meaning::Unknown
+            }
+            (ExpressionKind::Index(..), _) => {
+                let message = "arrays are not supported yet";
                 self.errors.report(expression.span, message);
                 Meaning::Unknown
             }

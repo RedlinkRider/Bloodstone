@@ -5,11 +5,14 @@ use super::statement::starts_statement;
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{
     BinaryOperator, Body, Class, Constant, Expression, ExpressionId, ExpressionKind, Field,
-    Function, Mixin, Modifier, Modifiers, Name, Parameter, Root, Tree, TypeName,
+    Function, Mixin, Modifier, Modifiers, Name, Parameter, Root, Sizes, Tree, TypeName,
     is_unsupported_type,
 };
 use crate::error::quoted;
 use crate::source::Span;
+
+/// The word before the type of the elements, as in `Array<int>`.
+pub(super) const ARRAY: &str = "array";
 
 /// What a class or struct is read as.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -278,18 +281,23 @@ impl<'text> Reader<'text, '_> {
         }
         let start = self.span();
         let mut results = vec![self.type_name("a variable or function")?];
+        let brackets = self.span();
+        let sizes = self.sizes(values)?;
         while self.accept(Sign::Comma) {
             results.push(self.type_name("the type of another result")?);
         }
         let name = self.name("the name of a variable or function")?;
         if self.accept(Sign::LeftRound) {
+            if !matches!(sizes, Sizes::One) {
+                return self.report(brackets, "a function cannot give an array");
+            }
             let function = self.function(name, modifiers, results, values)?;
             class.functions.push(function);
             return Ok(());
         }
         let message = match results[..] {
             [TypeName::Void] => "a variable cannot be `void`",
-            [type_name] => return self.fields(class, name, modifiers, type_name),
+            [type_name] => return self.fields(class, name, modifiers, (type_name, sizes), values),
             _ => "variables declared together have only one type",
         };
         self.report(start, message)
@@ -301,19 +309,27 @@ impl<'text> Reader<'text, '_> {
         class: &mut Class<'text>,
         mut name: Name<'text>,
         modifiers: Modifiers,
-        type_name: TypeName<'text>,
+        (type_name, inner): (TypeName<'text>, Sizes),
+        values: &mut Body<'text>,
     ) -> Parsed<()> {
         loop {
-            match self.peek() {
-                Some(TokenKind::Sign(Sign::LeftSquare)) => return self.unsupported(),
-                Some(TokenKind::Sign(Sign::Assign)) => {
-                    return self.fail("a variable of a class cannot have a value here");
+            let brackets = self.span();
+            // In `int[2] a[3]`, each of the 3 has 2 numbers.
+            let sizes = match (self.sizes(values)?, inner.clone()) {
+                (Sizes::Given(mut outer), Sizes::Given(inner)) => {
+                    outer.extend(inner);
+                    Sizes::Given(outer)
                 }
-                _ => {}
+                (Sizes::One, sizes) | (sizes, Sizes::One) => sizes,
+                _ => return self.report(brackets, ONLY_OPEN),
+            };
+            if self.is_at(Sign::Assign) {
+                return self.fail("a variable of a class cannot have a value here");
             }
             class.fields.push(Field {
                 name,
                 type_name,
+                sizes,
                 modifiers: modifiers.clone(),
             });
             if !self.accept(Sign::Comma) {
@@ -415,18 +431,63 @@ impl<'text> Reader<'text, '_> {
         let Some(TokenKind::Identifier(word)) = self.peek() else {
             return self.unexpected(expected);
         };
+        if word.eq_ignore_ascii_case(ARRAY) {
+            return self.array();
+        }
         if is_unsupported_type(word) {
             return self.fail(&format!("the type {} is not supported yet", quoted(word)));
         }
         let span = self.span();
-        let found = TypeName::find(word).unwrap_or(TypeName::Named(Name { text: word, span }));
         self.advance();
-        if self.is_at(Sign::LeftSquare) {
+        Ok(TypeName::of(Name { text: word, span }))
+    }
+
+    /// Reads `Array<type>`.
+    fn array(&mut self) -> Parsed<TypeName<'text>> {
+        self.advance();
+        self.expect(Sign::Less, "`<` and the type of the elements")?;
+        if let Some(TokenKind::Identifier(word)) = self.peek()
+            && word.eq_ignore_ascii_case(ARRAY)
+        {
+            return self.fail("an array cannot hold arrays");
+        }
+        if let Some(TokenKind::Keyword(Keyword::Class)) = self.peek() {
             return self.unsupported();
         }
-        Ok(found)
+        let span = self.span();
+        let text = self.next_text();
+        // Reports one that is not supported yet.
+        self.type_name("the type of the elements")?;
+        self.expect(Sign::Greater, "`>`")?;
+        Ok(TypeName::Array(Name { text, span }))
+    }
+
+    /// Reads what stands in square brackets behind a name or type, if anything does.
+    pub(super) fn sizes(&mut self, body: &mut Body<'text>) -> Parsed<Sizes> {
+        let (mut sizes, mut is_open) = (Vec::new(), false);
+        let start = self.span();
+        while self.accept(Sign::LeftSquare) {
+            if is_open || !sizes.is_empty() && self.is_at(Sign::RightSquare) {
+                return self.report(start, ONLY_OPEN);
+            }
+            if self.accept(Sign::RightSquare) {
+                is_open = true;
+            } else {
+                sizes.push(self.expression(body)?);
+                self.expect(Sign::RightSquare, "`]`")?;
+            }
+        }
+        Ok(if is_open {
+            Sizes::Open
+        } else if sizes.is_empty() {
+            Sizes::One
+        } else {
+            Sizes::Given(sizes)
+        })
     }
 }
+
+const ONLY_OPEN: &str = "`[]` cannot stand beside other sizes";
 
 /// The types that may stand behind an enumeration.
 fn is_integer_type(word: &str) -> bool {

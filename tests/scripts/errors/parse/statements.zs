@@ -46,8 +46,8 @@ class Statements
 
 	static void Local()
 	{
-		int damage[5]; // ERROR: `[` is not supported yet
-		return );
+		int damage[5];
+		return ); // ERROR: expected a value, found `)`
 	}
 
 	static void NotClosed()

@@ -856,6 +856,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 | parsed::ExpressionKind::Text(_)
                 | parsed::ExpressionKind::QuotedName(_)
                 | parsed::ExpressionKind::Super
+                | parsed::ExpressionKind::Index(..)
                 | parsed::ExpressionKind::Is(..),
                 _,
             ) => Found::Neither,

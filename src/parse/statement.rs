@@ -1,5 +1,6 @@
 //! Statements: what a function does, step by step.
 
+use super::declaration::ARRAY;
 use super::reader::{Parsed, Reader};
 use super::token::{Keyword, Sign, TokenKind};
 use super::tree::{Arm, Block, Body, Local, Loop, Root, Statement};
@@ -295,9 +296,11 @@ impl<'text> Reader<'text, '_> {
     fn is_at_variable(&mut self) -> bool {
         match self.peek() {
             Some(TokenKind::Keyword(Keyword::Let)) => true,
-            Some(TokenKind::Identifier(_)) => {
-                matches!(self.peek_second(), Some(TokenKind::Identifier(_)))
-            }
+            Some(TokenKind::Identifier(word)) => match self.peek_second() {
+                Some(TokenKind::Identifier(_)) => true,
+                Some(TokenKind::Sign(Sign::Less)) => word.eq_ignore_ascii_case(ARRAY),
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -312,18 +315,22 @@ impl<'text> Reader<'text, '_> {
         let mut locals = Vec::new();
         loop {
             let name = self.name("the name of the variable")?;
-            if self.is_at(Sign::LeftSquare) {
-                return self.unsupported();
+            let sizes = self.sizes(body)?;
+            let (mut value, mut list) = (None, Vec::new());
+            if self.accept(Sign::Assign) {
+                if self.accept(Sign::LeftCurly) {
+                    list = self.expressions(body)?;
+                    self.expect(Sign::RightCurly, "`,` or `}`")?;
+                } else {
+                    value = Some(self.expression(body)?);
+                }
             }
-            let value = if self.accept(Sign::Assign) {
-                Some(self.expression(body)?)
-            } else {
-                None
-            };
             locals.push(Local {
                 type_name,
                 name,
+                sizes,
                 value,
+                list,
             });
             if !self.accept(Sign::Comma) {
                 return Ok(Statement::Locals(locals));

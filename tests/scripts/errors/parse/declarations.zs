@@ -8,7 +8,6 @@ class Child replaces Parent // ERROR: `replaces` is not supported yet
 class Declarations
 {
 	int health = 5; // ERROR: a variable of a class cannot have a value here
-	int many[3]; // ERROR: `[` is not supported yet
 	void nothing; // ERROR: a variable cannot be `void`
 	int, double several; // ERROR: variables declared together have only one type
 	int first, ; // ERROR: expected the name of another variable, found `;`

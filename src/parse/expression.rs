@@ -228,7 +228,7 @@ impl<'text> Reader<'text, '_> {
         Ok(value)
     }
 
-    /// Reads a value with the calls, members, `++` and `--` behind it.
+    /// Reads a value with the calls, members, indexes, `++` and `--` behind it.
     fn value(&mut self, body: &mut Body<'text>, depth: usize) -> Parsed<ExpressionId> {
         let start = self.span();
         let kind = match self.peek() {
@@ -287,6 +287,10 @@ impl<'text> Reader<'text, '_> {
         loop {
             let kind = if self.accept(Sign::Dot) {
                 ExpressionKind::Member(value, self.name("a name after `.`")?)
+            } else if self.accept(Sign::LeftSquare) {
+                let index = self.operators(body, depth + 1)?;
+                self.expect(Sign::RightSquare, "`]`")?;
+                ExpressionKind::Index(value, index)
             } else if self.accept(Sign::LeftRound) {
                 ExpressionKind::Call(value, self.arguments(body, depth)?)
             } else if let Some(TokenKind::Sign(sign)) = self.peek()

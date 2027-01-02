@@ -65,7 +65,21 @@ pub(crate) struct Class<'text> {
 pub(crate) struct Field<'text> {
     pub(crate) name: Name<'text>,
     pub(crate) type_name: TypeName<'text>,
+    /// Among the values of the package.
+    pub(crate) sizes: Sizes,
     pub(crate) modifiers: Modifiers,
+}
+
+/// What stands in square brackets where a variable is declared.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Sizes {
+    /// There are none, so it is no array with a fixed size.
+    #[default]
+    One,
+    /// `[]`, for as many elements as the list behind has.
+    Open,
+    /// At least one. The first is that of the outermost array.
+    Given(Vec<Root>),
 }
 
 /// The words before a declaration that change what it means, in the order of
@@ -138,6 +152,9 @@ pub(crate) enum TypeName<'text> {
     Quat,
     String,
     Name,
+    /// `Array<type>`, which grows as needed. The type of its elements is always a
+    /// single word.
+    Array(Name<'text>),
     /// What a script declares
     Named(Name<'text>),
 }
@@ -159,7 +176,6 @@ const TYPES: &[(&str, TypeName<'_>)] = &[
 
 /// The other types that ZScript has by itself.
 const UNSUPPORTED_TYPES: &[&str] = &[
-    "array",
     "byte",
     "color",
     "fquat",
@@ -188,11 +204,16 @@ pub(super) fn is_unsupported_type(word: &str) -> bool {
     types.any(|it| it.eq_ignore_ascii_case(word))
 }
 
-impl TypeName<'_> {
+impl<'text> TypeName<'text> {
     /// Finds a type that ZScript has by itself.
     pub(crate) fn find(word: &str) -> Option<Self> {
         let found = TYPES.iter().find(|it| it.0.eq_ignore_ascii_case(word));
         found.map(|it| it.1)
+    }
+
+    /// The type that a word means.
+    pub(crate) fn of(name: Name<'text>) -> Self {
+        Self::find(name.text).unwrap_or(Self::Named(name))
     }
 }
 
@@ -303,7 +324,11 @@ pub(crate) struct Local<'text> {
     /// Missing for `let`, which takes the type of the value.
     pub(crate) type_name: Option<TypeName<'text>>,
     pub(crate) name: Name<'text>,
+    pub(crate) sizes: Sizes,
     pub(crate) value: Option<Root>,
+    /// The values in `= { value, value }`, or none without that. Then there is no
+    /// `value`.
+    pub(crate) list: Vec<Root>,
 }
 
 /// An expression that is not a part of another one.
@@ -354,6 +379,9 @@ pub(crate) enum ExpressionKind<'text> {
     Super,
     /// `object.name`
     Member(ExpressionId, Name<'text>),
+    /// `array[index]`
+    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
+    Index(ExpressionId, ExpressionId),
     /// `function(arguments)`
     Call(ExpressionId, Vec<Argument<'text>>),
     Binary(BinaryOperator, ExpressionId, ExpressionId),
