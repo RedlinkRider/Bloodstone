@@ -1,6 +1,7 @@
 //! The last stage: running bytecode.
 
 mod collect;
+mod command;
 mod convert;
 mod format;
 mod names;
@@ -16,6 +17,7 @@ mod text_function;
 mod texts;
 mod vector;
 
+pub use command::Command;
 pub use convert::{Arguments, Parameters, Quat, Returned, Value};
 pub use names::Name;
 pub use natives::{Call, LinkError, NativeFunction, Natives};

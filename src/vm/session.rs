@@ -69,7 +69,7 @@ impl<H> Session<H> {
     }
 
     /// Gets ready for a call from outside, which may use all that the limits allow.
-    fn start_call<'a>(&'a mut self, host: &'a mut H) -> Call<'a, H> {
+    pub(super) fn start_call<'a>(&'a mut self, host: &'a mut H) -> Call<'a, H> {
         self.machine.clear();
         self.machine.shared.instructions_left = self.limits.instructions;
         self.machine.max_depth = self.limits.nested_calls;
@@ -289,7 +289,7 @@ impl Default for Limits {
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct CallError {
     kind: CallErrorKind,
-    /// Only for a wrong format, or if the host gave the error.
+    /// Only for a wrong format or words, or if the host gave the error.
     message: String,
     trace: Vec<CallPlace>,
     left_out: usize,
@@ -327,6 +327,9 @@ pub enum CallErrorKind {
     /// The values of a format such as `"%s has %d lives"` are too few or of other
     /// kinds.
     WrongFormat,
+    /// The words for a [`Command`](crate::Command) are too few or too many, or one does
+    /// not fit its parameter.
+    WrongWords,
     /// A function of the host gave an error, made by [`CallError::new`].
     Host,
     /// A fault in Bloodstone.
@@ -358,6 +361,14 @@ impl CallError {
         Self {
             message: escaped(message.chars()),
             ..Self::of(CallErrorKind::WrongFormat)
+        }
+    }
+
+    /// The error for words that do not fit a command.
+    pub(super) fn wrong_words(message: &str) -> Self {
+        Self {
+            message: message.to_owned(),
+            ..Self::of(CallErrorKind::WrongWords)
         }
     }
 
@@ -462,7 +473,9 @@ impl Display for CallError {
             CallErrorKind::OtherSession => "the host passes an object of another session",
             CallErrorKind::OtherCall => "the host uses an `Out` of another call",
             CallErrorKind::DivisionByZero => "a number is divided by 0",
-            CallErrorKind::WrongFormat | CallErrorKind::Host => &self.message,
+            CallErrorKind::WrongFormat | CallErrorKind::WrongWords | CallErrorKind::Host => {
+                &self.message
+            }
             CallErrorKind::Internal => "a fault in Bloodstone",
         };
         match self.trace.first() {

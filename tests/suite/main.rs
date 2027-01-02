@@ -4,6 +4,7 @@
 
 mod cli;
 mod collect;
+mod command;
 mod damaged;
 mod duel;
 mod exchange;

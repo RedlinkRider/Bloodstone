@@ -47,7 +47,7 @@ pub use error::{LoadError, ScriptError};
 pub use excerpt::Excerpt;
 pub use load::Package;
 pub use vm::{
-    Arguments, Call, CallError, CallErrorKind, CallPlace, FindError, FindErrorKind, FunctionHandle,
-    FunctionInfo, Limits, LinkError, Listing, Name, NativeFunction, Natives, Object, Out,
-    Parameters, Program, Quat, Returned, Session, Value,
+    Arguments, Call, CallError, CallErrorKind, CallPlace, Command, FindError, FindErrorKind,
+    FunctionHandle, FunctionInfo, Limits, LinkError, Listing, Name, NativeFunction, Natives,
+    Object, Out, Parameters, Program, Quat, Returned, Session, Value,
 };
