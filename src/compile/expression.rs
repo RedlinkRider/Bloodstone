@@ -436,6 +436,11 @@ impl Compiler<'_> {
                 };
             }
             ExpressionKind::Owner(object) => return self.owner(object, span),
+            ExpressionKind::Field(holder, field)
+                if let Some(Type::Array(layout)) = field.result =>
+            {
+                return self.load_array(holder, field.index, layout, span);
+            }
             ExpressionKind::Field(holder, _) if matches!(self.use_of(holder), Use::Read) => {
                 return self.load_element(holder, expression.result, span);
             }

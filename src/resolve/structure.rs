@@ -7,7 +7,7 @@ use crate::names::NameId;
 use crate::parse::tree;
 use crate::types::{ClassId, References, Type};
 
-/// How many fields that hold objects or text all classes and structs can have together,
+/// How many fields that hold objects, text or arrays all classes and structs can have together,
 /// counting those of structs within them. Each has a list of its own, so without
 /// a limit a short script could fill the memory.
 const MAX_REFERENCES: usize = 1_000_000;
@@ -97,7 +97,8 @@ impl Index {
                                 if references > MAX_REFERENCES {
                                     let message = format!(
                                         "all classes together can have at most {MAX_REFERENCES} \
-                                         fields that hold objects or text, counting those of structs"
+                                         fields that hold objects, text or arrays, counting those \
+                                         of structs"
                                     );
                                     return errors.report(field.name.span, message);
                                 }

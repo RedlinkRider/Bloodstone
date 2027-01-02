@@ -63,17 +63,42 @@ fn setting_changes_nothing_without_an_element() {
 }
 
 #[test]
+fn the_array_of_nothing_is_an_error() {
+    let script = "struct Bag { Array<int> All; }
+class T {
+	Array<int> Own; Bag Held;
+	static void Put(Bag it) { it.All.Push(1); }
+	static int Run(int which)
+	{
+		T it;
+		if (which == 0) return it.Own.Size();
+		if (which == 1) return it.Held.All.Size();
+		if (which == 2) it.Own[0] = 1;
+		if (which == 3) it.Own.Push(1);
+		Put(null);
+		return 0;
+	}
+}";
+    let program = load(&[("a.zs", script)]).unwrap();
+    for which in 0..5 {
+        let (kind, message) = run(&program, which).unwrap_err();
+        assert_eq!(kind, CallErrorKind::NullObject, "{which}: {message}");
+    }
+}
+
+#[test]
 fn hostile_scripts_reach_a_limit() {
     let hostile = [
         "Array<int> a; while (true) a.Push(1);",
         "Array<int> a; while (true) { a.Push(1); a.Clear(); }",
         "while (true) { Array<int> a; a.Push(1); }",
         "return Run(Made(n));",
+        "T last; while (true) { let it = new(\"T\"); it.Own.Push(1); it.Next = last; last = it; }",
         "Array<string> a; while (true) a.Push(\"a\" .. a.Size());",
     ];
     for body in hostile {
         let script = format!(
-            "class T {{
+            "class T {{ Array<int> Own; T Next;
             static int Made(int n) {{ Array<int> a; a.Push(n); return a.Size(); }}
             static int Run(int n) {{ {body} return 0; }} }}"
         );
@@ -86,6 +111,71 @@ fn hostile_scripts_reach_a_limit() {
         ];
         assert!(limits.contains(&kind), "{kind:?}: {body}");
     }
+}
+
+/// Arrays count when a game asks whether it is time to look for unused objects, and go
+/// away with the last of them.
+#[test]
+fn arrays_are_collected_with_their_objects() {
+    let script = "class T {
+	Array<T> Own; Array<string> Words;
+	override void OnDestroy() { Words.Push(\"gone\"); }
+	static void Make() {
+		let it = new(\"T\"); it.Own.Push(new(\"T\")); it.Own.Push(it);
+		for (int i = 0; i < 100; i++) { it.Own.Push(null); it.Words.Push(\"w\" .. i); }
+	}
+}";
+    let program = load(&[("a.zs", script)]).unwrap();
+    let make = program.function::<(), ()>("T", "Make").unwrap();
+    // Without freeing them, this would be enough for about 20 calls.
+    let mut session = start(&program, 128 * 1024);
+    for _ in 0..1000 {
+        session.call(&make, (), &mut ()).unwrap();
+        session.collect(&mut ()).unwrap();
+    }
+}
+
+#[test]
+fn a_kept_object_keeps_what_its_arrays_hold() {
+    let script = "struct Bag { int Count; Array<T> All; Array<string> Words; }
+class T {
+	int Id; Bag First; Bag Second;
+	static T Make(int id) { let it = new(\"T\"); it.Id = id; return it; }
+	static T Start() {
+		let it = Make(1);
+		it.First.All.Push(Make(2)); it.Second.All.Push(Make(3)); it.Second.All[0].First.All.Push(Make(4));
+		it.Second.Words.Push(\"x\" .. 5);
+		return it;
+	}
+	static void Waste() { for (int i = 0; i < 300; i++) { let it = Make(9); it.First.All.Push(it); it.First.Words.Push(\"y\" .. i); } }
+	static int Sum(T it) {
+		return it.First.All[0].Id * 100 + it.Second.All[0].Id * 10 + it.Second.All[0].First.All[0].Id
+			+ (it.Second.Words[0] == \"x5\") * 1000;
+	}
+}";
+    let program = load(&[("a.zs", script)]).unwrap();
+    let mut session = start(&program, 1 << 20);
+    let function = |name| program.function::<(), ()>("T", name).unwrap();
+    let begin = program.function("T", "Start").unwrap();
+    let it: Option<bloodstone::Object> = session.call(&begin, (), &mut ()).unwrap();
+    session.keep(it).unwrap();
+    for _ in 0..20 {
+        session.call(&function("Waste"), (), &mut ()).unwrap();
+        session.collect(&mut ()).unwrap();
+    }
+    let sum = program.function::<_, i32>("T", "Sum").unwrap();
+    assert_eq!(session.call(&sum, (it,), &mut ()), Ok(1234));
+}
+
+#[test]
+fn a_struct_with_many_empty_structs_and_an_array() {
+    let next = |it| format!("struct S{} {{ S{it} A, B; }}\n", it + 1);
+    let more: String = (0..60).map(next).collect();
+    let script = format!(
+        "struct S0 {{}}\n{more}struct Bag {{ S60 Nothing; Array<int> All; }}
+        class T {{ static int Run(int n) {{ Bag bag; bag.All.Push(n); return bag.All[0]; }} }}"
+    );
+    assert_eq!(run(&load(&[("a.zs", &script)]).unwrap(), 5), Ok(5));
 }
 
 #[test]

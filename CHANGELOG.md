@@ -4,7 +4,7 @@
 
 ### Features
 
-- **Arrays that grow**: `Array<int>` and its like hold numbers, texts, names or objects, in variables. `monsters[i]` reads, sets and changes an element, `monsters.Push(it)` adds one, `Size()` counts them and `Clear()` removes all. An index outside of the array ends the call with the new error `WrongIndex`. An array cannot be a field or be passed to a function yet.
+- **Arrays that grow**: `Array<int>` and its like hold numbers, texts, names or objects, in variables and in fields of classes and structs. `monsters[i]` reads, sets and changes an element, `monsters.Push(it)` adds one, `Size()` counts them and `Clear()` removes all. An index outside of the array ends the call with the new error `WrongIndex`. An array cannot be passed to a function yet.
 - **Text**: the type `string` for variables, fields, parameters, results and constants, and comparisons of texts. `..` joins them, also with numbers, vectors and objects. Functions read it, such as `text.Length()`, `text.IndexOf("a")` and `text.ToInt()`, and others change it, such as `text.Replace("a", "b")`. `String.Format("%s has %d lives", title, 3)` and `text.AppendFormat` fill a text with values. Also `text.MakeUpper()` and `String.CharUpper(97)` for the case of letters. A constant text with one character is a number beside one, as in `letter == "A"`.
 - **Text and names for the game**: functions of scripts and of the game can take and return a `string`, which is a `String` in Rust, and a `name`, which is the new type `Name`. Both also work as `Out`.
 - **Functions with a format**: a script can declare `native static vararg void Log(string format, ...)`. The game offers it with `Natives::add_with_format` and gets the finished text.

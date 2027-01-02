@@ -80,4 +80,25 @@ impl Index {
         }
         id.map(Type::Array)
     }
+
+    /// The arrays in a struct and in those within it, with their places.
+    pub(crate) fn arrays_within(&self, id: ClassId) -> Vec<(u16, LayoutId)> {
+        let mut found = Vec::new();
+        let mut waiting = vec![(0_u16, id)];
+        while let Some((first, id)) = waiting.pop() {
+            for field in self.fields_of(id) {
+                // Structs with too many fields have been reported.
+                let place = first.saturating_add(field.index);
+                match field.result {
+                    Some(Type::Array(layout)) => found.push((place, layout)),
+                    // Without this, a few empty structs could take for ever.
+                    Some(Type::Struct(inner)) if self.has_arrays(inner) => {
+                        waiting.push((place, inner));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        found
+    }
 }

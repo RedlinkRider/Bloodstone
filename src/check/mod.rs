@@ -298,6 +298,7 @@ impl<'all, 'text> Checker<'all, 'text> {
             // All of them are there from the start of the function.
             let size = self.program.index.field_count(id);
             self.checked.structs.push((index, size));
+            self.add_arrays(index, self.program.index.arrays_within(id));
             return Some(nothing(span));
         }
         if let Type::Array(layout) = declared {
@@ -305,7 +306,7 @@ impl<'all, 'text> Checker<'all, 'text> {
                 self.errors.report(span, NO_WHOLE_ARRAY);
             }
             self.checked.structs.push((index, 1));
-            self.checked.arrays.push((index, 0, layout));
+            self.add_arrays(index, [(0, layout)]);
             return Some(self.emptied(index, span));
         }
         let value = match value {

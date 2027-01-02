@@ -438,7 +438,7 @@ A `protected` field of a struct cannot be used at all, not even by the functions
 
 ### A struct in a loop keeps its values
 
-Other variables start from 0 in each round of a loop. A struct does so only once in each call of the function.
+Other variables start from 0 in each round of a loop, and an `Array<int>` is empty again. A struct starts from 0 only once in each call of the function, and an array in it keeps its elements too.
 
 ```c
 for (int i = 0; i < 3; i++)

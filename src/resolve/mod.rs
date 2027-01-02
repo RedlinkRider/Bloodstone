@@ -422,9 +422,6 @@ impl<'text> Resolved<'text> {
             let (name, class) = (field.type_name, Some(id));
             let names = &index.names;
             let result = index.type_named(name, names, &mut arrays, class, package, errors);
-            if matches!(result, Some(Type::Array(_))) {
-                errors.report(field.name.span, "an array cannot be a field yet");
-            }
             (field, result)
         });
         let fields = fields.collect();

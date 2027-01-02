@@ -5,7 +5,7 @@ use crate::array::ArrayFunction;
 use crate::bytecode::{Instruction, Register};
 use crate::check::tree::{ExpressionId, ExpressionKind};
 use crate::source::Span;
-use crate::types::Type;
+use crate::types::{LayoutId, Type};
 
 impl Compiler<'_> {
     /// The array and index if an expression is the place of an element.
@@ -32,6 +32,36 @@ impl Compiler<'_> {
             Instruction::LoadElementObject { to, array, index }
         } else {
             Instruction::LoadElement { to, array, index }
+        };
+        self.add(instruction, span);
+        Ok(to)
+    }
+
+    /// Finds the array in a field of an object or struct.
+    pub(super) fn load_array(
+        &mut self,
+        holder: ExpressionId,
+        field: u16,
+        layout: LayoutId,
+        span: Span,
+    ) -> Compiled<Register> {
+        let object = self.place(holder);
+        self.release(object);
+        let (to, place) = (self.take()?, object);
+        let instruction = if self.is_struct(holder) {
+            Instruction::LoadPlaceArray {
+                to,
+                place,
+                field,
+                layout,
+            }
+        } else {
+            Instruction::LoadArray {
+                to,
+                object,
+                field,
+                layout,
+            }
         };
         self.add(instruction, span);
         Ok(to)

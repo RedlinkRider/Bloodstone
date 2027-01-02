@@ -95,6 +95,17 @@ impl Compiler<'_> {
         span: Span,
     ) -> Compiled<Register> {
         let width = self.width(id);
+        if let (true, Some(Type::Array(layout))) = (self.is_place(local), field.result) {
+            let (to, place, field) = (self.take()?, self.variable(local), field.index);
+            let load = Instruction::LoadPlaceArray {
+                to,
+                place,
+                field,
+                layout,
+            };
+            self.add(load, span);
+            return Ok(to);
+        }
         if self.is_place(local) {
             let (to, place) = (self.take_row(width)?, self.variable(local));
             // QUIRK(an-out-parameter-forgets-a-destroyed-object): seen in UZDoom

@@ -41,7 +41,7 @@ pub(super) struct Class {
     /// How many fields it has, without those of its parents. A struct within it
     /// counts with all of its own.
     pub(super) fields: usize,
-    /// Which of them hold objects or texts.
+    /// Which of them hold objects, texts or arrays.
     pub(super) references: References,
     /// Its virtual functions with those of its parents, each at its place.
     pub(super) virtuals: Arc<Vec<FunctionId>>,
@@ -278,7 +278,23 @@ impl Index {
         self.lineage(class).map(|it| it.fields).sum()
     }
 
-    /// Which of the fields that a class declares itself hold objects or texts.
+    /// The fields that a class or struct declares itself.
+    pub(super) fn fields_of(&self, class: ClassId) -> impl Iterator<Item = Field> {
+        let class = self.classes.get(class.index()).into_iter();
+        let members = class.flat_map(|it| it.members.values());
+        members.filter_map(|it| match it {
+            Member::Field(field) => Some(*field),
+            _ => None,
+        })
+    }
+
+    /// Whether a struct has an array, also in another one within it.
+    pub(super) fn has_arrays(&self, id: ClassId) -> bool {
+        let found = self.classes.get(id.index());
+        found.is_some_and(|it| !it.references.arrays.is_empty())
+    }
+
+    /// Which of the fields that a class declares itself hold objects, texts or arrays.
     pub(crate) fn references(&self, class: ClassId) -> References {
         let above: usize = self.lineage(class).skip(1).map(|it| it.fields).sum();
         let mut references = References::default();

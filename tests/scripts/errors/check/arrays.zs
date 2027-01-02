@@ -1,7 +1,9 @@
-struct Bag { int number; }
+struct Bag { Array<int> numbers; }
 
 class Monster
 {
+	Array<Monster> others;
+	Array<float> sizes;
 	Bag bag;
 
 	static int Count(int a) { return a; }
@@ -17,18 +19,19 @@ class Monster
 		a = d; // ERROR: a whole array cannot be set yet, only its elements // ERROR: an array is not a value, but its elements are
 		a += 1; // ERROR: a whole array cannot be set yet, only its elements
 		a++; // ERROR: a whole array cannot be set yet, only its elements
+		bag.numbers = a; // ERROR: a whole array cannot be set yet, only its elements // ERROR: an array is not a value, but its elements are
 		if (a) return; // ERROR: an array is not a value, but its elements are
 		b = a + 1; // ERROR: an array is not a value, but its elements are
 		b = a == d; // ERROR: an array is not a value, but its elements are // ERROR: an array is not a value, but its elements are
 		b = Count(a); // ERROR: an array is not a value, but its elements are
 		s = "x" .. a; // ERROR: an array is not a value, but its elements are
 		b = n ? a : d; // ERROR: an array is not a value, but its elements are // ERROR: an array is not a value, but its elements are
-		b = -objects; // ERROR: an array is not a value, but its elements are
+		b = -others; // ERROR: an array is not a value, but its elements are
 	}
 
 	void Elements(int n, string s, vector2 v)
 	{
-		Array<int> a; Array<Monster> own; Array<float> sizes;
+		Array<int> a; Array<Monster> own;
 		n = a["a"]; // ERROR: the index of an element has to be a number
 		n = a[s]; // ERROR: the index of an element has to be a number
 		n = a['x']; // ERROR: the index of an element has to be a number
@@ -54,7 +57,7 @@ class Monster
 
 	void Functions(int n)
 	{
-		Array<int> a; Array<Monster> others; Array<float> sizes;
+		Array<int> a;
 		n = a.Size; // ERROR: an `Array<int>` has no member `Size`
 		a.Nope(); // ERROR: an `Array<int>` has no function `Nope`
 		a.Nope = 1; // ERROR: an `Array<int>` has no member `Nope`

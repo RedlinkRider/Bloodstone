@@ -2,8 +2,8 @@ struct Pair { int a; int b; }
 
 class Arrays
 {
-	Array<int> grown; // ERROR: an array cannot be a field yet
-	Array<Arrays> known; // ERROR: an array cannot be a field yet
+	Array<int> grown;
+	Array<Arrays> known;
 	Array<Unknown> unknown; // ERROR: unknown type `Unknown`
 	Array<vector2> vectors; // ERROR: an `Array` can hold only numbers, text, names and objects
 	Array<Quat> turned; // ERROR: an `Array` can hold only numbers, text, names and objects

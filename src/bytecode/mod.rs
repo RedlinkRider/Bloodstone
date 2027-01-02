@@ -626,7 +626,6 @@ pub(crate) enum Instruction {
     },
     /// Sets `to` to the number of the array in a field, after doing the same there.
     /// Ends the call if `object` is `null`.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     LoadArray {
         to: Register,
         object: Register,
@@ -634,7 +633,6 @@ pub(crate) enum Instruction {
         layout: LayoutId,
     },
     /// The same for an array that lies `field` values behind a place.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     LoadPlaceArray {
         to: Register,
         place: Register,

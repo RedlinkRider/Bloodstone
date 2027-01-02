@@ -5,7 +5,7 @@ use super::{Checker, Found};
 use crate::array::{ArrayFunction, ArrayParameter};
 use crate::parse::tree::{self as parsed, Argument};
 use crate::source::Span;
-use crate::types::{Field, Type};
+use crate::types::{Field, LayoutId, Type};
 
 pub(super) const NO_WHOLE_ARRAY: &str = "a whole array cannot be set yet, only its elements";
 
@@ -90,5 +90,17 @@ impl Checker<'_, '_> {
             Found::Value(rounded) => rounded,
             _ => value,
         }
+    }
+
+    /// Notes the arrays that the variable of a function has: itself, or those of a struct.
+    pub(super) fn add_arrays(
+        &mut self,
+        local: usize,
+        arrays: impl IntoIterator<Item = (u16, LayoutId)>,
+    ) {
+        let arrays = arrays
+            .into_iter()
+            .map(|(field, layout)| (local, field, layout));
+        self.checked.arrays.extend(arrays);
     }
 }
