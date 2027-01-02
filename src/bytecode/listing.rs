@@ -33,6 +33,9 @@ impl Bytecode {
                 self.parameter_name(*parameter)
             )?;
         }
+        if function.signature.has_format {
+            write!(out, ", ...")?;
+        }
         writeln!(out, ")")?;
         let Some(code) = &function.code else {
             return Ok(());

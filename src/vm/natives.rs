@@ -84,10 +84,58 @@ impl<H> Natives<H> {
         name: &str,
         function: impl NativeFunction<H, A, R>,
     ) -> &mut Self {
+        self.offer(class, name, function, false)
+    }
+
+    /// Offers a function that takes a format and its values, like
+    /// `String.Format`. A script declares it as `vararg`, with a `string` and `...` at
+    /// the end.
+    ///
+    /// The last argument is the text with the values filled in. Apart from that, this
+    /// is the same as [`add`](Self::add), which does not accept such a function.
+    ///
+    /// ```
+    /// use bloodstone::{Call, Limits, Natives, Package, Program, Session};
+    ///
+    /// let script = "class Rules {
+    ///     native static vararg void Log(string format, ...);
+    ///     static void Hurt(name who, int amount) { Log(\"%s loses %d\", who, amount); }
+    /// }";
+    /// let program = Program::load(&[Package::new("rules.zs", script)])?;
+    /// let hurt = program.function::<(bloodstone::Name, i32), ()>("Rules", "Hurt")?;
+    ///
+    /// let mut natives = Natives::new();
+    /// natives.add_with_format("Rules", "Log", |call: &mut Call<Vec<String>>, line: String| {
+    ///     call.host().push(line);
+    ///     Ok(())
+    /// });
+    ///
+    /// let mut log = Vec::new();
+    /// let mut session = Session::start(&program, &natives, Limits::default())?;
+    /// session.call(&hurt, ("Imp".into(), 15), &mut log)?;
+    /// assert_eq!(log, ["Imp loses 15"]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn add_with_format<A: Parameters, R: Returned>(
+        &mut self,
+        class: &str,
+        name: &str,
+        function: impl NativeFunction<H, A, R>,
+    ) -> &mut Self {
+        self.offer(class, name, function, true)
+    }
+
+    fn offer<A: Parameters, R: Returned>(
+        &mut self,
+        class: &str,
+        name: &str,
+        function: impl NativeFunction<H, A, R>,
+        has_format: bool,
+    ) -> &mut Self {
         self.offers.push(Offer {
             class: class.to_owned(),
             name: name.to_owned(),
-            signature: native_signature::<A, R>(),
+            signature: native_signature::<A, R>(has_format),
             run: Arc::new(move |call| {
                 let (registers, shared) = call.machine.registers_from(call.base);
                 // All are taken before the host runs, which may change the registers.
@@ -134,7 +182,14 @@ impl<H> Natives<H> {
                 }
                 Some(offer) => {
                     let offered = described(&program.bytecode, &offer.signature);
-                    format!("`{name}` is declared as `{declared}`, but the host offers `{offered}`")
+                    let offered = format!("but the host offers `{offered}`");
+                    let is_plain = function.signature.has_format && !offer.signature.has_format;
+                    let hint = if is_plain {
+                        ", without `add_with_format`"
+                    } else {
+                        ""
+                    };
+                    format!("`{name}` is declared as `{declared}`, {offered}{hint}")
                 }
                 None => format!("the host does not offer the `native` function `{name}`"),
             };

@@ -870,8 +870,13 @@ impl Bytecode {
     }
 
     /// The types with commas between them.
-    pub(crate) fn parameter_names(&self, parameters: &[Parameter]) -> String {
-        listed(parameters.iter().map(|it| self.parameter_name(*it)))
+    pub(crate) fn parameter_names(&self, signature: &Signature) -> String {
+        let parameters = signature.parameters.iter();
+        let mut names = listed(parameters.map(|it| self.parameter_name(*it)));
+        if signature.has_format {
+            names.push_str(", ...");
+        }
+        names
     }
 
     /// What a function gives, as scripts write it.

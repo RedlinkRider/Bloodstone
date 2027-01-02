@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use bloodstone::{Call, CallErrorKind, Limits, Name, Natives, Out, Program, Session};
+use bloodstone::{Call, CallErrorKind, Limits, Name, Natives, Object, Out, Program, Session};
 
 use crate::interface::load;
 
@@ -300,4 +300,105 @@ fn names_of_the_host_count_towards_the_limits() {
         let error = run(name, host).unwrap_err();
         assert_eq!(error.kind(), CallErrorKind::TooManyInstructions);
     }
+}
+
+const LOG: &str = "class L {
+    string Title;
+    native static vararg void Log(string format, ...);
+    native static vararg int Level(int level, string format = \"%d%%\", ...);
+    native vararg void Show(string format, ...);
+
+    static void Run(string a, name b) {
+        int i = 5;
+        Log(\"%s %s %d\", a, b, 1.5);
+        Log(b); Log(\"100%%\"); Log(\"a\"); Log(\"%d\", 1, 2, 3); Log(format: \"%d\", 5);
+        Log(\"%d %d %d\", i++, i++, i);
+        Log(\"%s\", \"b\" .. Level(2, \"<%s>\", \"c\" .. i));
+        L it = new(\"L\"); it.Title = a .. \"!\";
+        it.Show(\"%s %s\", it.Title, it.Title .. \"?\");
+    }
+    static void Wrong() { Log(\"%d %d\", 1); }
+    static void Huge(string a) { Log(\"%s%s\", a, a); }
+}";
+
+#[test]
+fn the_host_gets_a_text_from_a_format() {
+    let program = load(&[("l.zs", LOG)]).unwrap();
+    let mut natives = Natives::new();
+    let log = |call: &mut Call<Vec<String>>, line: String| {
+        call.host().push(line);
+        Ok(())
+    };
+    let level = |call: &mut Call<Vec<String>>, level: i32, line: String| {
+        call.host().push(format!("{level}: {line}"));
+        Ok(level)
+    };
+    let show = |call: &mut Call<Vec<String>>, _: Option<Object>, line: String| {
+        call.host().push(line);
+        Ok(())
+    };
+    natives.add_with_format("L", "Log", log);
+    natives.add_with_format("L", "Level", level);
+    natives.add_with_format("L", "Show", show);
+    let limits = Limits::default().with_memory(100_000);
+    let mut session = Session::start(&program, &natives, limits).unwrap();
+
+    let run = program.function::<(String, Name), ()>("L", "Run").unwrap();
+    let mut lines = Vec::new();
+    let arguments = ("a%d".to_owned(), Name::new("Kiwi"));
+    session.call(&run, arguments, &mut lines).unwrap();
+    let expected = [
+        "a%d Kiwi 1",
+        "Kiwi",
+        "100%",
+        "a",
+        "1",
+        "5",
+        "5 6 7",
+        "2: <c7>",
+        "b2",
+        "a%d! a%d!?",
+    ];
+    assert_eq!(lines, expected);
+
+    let wrong = program.function::<(), ()>("L", "Wrong").unwrap();
+    let error = session.call(&wrong, (), &mut lines).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::WrongFormat);
+    let huge = program.function::<(String,), ()>("L", "Huge").unwrap();
+    let error = session.call(&huge, ("x".repeat(40_000),), &mut lines);
+    assert_eq!(error.unwrap_err().kind(), CallErrorKind::TooMuchMemory);
+    assert_eq!(lines.len(), expected.len());
+}
+
+#[test]
+fn only_a_function_with_further_values_has_a_format() {
+    let script = "class L {
+        native static vararg void Log(string format, ...);
+        native static void Plain(string line);
+    }";
+    let program = load(&[("l.zs", script)]).unwrap();
+    let take = |_: &mut Call<()>, _: String| Ok(());
+    let mut natives = Natives::new();
+    natives
+        .add("L", "Log", take)
+        .add_with_format("L", "Plain", take);
+    let error = Session::start(&program, &natives, Limits::default()).unwrap_err();
+
+    let messages: Vec<_> = error.errors().iter().map(|it| it.message()).collect();
+    let expected = [
+        "`L.Log` is declared as `void (string, ...)`, but the host offers `void (string)`, \
+         without `add_with_format`",
+        "`L.Plain` is declared as `void (string)`, but the host offers `void (string, ...)`",
+    ];
+    assert_eq!(messages, expected);
+    assert_eq!(
+        program.functions().next().unwrap().to_string(),
+        "void L.Log(string, ...)"
+    );
+    assert!(
+        program
+            .listing()
+            .to_string()
+            .starts_with("native void L.Log(string r0, ...)\n")
+    );
 }

@@ -179,11 +179,11 @@ pub(super) fn signature<A: Arguments, R: Returned>() -> Signature {
 }
 
 /// The same for a native function.
-pub(super) fn native_signature<A: Parameters, R: Returned>() -> Signature {
+pub(super) fn native_signature<A: Parameters, R: Returned>(has_format: bool) -> Signature {
     Signature {
         parameters: A::TYPES.to_vec(),
         results: R::TYPES.to_vec(),
-        has_format: false,
+        has_format,
     }
 }
 
