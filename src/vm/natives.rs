@@ -1,10 +1,11 @@
 //! Functions that the host offers to scripts.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::sync::Arc;
 
-use super::convert::private::Values;
+use super::convert::private::{Reader, Values};
 use super::convert::{Arguments, Parameters, Returned, native_signature};
 use super::objects::Object;
 use super::out::NativeCall;
@@ -88,17 +89,21 @@ impl<H> Natives<H> {
             name: name.to_owned(),
             signature: native_signature::<A, R>(),
             run: Arc::new(move |call| {
-                let (registers, objects) = call.machine.registers_from(call.base);
+                let (registers, shared) = call.machine.registers_from(call.base);
                 // All are taken before the host runs, which may change the registers.
                 let arguments = A::take(&mut Values {
                     registers,
                     taken: 0,
-                    objects,
+                    reader: Reader {
+                        shared,
+                        copied: &call.copied,
+                    },
                     call: call.native,
                 });
                 let results = function.run(call, arguments)?;
-                let (registers, objects) = call.machine.registers_from(call.base);
-                results.write(registers, objects).map_err(CallError::of)
+                call.make_room(results.bytes())?;
+                let (registers, shared) = call.machine.registers_from(call.base);
+                results.write(registers, shared).map_err(CallError::of)
             }),
         });
         self
@@ -165,6 +170,8 @@ pub struct Call<'a, H> {
     pub(super) host: &'a mut H,
     /// Missing for a call that the host makes from outside.
     pub(super) native: Option<NativeCall>,
+    /// How many bytes of text the host has copied, which count as instructions.
+    pub(super) copied: Cell<usize>,
 }
 
 impl<H> Call<'_, H> {
@@ -236,9 +243,10 @@ impl<H> Call<'_, H> {
         let machine = &mut self.machine;
         let bytecode = &program.loaded().bytecode;
         let located = |failure| CallError::located(program.loaded(), failure);
-        machine.make_room(bytecode, base).map_err(located)?;
-        let (registers, objects) = machine.registers_from(base);
-        arguments.write(registers, objects).map_err(CallError::of)?;
+        let room = machine.make_room(bytecode, base, arguments.bytes());
+        room.map_err(located)?;
+        let (registers, shared) = machine.registers_from(base);
+        arguments.write(registers, shared).map_err(CallError::of)?;
         let signature = bytecode.function(id).map(|it| &it.signature);
         let types = signature.map_or(&[][..], |it| &it.parameters);
         let types = types.iter().map(|it| it.needed);
@@ -247,8 +255,19 @@ impl<H> Call<'_, H> {
             .map_err(CallError::of)?;
         let result = machine.call(self.linked, id, base, self.host);
         result.map_err(located)?;
-        let (registers, objects) = machine.registers_from(base);
-        Ok(R::read(registers, objects))
+        let (registers, shared) = machine.registers_from(base);
+        let reader = Reader {
+            shared,
+            copied: &self.copied,
+        };
+        Ok(R::read(registers, &reader))
+    }
+
+    /// Makes sure that the host can pass so many bytes of text at once.
+    pub(super) fn make_room(&mut self, bytes: usize) -> Result<(), CallError> {
+        let loaded = self.linked.program.loaded();
+        let room = self.machine.make_room(&loaded.bytecode, self.base, bytes);
+        room.map_err(|failure| CallError::located(loaded, failure))
     }
 }
 

@@ -121,11 +121,14 @@ impl<H> Call<'_, H> {
         for (bits, place) in bits.iter_mut().zip(places::<T>(out)) {
             *bits = self.machine.at(place?).map_err(CallError::of)?;
         }
-        let objects = self.machine.objects();
         if let (Type::Null, [object, ..]) = (T::TYPE, &mut bits) {
-            *object = objects.living(*object);
+            *object = self.machine.objects().living(*object);
         }
-        Ok(T::read(&bits, objects))
+        let reader = private::Reader {
+            shared: &self.machine.shared,
+            copied: &self.copied,
+        };
+        Ok(T::read(&bits, &reader))
     }
 
     /// Sets what an `out` parameter stands for.
@@ -133,11 +136,13 @@ impl<H> Call<'_, H> {
     /// # Errors
     ///
     /// Fails if the script passed `null`, if the parameter belongs to another
-    /// call, or if an object is of another class or session.
+    /// call, if an object is of another class or session, or if a text needs more
+    /// memory than the [limits](crate::Limits) allow.
     pub fn set<T: Value>(&mut self, out: Out<T>, value: T) -> Result<(), CallError> {
         self.check(out)?;
         let mut bits = [0; MAX_WIDTH];
-        let written = value.write(&mut bits, self.machine.objects());
+        self.make_room(value.bytes())?;
+        let written = value.write(&mut bits, &mut self.machine.shared);
         written.map_err(CallError::of)?;
         let bytecode = &self.linked.program.loaded().bytecode;
         let declared = self.native.and_then(|it| bytecode.function(it.function));

@@ -1,5 +1,7 @@
 //! The loop that carries out instructions.
 
+use std::cell::Cell;
+
 use super::names::SessionNames;
 use super::natives::{Call, Run};
 use super::objects::{Objects, bytes as object_bytes};
@@ -94,7 +96,7 @@ pub(super) struct Machine {
 /// What the instructions of all functions use, besides their registers.
 // In one struct, as another reference made all instructions slower.
 #[derive(Debug, Default)]
-pub(super) struct Shared {
+pub struct Shared {
     /// How many instructions may still run.
     pub(super) instructions_left: u64,
     pub(super) objects: Objects,
@@ -177,12 +179,12 @@ impl Machine {
         found.ok_or(CallErrorKind::Internal)
     }
 
-    /// The registers from `base` on, and the objects.
+    /// The registers from `base` on, and what they refer to.
     // The program of the host is compiled with a copy of its own.
     #[inline]
-    pub(super) fn registers_from(&mut self, base: usize) -> (&mut [u64], &Objects) {
+    pub(super) fn registers_from(&mut self, base: usize) -> (&mut [u64], &mut Shared) {
         let registers = self.registers.get_mut(base..).unwrap_or_default();
-        (registers, &self.shared.objects)
+        (registers, &mut self.shared)
     }
 
     /// Checks that objects from the host, in the registers from `base` on, have the
@@ -331,12 +333,39 @@ impl Machine {
         self.shared.texts.sweep(registers.chain(fields))
     }
 
-    /// The same for the arguments of the next [`Self::call`].
+    /// The same for the arguments of the next [`Self::call`], with the memory that
+    /// all of their texts need. What stands from `base` on is lost.
     #[inline]
-    pub(super) fn make_room(&mut self, bytecode: &Bytecode, base: usize) -> Result<(), Failure> {
+    pub(super) fn make_room(
+        &mut self,
+        bytecode: &Bytecode,
+        base: usize,
+        bytes: usize,
+    ) -> Result<(), Failure> {
         let before = self.frames.len();
         let added = self.add_registers(bytecode, base);
+        let added = added.and_then(|()| match bytes {
+            0 => Ok(()),
+            _ => self.make_room_for_texts(bytecode, base, bytes),
+        });
         added.map_err(|stop| self.abandon(stop, before))
+    }
+
+    /// Makes sure that the host can pass texts of so many bytes together, so that none
+    /// of them is freed for another.
+    fn make_room_for_texts(
+        &mut self,
+        bytecode: &Bytecode,
+        end: usize,
+        bytes: usize,
+    ) -> Result<(), Stop> {
+        if !self.shared.has_room(bytes)? {
+            self.look_for_texts(bytecode, end)?;
+            if !self.shared.has_room(bytes)? {
+                return Err(Stop::Memory);
+            }
+        }
+        self.shared.count_new(bytes)
     }
 
     /// Runs until only the first `before` calls are left. The results of the
@@ -521,13 +550,16 @@ impl Machine {
             base,
             host,
             native: Some(native_call),
+            copied: Cell::new(0),
         };
         let result = native(&mut call);
+        let copied = call.copied.get();
         // More are left if the host caught its own panic.
         self.frames.truncate(running);
         self.host_depth = host_depth;
         let of_host = |error| Stop::Host(Box::new(error));
         result.map_err(of_host)?;
+        self.shared.count_work(copied)?;
         let results = declared.signature.results.iter().copied();
         self.expect(bytecode, results, base)
             .map_err(|kind| of_host(CallError::of(kind)))

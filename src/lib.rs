@@ -3,9 +3,9 @@
 //!
 //! Bloodstone understands only a part of the language so far: functions that
 //! calculate with `int`, `uint`, `double` and `bool`, classes with fields,
-//! methods, inheritance and virtual functions, structs, `out` parameters, and
-//! vectors with the functions of mathematics. There is no text and are no actors
-//! yet.
+//! methods, inheritance and virtual functions, structs, `out` parameters, vectors
+//! with the functions of mathematics, text and names. There are no arrays and no
+//! actors yet.
 //!
 //! Scripts can call functions that the game offers as [`Natives`], and an
 //! [`Object`] stands for an object of a script in the game.

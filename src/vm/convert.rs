@@ -2,11 +2,13 @@
 
 use std::mem;
 
-use super::objects::{Object, Objects};
+use super::objects::Object;
 use super::out::NativeCall;
-use super::run::{int_from_bits, int_to_bits};
+use super::run::{Shared, int_from_bits, int_to_bits};
 use super::session::CallErrorKind;
+use super::texts::bytes_for;
 use crate::types::{Parameter, Signature, Type};
+use private::Reader;
 
 /// One value that scripts and the host exchange.
 ///
@@ -18,6 +20,7 @@ use crate::types::{Parameter, Signature, Type};
 /// | `bool` | [`bool`] |
 /// | `Vector2`, `Vector3`, `Vector4` | `[f64; 2]`, `[f64; 3]`, `[f64; 4]` |
 /// | `Quat` | [`Quat`] |
+/// | `string` | [`String`], with `�` for what is not UTF-8 |
 /// | an object of any class | `Option<Object>`, which is `None` for `null` |
 ///
 /// ```
@@ -77,22 +80,33 @@ pub struct Quat {
 
 /// What the traits do, hidden so that it can change.
 pub(super) mod private {
+    use std::cell::Cell;
+
     use super::NativeCall;
     use crate::types::{self, Type};
-    use crate::vm::objects::Objects;
+    use crate::vm::run::Shared;
     use crate::vm::session::CallErrorKind;
 
     pub trait Value {
         const TYPE: Type;
+        /// How many bytes of memory it needs besides its registers.
+        fn bytes(&self) -> usize {
+            0
+        }
         /// Sets the registers of the value. Fails for an object of another session.
-        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
-        fn read(from: &[u64], objects: &Objects) -> Self;
+        /// There has to be memory for it.
+        fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind>;
+        fn read(from: &[u64], reader: &Reader<'_>) -> Self;
     }
 
     pub trait Arguments {
         const TYPES: &'static [Type];
+        /// How many bytes of memory all need besides their registers.
+        fn bytes(&self) -> usize {
+            0
+        }
         /// Leaves the values in the first registers.
-        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
+        fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind>;
     }
 
     pub trait Parameter {
@@ -105,13 +119,21 @@ pub(super) mod private {
         fn take(values: &mut Values<'_>) -> Self;
     }
 
+    /// Where the host reads values from.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Reader<'a> {
+        pub(in crate::vm) shared: &'a Shared,
+        /// How many bytes of text the host has copied.
+        pub(in crate::vm) copied: &'a Cell<usize>,
+    }
+
     /// The registers with what a native function gets, taken one after another.
     #[derive(Debug)]
     pub struct Values<'a> {
         pub(in crate::vm) registers: &'a [u64],
         /// How many parameters have been taken.
         pub(in crate::vm) taken: usize,
-        pub(in crate::vm) objects: &'a Objects,
+        pub(in crate::vm) reader: Reader<'a>,
         pub(in crate::vm) call: Option<NativeCall>,
     }
 
@@ -125,9 +147,13 @@ pub(super) mod private {
 
     pub trait Returned {
         const TYPES: &'static [Type];
-        fn read(from: &[u64], objects: &Objects) -> Self;
+        /// How many bytes of memory all need besides their registers.
+        fn bytes(&self) -> usize {
+            0
+        }
+        fn read(from: &[u64], reader: &Reader<'_>) -> Self;
         /// Leaves the values in the first registers.
-        fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind>;
+        fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind>;
     }
 }
 
@@ -174,12 +200,12 @@ fn set_first(registers: &mut [u64], bits: u64) {
 impl private::Value for i32 {
     const TYPE: Type = Type::Int;
 
-    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, to: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         set_first(to, int_to_bits(self));
         Ok(())
     }
 
-    fn read(from: &[u64], _: &Objects) -> Self {
+    fn read(from: &[u64], _: &Reader<'_>) -> Self {
         int_from_bits(first(from))
     }
 }
@@ -187,12 +213,12 @@ impl private::Value for i32 {
 impl private::Value for u32 {
     const TYPE: Type = Type::Uint;
 
-    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, to: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         set_first(to, self.into());
         Ok(())
     }
 
-    fn read(from: &[u64], _: &Objects) -> Self {
+    fn read(from: &[u64], _: &Reader<'_>) -> Self {
         int_from_bits(first(from)).cast_unsigned()
     }
 }
@@ -200,12 +226,12 @@ impl private::Value for u32 {
 impl private::Value for f64 {
     const TYPE: Type = Type::Double;
 
-    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, to: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         set_first(to, self.to_bits());
         Ok(())
     }
 
-    fn read(from: &[u64], _: &Objects) -> Self {
+    fn read(from: &[u64], _: &Reader<'_>) -> Self {
         Self::from_bits(first(from))
     }
 }
@@ -213,12 +239,12 @@ impl private::Value for f64 {
 impl private::Value for bool {
     const TYPE: Type = Type::Bool;
 
-    fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, to: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         set_first(to, self.into());
         Ok(())
     }
 
-    fn read(from: &[u64], _: &Objects) -> Self {
+    fn read(from: &[u64], _: &Reader<'_>) -> Self {
         first(from) != 0
     }
 }
@@ -227,14 +253,42 @@ impl private::Value for Option<Object> {
     // It stands for every class. Which one is asked at each call.
     const TYPE: Type = Type::Null;
 
-    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
-        let number = self.map_or(Ok(0), |it| objects.number(it))?;
+    fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
+        let number = self.map_or(Ok(0), |it| shared.objects.number(it))?;
         set_first(to, number.into());
         Ok(())
     }
 
-    fn read(from: &[u64], objects: &Objects) -> Self {
-        objects.object(int_from_bits(first(from)).cast_unsigned())
+    fn read(from: &[u64], reader: &Reader<'_>) -> Self {
+        reader
+            .shared
+            .objects
+            .object(int_from_bits(first(from)).cast_unsigned())
+    }
+}
+
+impl private::Value for String {
+    const TYPE: Type = Type::String;
+
+    fn bytes(&self) -> usize {
+        bytes_for(self.len())
+    }
+
+    fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
+        let mut text = self.into_bytes();
+        text.shrink_to_fit();
+        let number = shared.texts.add(text);
+        set_first(to, number.map_err(|_| CallErrorKind::TooMuchMemory)?.into());
+        Ok(())
+    }
+
+    fn read(from: &[u64], reader: &Reader<'_>) -> Self {
+        let number = int_from_bits(first(from)).cast_unsigned();
+        let text = reader.shared.texts.get(number);
+        reader
+            .copied
+            .set(reader.copied.get().saturating_add(text.len()));
+        Self::from_utf8_lossy(text).into_owned()
     }
 }
 
@@ -244,12 +298,12 @@ macro_rules! vectors {
             impl private::Value for [f64; $width] {
                 const TYPE: Type = Type::$kind;
 
-                fn write(self, to: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+                fn write(self, to: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
                     to.iter_mut().zip(self).for_each(|(to, it)| *to = it.to_bits());
                     Ok(())
                 }
 
-                fn read(from: &[u64], _: &Objects) -> Self {
+                fn read(from: &[u64], _: &Reader<'_>) -> Self {
                     let bits = from.first_chunk().copied().unwrap_or([0; $width]);
                     bits.map(f64::from_bits)
                 }
@@ -265,13 +319,13 @@ vectors!(2 Vector2, 3 Vector3, 4 Vector4);
 impl private::Value for Quat {
     const TYPE: Type = Type::Quat;
 
-    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
         let Self { x, y, z, w } = self;
-        private::Value::write([x, y, z, w], to, objects)
+        private::Value::write([x, y, z, w], to, shared)
     }
 
-    fn read(from: &[u64], objects: &Objects) -> Self {
-        let [x, y, z, w] = private::Value::read(from, objects);
+    fn read(from: &[u64], reader: &Reader<'_>) -> Self {
+        let [x, y, z, w] = private::Value::read(from, reader);
         Self { x, y, z, w }
     }
 }
@@ -282,8 +336,8 @@ impl<T: Value> private::Parameter for T {
     const TYPE: Parameter = Parameter::of(T::TYPE);
 
     fn take(values: &mut private::Values<'_>) -> Self {
-        let objects = values.objects;
-        Self::read(values.take(T::TYPE.width()), objects)
+        let reader = values.reader;
+        Self::read(values.take(T::TYPE.width()), &reader)
     }
 }
 
@@ -293,16 +347,21 @@ impl Returned for u32 {}
 impl Returned for f64 {}
 impl Returned for bool {}
 impl Returned for Quat {}
+impl Returned for String {}
 
 impl<T: private::Value> private::Returned for T {
     const TYPES: &'static [Type] = &[T::TYPE];
 
-    fn read(from: &[u64], objects: &Objects) -> Self {
-        T::read(from, objects)
+    fn bytes(&self) -> usize {
+        private::Value::bytes(self)
     }
 
-    fn write(self, to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
-        private::Value::write(self, to, objects)
+    fn read(from: &[u64], reader: &Reader<'_>) -> Self {
+        T::read(from, reader)
+    }
+
+    fn write(self, to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
+        private::Value::write(self, to, shared)
     }
 }
 
@@ -311,9 +370,9 @@ impl Returned for () {}
 impl private::Returned for () {
     const TYPES: &'static [Type] = &[];
 
-    fn read(_: &[u64], _: &Objects) -> Self {}
+    fn read(_: &[u64], _: &Reader<'_>) -> Self {}
 
-    fn write(self, _: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, _: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         Ok(())
     }
 }
@@ -323,7 +382,7 @@ impl Arguments for () {}
 impl private::Arguments for () {
     const TYPES: &'static [Type] = &[];
 
-    fn write(self, _: &mut [u64], _: &Objects) -> Result<(), CallErrorKind> {
+    fn write(self, _: &mut [u64], _: &mut Shared) -> Result<(), CallErrorKind> {
         Ok(())
     }
 }
@@ -343,9 +402,14 @@ macro_rules! arguments {
         impl<$($name: Value),*> private::Arguments for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
 
-            fn write(self, mut to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+            fn bytes(&self) -> usize {
                 let ($($value,)*) = self;
-                $($value.write(next_mut(&mut to, $name::TYPE.width()), objects)?;)*
+                0_usize$(.saturating_add($value.bytes()))*
+            }
+
+            fn write(self, mut to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
+                let ($($value,)*) = self;
+                $($value.write(next_mut(&mut to, $name::TYPE.width()), shared)?;)*
                 Ok(())
             }
         }
@@ -378,13 +442,18 @@ macro_rules! returned {
         impl<$($name: Value),*> private::Returned for ($($name,)*) {
             const TYPES: &'static [Type] = &[$($name::TYPE),*];
 
-            fn read(mut from: &[u64], objects: &Objects) -> Self {
-                ($($name::read(next(&mut from, $name::TYPE.width()), objects),)*)
+            fn bytes(&self) -> usize {
+                let ($($value,)*) = self;
+                0_usize$(.saturating_add($value.bytes()))*
             }
 
-            fn write(self, mut to: &mut [u64], objects: &Objects) -> Result<(), CallErrorKind> {
+            fn read(mut from: &[u64], reader: &Reader<'_>) -> Self {
+                ($($name::read(next(&mut from, $name::TYPE.width()), reader),)*)
+            }
+
+            fn write(self, mut to: &mut [u64], shared: &mut Shared) -> Result<(), CallErrorKind> {
                 let ($($value,)*) = self;
-                $($value.write(next_mut(&mut to, $name::TYPE.width()), objects)?;)*
+                $($value.write(next_mut(&mut to, $name::TYPE.width()), shared)?;)*
                 Ok(())
             }
         }

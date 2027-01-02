@@ -37,6 +37,14 @@ pub(super) struct Texts {
 /// the memory.
 const TEXT_BYTES: usize = size_of::<Vec<u8>>() + 16;
 
+/// How much memory a text of the host takes.
+pub(super) const fn bytes_for(length: usize) -> usize {
+    match length {
+        0 => 0,
+        _ => length.saturating_add(TEXT_BYTES),
+    }
+}
+
 impl Texts {
     pub(super) fn new(constants: Arc<Vec<Arc<[u8]>>>) -> Self {
         Self {

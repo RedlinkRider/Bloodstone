@@ -1,5 +1,6 @@
 //! Calling script functions, within limits.
 
+use std::cell::Cell;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
@@ -83,6 +84,7 @@ impl<H> Session<H> {
             base: 0,
             host,
             native: None,
+            copied: Cell::new(0),
         }
     }
 
@@ -178,7 +180,7 @@ impl<H> Session<H> {
         } = self.start_call(host);
         while let Some(number) = dying.pop() {
             // Nothing happens if another `OnDestroy` has destroyed it since.
-            let called = machine.make_room(&loaded.bytecode, 0).and_then(|()| {
+            let called = machine.make_room(&loaded.bytecode, 0, 0).and_then(|()| {
                 let (registers, _) = machine.registers_from(0);
                 registers
                     .iter_mut()
@@ -261,7 +263,8 @@ impl Limits {
 
     /// How many bytes the values of all running functions and the objects, texts and
     /// names of the scripts may take together. The default is 64 MiB. Nothing runs with
-    /// less than 2 KiB.
+    /// less than 2 KiB. Each [`String`] that scripts pass to the host is a copy outside
+    /// of this limit.
     ///
     /// Names that scripts make while running are never freed. A session whose scripts
     /// make millions of them has no memory left at some point, and needs a new start.

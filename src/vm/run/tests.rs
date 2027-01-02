@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use super::super::natives::{Call, Natives};
+use super::super::out::Out;
 use super::super::program::Program;
 use super::super::session::{Limits, Session};
 use super::super::texts::ALWAYS_DUE;
@@ -107,7 +108,7 @@ fn run_all(
         program,
         natives: &[],
     };
-    machine.make_room(&program.loaded().bytecode, 0)?;
+    machine.make_room(&program.loaded().bytecode, 0, 0)?;
     let places = machine.registers.iter_mut();
     places.zip(arguments).for_each(|(to, from)| *to = *from);
     machine.call(linked, FunctionId::new(0), 0, &mut ())?;
@@ -1160,4 +1161,35 @@ fn no_text_is_freed_too_early() {
         result.unwrap();
         assert!(found.0 > 5 && found.1 == 0, "{}: {found:?}", path.display());
     }
+}
+
+#[test]
+fn texts_of_the_host_are_not_freed_for_each_other() {
+    let program = of_script(
+        "class T {
+            native static string, string Both(string a, string b, out string c);
+            static string F(string a, string b) {
+                string own = a .. \"+\", given;
+                string x, y; [x, y] = Both(b .. \"!\", a .. \"?\", given);
+                return own .. x .. y .. given .. a .. b;
+            }
+        }",
+    );
+    let mut natives = Natives::new();
+    let both = |call: &mut Call<()>, a: String, b: String, c: Out<String>| {
+        call.set(c, format!("<{a}"))?;
+        call.set(c, format!("{}{b}>", call.get(c)?))?;
+        Ok((format!("1{a}"), format!("2{b}")))
+    };
+    natives.add("T", "Both", both);
+    let mut session = Session::start(&program, &natives, Limits::default()).unwrap();
+    let run = program.function::<(String, String), String>("T", "F");
+    let run = run.unwrap();
+
+    ALWAYS_DUE.set(true);
+    for _ in 0..3 {
+        let result = session.call(&run, ("ab".to_owned(), "cd".to_owned()), &mut ());
+        assert_eq!(result.as_deref(), Ok("ab+1cd!2ab?<cd!ab?>abcd"));
+    }
+    ALWAYS_DUE.set(false);
 }

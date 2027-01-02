@@ -6,6 +6,7 @@ mod cli;
 mod collect;
 mod damaged;
 mod duel;
+mod exchange;
 mod interface;
 mod names;
 mod natives;
