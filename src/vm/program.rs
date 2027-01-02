@@ -51,13 +51,8 @@ impl Program {
         class: &str,
         name: &str,
     ) -> Result<FunctionHandle<A, R>, FindError> {
-        let (id, function) = self.find(class, name)?;
+        let (id, function) = self.find_script_function(class, name)?;
         let full_name = function.full_name();
-        // The object can have an override by a script.
-        if function.is_native() && function.slot.is_none() {
-            let message = format!("`{full_name}` is `native`, so it is no script function");
-            return Err(FindError::new(FindErrorKind::Native, message));
-        }
         let wanted = signature::<A, R>();
         if !wanted.fits(&function.signature) {
             let declared = described(&self.0.bytecode, &function.signature);
@@ -132,6 +127,22 @@ impl Program {
         })
     }
 
+    /// The same as [`Self::find`], but not for a function of the host.
+    pub(super) fn find_script_function(
+        &self,
+        class: &str,
+        name: &str,
+    ) -> Result<(FunctionId, &Function), FindError> {
+        let (id, function) = self.find(class, name)?;
+        // The object can have an override by a script.
+        if function.is_native() && function.slot.is_none() {
+            let name = function.full_name();
+            let message = format!("`{name}` is `native`, so it is no script function");
+            return Err(FindError::new(FindErrorKind::Native, message));
+        }
+        Ok((id, function))
+    }
+
     fn find(&self, class: &str, name: &str) -> Result<(FunctionId, &Function), FindError> {
         let index = &self.0.index;
         let Some(class_id) = index.find_class(class) else {
@@ -177,7 +188,7 @@ pub(super) fn described(bytecode: &Bytecode, signature: &Signature) -> String {
 #[derive(Clone, Copy)]
 pub struct FunctionInfo<'a> {
     bytecode: &'a Bytecode,
-    function: &'a Function,
+    pub(super) function: &'a Function,
 }
 
 impl<'a> FunctionInfo<'a> {
@@ -294,7 +305,7 @@ pub enum FindErrorKind {
 }
 
 impl FindError {
-    const fn new(kind: FindErrorKind, message: String) -> Self {
+    pub(super) const fn new(kind: FindErrorKind, message: String) -> Self {
         Self { kind, message }
     }
 

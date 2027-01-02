@@ -9,11 +9,11 @@ use super::convert::private::{Reader, Values};
 use super::convert::{Arguments, Parameters, Returned, native_signature};
 use super::objects::Object;
 use super::out::NativeCall;
-use super::program::{FunctionHandle, Loaded, described};
-use super::run::{Linked, Machine};
+use super::program::{FunctionHandle, Loaded, Program, described};
+use super::run::{Linked, Machine, Shared};
 use super::session::{CallError, CallErrorKind};
 use crate::error::{Errors, LoadError, ScriptError};
-use crate::types::Signature;
+use crate::types::{FunctionId, Signature};
 
 /// The functions that a host offers under the names that scripts declare as
 /// `native`. `H` is the host's own data, which it lends for each call.
@@ -290,18 +290,32 @@ impl<H> Call<'_, H> {
         function: &FunctionHandle<A, R>,
         arguments: A,
     ) -> Result<R, CallError> {
+        let bytes = arguments.bytes();
+        let write = |to: &mut [u64], shared: &mut Shared| arguments.write(to, shared);
+        self.call_function(&function.program, function.id, bytes, write, R::read)
+    }
+
+    /// The same for a function whose types are known only while running. Its
+    /// arguments need so many bytes of memory, and have to fit.
+    pub(super) fn call_function<R>(
+        &mut self,
+        of: &Program,
+        id: FunctionId,
+        bytes: usize,
+        write: impl FnOnce(&mut [u64], &mut Shared) -> Result<(), CallErrorKind>,
+        read: impl FnOnce(&[u64], &Reader<'_>) -> R,
+    ) -> Result<R, CallError> {
         let program = self.linked.program;
-        if !program.is(&function.program) {
+        if !program.is(of) {
             return Err(CallError::of(CallErrorKind::OtherProgram));
         }
-        let (id, base) = (function.id, self.base);
+        let base = self.base;
         let machine = &mut self.machine;
         let bytecode = &program.loaded().bytecode;
         let located = |failure| CallError::located(program.loaded(), failure);
-        let room = machine.make_room(bytecode, base, arguments.bytes());
-        room.map_err(located)?;
+        machine.make_room(bytecode, base, bytes).map_err(located)?;
         let (registers, shared) = machine.registers_from(base);
-        arguments.write(registers, shared).map_err(CallError::of)?;
+        write(registers, shared).map_err(CallError::of)?;
         let signature = bytecode.function(id).map(|it| &it.signature);
         let types = signature.map_or(&[][..], |it| &it.parameters);
         let types = types.iter().map(|it| it.needed);
@@ -315,7 +329,7 @@ impl<H> Call<'_, H> {
             shared,
             copied: &self.copied,
         };
-        Ok(R::read(registers, &reader))
+        Ok(read(registers, &reader))
     }
 
     /// Makes sure that the host can pass so many bytes of text at once.
