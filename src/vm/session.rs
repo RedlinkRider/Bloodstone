@@ -353,6 +353,14 @@ impl CallError {
         }
     }
 
+    /// The error for a format that does not fit its values.
+    pub(super) fn wrong_format(message: &str) -> Self {
+        Self {
+            message: escaped(message.chars()),
+            ..Self::of(CallErrorKind::WrongFormat)
+        }
+    }
+
     pub(super) const fn of(kind: CallErrorKind) -> Self {
         Self {
             kind,
@@ -373,11 +381,7 @@ impl CallError {
             Stop::NullObject => Self::of(CallErrorKind::NullObject),
             Stop::OwnStruct => Self::of(CallErrorKind::OwnStruct),
             Stop::DivisionByZero => Self::of(CallErrorKind::DivisionByZero),
-            Stop::Format(message) => Self {
-                message: escaped(message.chars()),
-                ..Self::of(CallErrorKind::WrongFormat)
-            },
-            Stop::Host(error) => *error,
+            Stop::Other(error) => *error,
             Stop::Broken => Self::of(CallErrorKind::Internal),
         };
         let places = failure.running.iter().filter_map(|&(id, instruction)| {

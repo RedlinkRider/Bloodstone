@@ -1194,3 +1194,10 @@ fn texts_of_the_host_are_not_freed_for_each_other() {
     }
     ALWAYS_DUE.set(false);
 }
+
+// A larger result made all calls of functions about 8 % slower.
+#[test]
+fn the_result_of_the_loop_is_small() {
+    assert!(size_of::<Stop>() <= 16);
+    assert!(size_of::<Result<super::Step, Stop>>() <= 24);
+}

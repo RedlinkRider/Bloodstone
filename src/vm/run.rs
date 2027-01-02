@@ -36,10 +36,9 @@ pub(super) enum Stop {
     NullObject,
     /// A function returned a struct in one of its own variables.
     OwnStruct,
-    /// A format does not fit its values, for this reason.
-    Format(Box<str>),
-    /// A function of the host gave this error.
-    Host(Box<CallError>),
+    /// A function of the host gave this error, or a format did not fit its values.
+    // Behind a thin pointer, as a larger result made all calls slower.
+    Other(Box<CallError>),
     /// The bytecode is faulty, which the verifier rules out.
     Broken,
 }
@@ -557,7 +556,7 @@ impl Machine {
         // More are left if the host caught its own panic.
         self.frames.truncate(running);
         self.host_depth = host_depth;
-        let of_host = |error| Stop::Host(Box::new(error));
+        let of_host = |error| Stop::Other(Box::new(error));
         result.map_err(of_host)?;
         self.shared.count_work(copied)?;
         let results = declared.signature.results.iter().copied();

@@ -1,6 +1,7 @@
 //! Texts that a script makes with a format.
 
 use super::run::{Shared, Stop, Window, double, get, int, uint};
+use super::session::CallError;
 use crate::bytecode::Register;
 use crate::format::template::{Mistake, Value, write};
 use crate::text::Joined;
@@ -63,7 +64,9 @@ impl Shared {
             Ok(()) => {}
             Err(Mistake::TooLong) if self.texts.has_new() => return Ok(None),
             Err(Mistake::TooLong) => return Err(Stop::Memory),
-            Err(Mistake::InScript(message)) => return Err(Stop::Format(message.into())),
+            Err(Mistake::InScript(message)) => {
+                return Err(Stop::Other(Box::new(CallError::wrong_format(&message))));
+            }
         }
         text.shrink_to_fit();
         if !self.has_room(text.len())? {

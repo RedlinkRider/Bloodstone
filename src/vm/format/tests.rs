@@ -54,7 +54,10 @@ fn values_stand_behind_the_format() {
 fn a_wrong_format_tells_why() {
     let error = fill(&mut shared("%d"), &[2], &[Joined::Text]).unwrap_err();
     let expected = "`%d` in the format needs a number as value 1";
-    assert_eq!(error, Stop::Format(expected.into()));
+    assert_eq!(
+        error,
+        Stop::Other(Box::new(CallError::wrong_format(expected)))
+    );
 }
 
 #[test]
