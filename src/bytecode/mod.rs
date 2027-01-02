@@ -524,7 +524,6 @@ pub(crate) enum Instruction {
         class: ClassId,
     },
     /// Sets `to` to the name of the class that the object has. `null` ends the call.
-    #[cfg_attr(not(test), expect(dead_code, reason = "scripts cannot use it yet"))]
     ClassName {
         to: Register,
         object: Register,

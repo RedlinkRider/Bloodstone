@@ -571,6 +571,10 @@ kind == text                          // true
 kind <= text                          // false
 ```
 
+### GetClassName cannot be replaced
+
+A class can declare a function `GetClassName` of its own, without any error. But `object.GetClassName()` still gives the name of the class, and the function never runs.
+
 ### Only two texts join to a constant
 
 `"a" .. "b"` is a constant, but `"a" .. 1` is not, although both parts are. So it cannot be the value of a `const`, and in a condition it is true. Names count as texts here: `'a' .. 'b'` is a constant text.

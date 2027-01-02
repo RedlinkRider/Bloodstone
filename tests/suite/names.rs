@@ -1,6 +1,6 @@
 //! Names that scripts make while running.
 
-use bloodstone::{CallErrorKind, Limits, Natives, Program, Session};
+use bloodstone::{CallErrorKind, Limits, Natives, Object, Program, Session};
 
 use crate::interface::load;
 
@@ -79,4 +79,23 @@ fn a_long_name_takes_memory_and_work() {
     assert_eq!(run(&program, &mut session, "Compared", 5), Ok(1));
     let error = CallErrorKind::TooManyInstructions;
     assert_eq!(run(&program, &mut session, "Compared", 1_000), Err(error));
+}
+
+#[test]
+fn null_has_no_class_to_name() {
+    let script = "class T {
+        static int F(T it) {
+            return it.GetClassName() == 'T';
+        }
+        static int Made() { return F(new('T')); }
+    }";
+    let program = load(&[("text.zs", script)]).unwrap();
+    let mut session = Session::start(&program, &Natives::new(), Limits::default()).unwrap();
+    let made = program.function::<(), i32>("T", "Made").unwrap();
+    assert_eq!(session.call(&made, (), &mut ()), Ok(1));
+
+    let named = program.function::<(Option<Object>,), i32>("T", "F");
+    let error = session.call(&named.unwrap(), (None,), &mut ()).unwrap_err();
+    assert_eq!(error.kind(), CallErrorKind::NullObject);
+    assert!(error.to_string().contains("text.zs:3"), "{error}");
 }

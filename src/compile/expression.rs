@@ -306,6 +306,12 @@ impl Compiler<'_> {
                 };
                 (to, instruction)
             }
+            ExpressionKind::ClassName(object) => {
+                let object = self.place(object);
+                self.release(object);
+                let to = self.take()?;
+                (to, Instruction::ClassName { to, object })
+            }
             ExpressionKind::Cast(object, class) => {
                 let object = self.place(object);
                 self.release(object);

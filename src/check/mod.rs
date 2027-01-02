@@ -869,6 +869,16 @@ impl<'all, 'text> Checker<'all, 'text> {
         let Some(function) = self.program.functions.get(id.index()) else {
             return Found::Neither;
         };
+        // QUIRK(getclassname-cannot-be-replaced): so a function of a script with this
+        // name never runs. Seen in UZDoom 5.0.4.
+        if let Some(object) = called.object
+            && self.type_of(object).is_some_and(Type::is_object)
+            && function.name.text.eq_ignore_ascii_case("GetClassName")
+        {
+            let values = self.plain_arguments(function.name.text, 0..=0, arguments, span);
+            let kind = values.map(|_| (ExpressionKind::ClassName(object), Type::Name));
+            return self.add_found(kind, span);
+        }
         let Some(mut values) = self.arguments(id, function, arguments, span) else {
             return Found::Neither;
         };

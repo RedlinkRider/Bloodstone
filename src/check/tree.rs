@@ -39,6 +39,7 @@ impl Body {
                 | ExpressionKind::Abs(first)
                 | ExpressionKind::Direction { y: first, .. }
                 | ExpressionKind::Is(first, _)
+                | ExpressionKind::ClassName(first)
                 | ExpressionKind::Cast(first, _)
                 | ExpressionKind::Field(first, _)
                 | ExpressionKind::PlaceOfField(first, _)
@@ -237,6 +238,8 @@ pub(crate) enum ExpressionKind {
     Null,
     /// Creates an object of the class.
     New(ClassId),
+    /// The name of the class that the object has.
+    ClassName(ExpressionId),
     /// Whether an object is one of the class or of one below it. Without a
     /// class, none is.
     Is(ExpressionId, Option<ClassId>),

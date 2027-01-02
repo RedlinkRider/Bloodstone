@@ -28,6 +28,9 @@ impl<'text> Package<'text> {
 /// parent of each class that names no other.
 // QUIRK(an-object-is-destroyed-after-ondestroy): so one that destroys itself
 // there starts over. Seen in UZDoom 5.0.4.
+//
+// The check stage replaces each call of `GetClassName`, also the one in the function
+// itself, which is there for the host.
 const BUILT_IN: Package<'_> = Package::new(
     "built in",
     "class Object
@@ -40,6 +43,7 @@ const BUILT_IN: Package<'_> = Package::new(
         OnDestroy();
         bDestroyed = true;
     }
+    name GetClassName() { return GetClassName(); }
 }",
 );
 
