@@ -877,7 +877,7 @@ If the value of a `switch` is a constant, UZDoom never goes to `default`, and sk
 
 ### Further values without vararg
 
-`...` behind the parameters needs `native vararg` before the function. UZDoom crashes while loading if the function has a body but is not `vararg`, and never checks a `native` one. Bloodstone reports an error for both.
+`...` behind the parameters needs `native vararg` before the function. UZDoom crashes while loading if the function has a body but is not `vararg`. In a `native` one, it makes each further value the type of the last parameter. Bloodstone reports an error for both.
 
 ### Jumps out of a switch
 

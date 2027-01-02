@@ -210,6 +210,32 @@ fn a_function_is_run_with_numbers() {
     assert_eq!(run(ADD, "numbers.ADD -2 -3"), Ok("-5\n".to_owned()));
 }
 
+/// The lines are those of UZDoom 5.0.4.
+#[test]
+fn the_sample_with_text_runs_as_in_uzdoom() {
+    let script = "samples/talk.zs";
+    for (who, mood, expected) in [
+        (
+            "Ann",
+            "angry",
+            "Imp      1: WHO ISSS THISSS? ANN!\nBaron    1: Hello...\nBaron    2: HELLO, ANN!\n",
+        ),
+        (
+            "Ann",
+            "None",
+            "Imp      1: Who isss thisss? Ann.\nBaron    1: Hello, Ann.\nBaron    2: HELLO, ANN!\n",
+        ),
+        (
+            "Zoé",
+            "Gloomy",
+            "Imp      1: Who isss thisss? Zoé, says the Gloomy one.\nBaron    1: Hello, Zoé.\nBaron    2: HELLO, ZOÉ!\n",
+        ),
+    ] {
+        let found = shown(&["run", script, "Talk.Greet", who, mood]);
+        assert_eq!(found, Ok(expected.to_owned()));
+    }
+}
+
 #[test]
 fn a_function_is_run_with_texts_and_names() {
     let script = temporary("talk.zs");

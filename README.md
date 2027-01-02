@@ -9,7 +9,7 @@
 
 Bloodstone is a work-in-progress (but intended to be full-fledged) implementation of [ZScript](https://zdoom.org/wiki/ZScript), the scripting language of the ZDoom family of source ports of video game Doom.
 
-> **Status: early.** Bloodstone runs functions that calculate with `int`, `uint`, `double` and `bool`, classes with fields, methods, inheritance and virtual functions, structs, `out` parameters, and vectors with functions such as `sin` and `clamp`. Scripts and the game can call each other and pass objects and vectors. There are no text, arrays or actors yet.
+> **Status: early.** Bloodstone runs functions that calculate with `int`, `uint`, `double` and `bool`, classes with fields, methods, inheritance and virtual functions, structs, `out` parameters, vectors with functions such as `sin` and `clamp`, text and names. Scripts and the game can call each other and pass objects, vectors, text and names. There are no arrays or actors yet.
 
 Bloodstone is developed with the help of AI tools; see [how they are used](#use-of-ai-tools).
 
@@ -74,6 +74,12 @@ cargo run -- run samples/missile.zs Range.Whole
 ```
 
 It prints 1102454: the missile hit after 110 steps, and flew a way of 2454.
+
+In [talk.zs](samples/talk.zs), monsters greet somebody. It shows text, names and formats, and takes a text and a name:
+
+```sh
+cargo run -- run samples/talk.zs Talk.Greet "Ann" Angry
+```
 
 A program uses the library like this:
 

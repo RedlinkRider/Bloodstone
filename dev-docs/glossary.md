@@ -24,6 +24,7 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 ## Terms of Bloodstone
 
 * **Bytecode.** The instructions a function is compiled into.
+* **Command.** A script function that can be called with words, as typed in a console.
 * **Command-line tool.** The program `bloodstone` for the terminal, a thin layer over the library.
 * **Excerpt.** The line of a text in which something is wrong, drawn with a mark under the faulty part.
 * **Garbage collector.** The part that frees objects nothing refers to any more.
@@ -36,7 +37,6 @@ Use these terms in code, documentation and commit messages. Add a shared concept
 * **Row.** The registers or fields that hold one value together, such as a vector. Its width is how many there are.
 * **Session.** The changing data of one running game's scripts: objects, their fields and the running calls.
 * **Sign.** An operator or punctuation mark, such as `+` or `{`.
-* **Command.** A script function that can be called with words, as typed in a console.
 * **Stage.** One step on the way from source text to a running script. See [the stages](architecture.md#the-stages).
 * **Token.** The smallest piece of a script: a word, a sign or a number.
 * **Virtual machine.** The part that runs bytecode. In code: `vm`.

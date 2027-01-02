@@ -1,6 +1,6 @@
 # Architecture
 
-**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, and for vectors. Scripts and the host can call each other and pass objects and vectors, but not structs. Text works within scripts, and names can be passed on, compared, joined and made of texts. Actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
+**No stage is complete yet.** All five work together for functions with numbers, for classes with fields, methods and virtual functions, for structs and `out` parameters, for vectors, and for text and names. Scripts and the host can call each other and pass all of these but structs. Arrays and actors are missing. This is the intended design. Change it when the work teaches us better, and say why.
 
 ## The stages
 
@@ -111,6 +111,12 @@ while session.call(&fight, (duel,), &mut game)? {
 }
 session.release(duel)?;
 ```
+
+A text is a `String` for the host, and a name is a `Name`, which holds its spelling and works in every session. Both are copies, so nothing of them has to be kept or released.
+
+A function such as `native static vararg void Log(string format, ...)` takes a format and its values. Only the host knows that such a function wants them as one finished text, so it offers it with `add_with_format`. Further values of other kinds, as `DrawText` has them in UZDoom, are not supported yet.
+
+The console of a game knows neither the function nor its types before the player has typed them. `Program::command` and `Session::run_command` call a function with words and give text. The command-line tool uses the same.
 
 A script and the host know each other only by these names. The script never sees the host's data, and Bloodstone passes it on without looking inside.
 

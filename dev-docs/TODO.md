@@ -9,7 +9,6 @@ It grows in parts, as described under [The parser](architecture.md#the-parser).
 - [ ] Read the parser of `zscript_parser`, and note which parts suit Bloodstone. The tokenizer is done.
 - [ ] Read the words in `States` blocks, which follow other rules: sprite frames such as `[\]` are no words of the language.
 - [ ] Load included files through the host, by name, never from the disk directly.
-- [ ] Read text in quotes and names in quotes, which only give an error now.
 - [ ] Compare with `zscript_parser` on the same scripts, outside this repository. List which of UZDoom's scripts Bloodstone reads.
 - [ ] [Credit](engineering-standards.md#crediting-zscript_parser) every adapted part, in the same commit.
 
