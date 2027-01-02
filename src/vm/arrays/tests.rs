@@ -148,7 +148,9 @@ fn a_search_comes_before_an_error() {
 #[test]
 fn a_search_is_due_once_as_much_is_new_as_was_in_use() {
     let mut shared = shared();
-    let due = |shared: &Shared, bytes| shared.arrays.is_due(bytes, usize::MAX);
+    let due = |shared: &Shared, bytes| shared.arrays.is_due(bytes);
+    assert!(!due(&shared, LEAST_NEW * 2), "nothing is new");
+    shared.arrays.has_new = true;
     assert!(!due(&shared, LEAST_NEW));
     assert!(due(&shared, LEAST_NEW + 1));
     shared.arrays.used = LEAST_NEW * 2;
@@ -239,4 +241,18 @@ fn arrays_and_their_texts_stay_while_something_has_them() {
     machine.free_unused(&bytecode, 0);
     assert_eq!(machine.shared.arrays.bytes(), bytes_for(6));
     assert_eq!(machine.shared.texts.bytes(), text_bytes[0]);
+}
+
+#[test]
+fn texts_and_arrays_make_room_for_each_other() {
+    let mut shared = shared();
+    shared.max_memory = bytes_for(4);
+    open(&mut shared, OF_OBJECTS);
+    assert_eq!(shared.has_room(20), Ok(false));
+    keep(&mut shared, &[1]);
+    assert_eq!(shared.has_room(20), Err(Stop::Memory));
+    shared.texts.add(b"a".to_vec()).unwrap();
+    assert_eq!(shared.opened(0, GROWING), Ok(None));
+    shared.texts.sweep(std::iter::empty());
+    assert_eq!(shared.opened(0, GROWING), Err(Stop::Memory));
 }

@@ -187,24 +187,22 @@ fn only_texts_that_are_needed_stay() {
 #[test]
 fn it_is_time_to_free_texts_once_as_much_is_new_as_was_in_use() {
     let mut texts = Texts::default();
-    let plenty = usize::MAX;
     let length = LEAST_NEW - TEXT_BYTES;
-    assert!(!texts.is_due(plenty / 2, 0), "nothing is new");
+    assert!(!texts.is_due(usize::MAX / 2), "nothing is new");
     let first = texts.add(vec![b'x'; length]).unwrap();
-    assert!(texts.is_due(0, plenty));
+    assert!(texts.is_due(0));
     texts.sweep([first.into()].into_iter());
-    assert!(!texts.is_due(length, 0), "nothing is new");
+    assert!(!texts.is_due(length), "nothing is new");
     texts.add(vec![b'x'; length / 2]).unwrap();
-    assert!(!texts.is_due(length / 2 - TEXT_BYTES, plenty));
-    assert!(texts.is_due(length / 2 + 1, plenty));
-    assert!(texts.is_due(length / 2 - TEXT_BYTES, 100));
+    assert!(!texts.is_due(length / 2 - TEXT_BYTES));
+    assert!(texts.is_due(length / 2 + 1));
 
     // Many values make it longer.
     texts.sweep((0..100_000).map(|_| 0));
     texts.add(vec![b'x'; length * 5]).unwrap();
-    assert!(!texts.is_due(length, plenty));
+    assert!(!texts.is_due(length));
     texts.add(vec![b'x'; length * 8]).unwrap();
-    assert!(texts.is_due(length, plenty));
+    assert!(texts.is_due(length));
 }
 
 #[test]

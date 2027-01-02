@@ -110,7 +110,7 @@ impl Texts {
 
     /// Whether it is time to look for unused texts before another one of this
     /// length is made. Right after a search it never is, as there is nothing new.
-    fn is_due(&self, length: usize, available: usize) -> bool {
+    fn is_due(&self, length: usize) -> bool {
         #[cfg(test)]
         if self.has_new && ALWAYS_DUE.get() {
             return true;
@@ -118,7 +118,7 @@ impl Texts {
         // So that searching takes no more time than making them.
         let worth = (self.looked_at * size_of::<u64>()).max(LEAST_NEW);
         let bytes = length + TEXT_BYTES;
-        self.has_new && (self.bytes + bytes > self.used + self.used.max(worth) || bytes > available)
+        self.has_new && self.bytes + bytes > self.used + self.used.max(worth)
     }
 
     /// Frees all texts but those whose numbers are among the values. Gives how many
@@ -201,10 +201,11 @@ impl Shared {
     /// be freed first.
     pub(super) fn has_room(&self, length: usize) -> Result<bool, Stop> {
         let available = self.available();
-        if self.texts.is_due(length, available) {
+        let is_short = length.saturating_add(TEXT_BYTES) > available;
+        if self.texts.is_due(length) || (is_short && self.has_new()) {
             return Ok(false);
         }
-        if length.saturating_add(TEXT_BYTES) > available {
+        if is_short {
             return Err(Stop::Memory);
         }
         Ok(true)

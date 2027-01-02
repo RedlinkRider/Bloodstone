@@ -23,8 +23,8 @@ pub(super) struct Arrays {
     used: usize,
     /// How many values that search looked at.
     looked_at: usize,
-    /// Whether none was made and none has grown since then.
-    is_searched: bool,
+    /// Whether one was made or has grown since then.
+    has_new: bool,
 }
 
 #[derive(Debug)]
@@ -57,8 +57,8 @@ impl Arrays {
         self.bytes
     }
 
-    pub(super) const fn is_searched(&self) -> bool {
-        self.is_searched
+    pub(super) const fn has_new(&self) -> bool {
+        self.has_new
     }
 
     /// The array with the number that a field or register holds. 0 has none.
@@ -80,7 +80,7 @@ impl Arrays {
             values: vec![0; self.layout(layout)?.values()],
         };
         self.bytes += bytes_for(entry.values.capacity());
-        self.is_searched = false;
+        self.has_new = true;
         if let Some(number) = self.free.pop() {
             let place = self.places.get_mut((number as usize).saturating_sub(1));
             *place.ok_or(Stop::Broken)? = entry;
@@ -92,15 +92,15 @@ impl Arrays {
 
     /// Whether it is time to look for unused arrays before another one is made or
     /// grows by so many bytes. Right after a search it never is.
-    fn is_due(&self, bytes: usize, available: usize) -> bool {
+    fn is_due(&self, bytes: usize) -> bool {
         #[cfg(test)]
-        if !self.is_searched && super::texts::ALWAYS_DUE.get() {
+        if self.has_new && super::texts::ALWAYS_DUE.get() {
             return true;
         }
         // So that searching takes no more time than making them.
         let worth = (self.looked_at * size_of::<u64>()).max(LEAST_NEW);
         let most = self.used.saturating_add(self.used.max(worth));
-        !self.is_searched && (self.bytes.saturating_add(bytes) > most || bytes > available)
+        self.has_new && self.bytes.saturating_add(bytes) > most
     }
 
     /// Marks for a search that no array is known to be needed yet.
@@ -165,7 +165,7 @@ impl Arrays {
             }
         }
         self.used = self.bytes;
-        self.is_searched = true;
+        self.has_new = false;
     }
 
     /// Notes how many values a search looked at, which did not only go through arrays.
@@ -197,7 +197,7 @@ impl Shared {
     /// to be freed first.
     fn has_room_for_array(&self, bytes: usize) -> Result<bool, Stop> {
         let available = self.available();
-        if self.arrays.is_due(bytes, available) {
+        if self.arrays.is_due(bytes) || (bytes > available && self.has_new()) {
             return Ok(false);
         }
         if bytes > available {

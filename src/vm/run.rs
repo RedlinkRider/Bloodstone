@@ -116,6 +116,11 @@ impl Shared {
         let values = values + self.arrays.bytes();
         self.max_memory.saturating_sub(self.register_bytes + values)
     }
+
+    /// Whether a search for unused texts and arrays could find any, as some are new.
+    pub(super) const fn has_new(&self) -> bool {
+        self.texts.has_new() || self.arrays.has_new()
+    }
 }
 
 #[derive(Debug)]
@@ -320,7 +325,7 @@ impl Machine {
     /// running functions have only the first `end` registers.
     #[cold]
     fn look_for_unused(&mut self, bytecode: &Bytecode, end: usize) -> Result<(), Stop> {
-        if !self.shared.texts.has_new() && self.shared.arrays.is_searched() {
+        if !self.shared.has_new() {
             return Ok(());
         }
         let count = self.free_unused(bytecode, end);
